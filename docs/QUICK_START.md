@@ -65,3 +65,4 @@ the panel asks for the EULA, sets the port and knows when the server is up.
 - For a new world, change `level-name`.
 - More settings are available with a configuration file; see
   [SERVER.md](SERVER.md).
+- Stuck? Ask on [Discord](https://discord.gg/8h6gsAFHTP).

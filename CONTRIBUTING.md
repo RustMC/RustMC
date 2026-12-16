@@ -12,6 +12,8 @@ to know the whole project to start.
   or open one first for anything larger than a small fix, so nobody does the
   same work twice. Comment on the issue when you start.
 
+Questions? Ask on [Discord](https://discord.gg/8h6gsAFHTP).
+
 Security problems are the exception: report them privately, as described in
 [SECURITY.md](SECURITY.md).
 
