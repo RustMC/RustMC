@@ -661,6 +661,30 @@ fn placed_and_broken_blocks_reach_other_players_and_survive_a_restart() {
         builder.send(play::serverbound::PLAYER_ACTION, &dig);
         let broken = receive_until(&mut watcher, play::clientbound::BLOCK_UPDATE);
         assert_eq!(block_update_of(&broken), ((2, top, 0), Block::Air as u32));
+        // A block in the off hand is refused: the main hand's is not used.
+        let mut off_hand = use_item_on(ground, 1, 11);
+        off_hand[0] = 1;
+        builder.send(play::serverbound::USE_ITEM_ON, &off_hand);
+        let refused = receive_until(&mut builder, play::clientbound::BLOCK_UPDATE);
+        assert_eq!(
+            block_update_of(&refused),
+            ((2, top, 0), Block::Air as u32),
+            "the actor's own break"
+        );
+        let refused = receive_until(&mut builder, play::clientbound::BLOCK_UPDATE);
+        assert_eq!(block_update_of(&refused), ((2, top, 0), Block::Air as u32));
+        // Cancelling a dig changes nothing and is still acknowledged.
+        let mut cancel = Vec::new();
+        put_varint(1, &mut cancel);
+        cancel.extend(crate::java_wire::pack_block_position(2, top - 1, 0).to_be_bytes());
+        cancel.push(1);
+        put_varint(12, &mut cancel);
+        builder.send(play::serverbound::PLAYER_ACTION, &cancel);
+        let acknowledged = |client: &mut Client| {
+            let ack = receive_until(client, play::clientbound::BLOCK_CHANGED_ACK);
+            read_varint(&ack.body).unwrap().unwrap().0
+        };
+        assert_eq!(acknowledged(&mut builder), 12);
         // Place again so a block is left for the restart.
         builder.send(play::serverbound::USE_ITEM_ON, &use_item_on(ground, 1, 10));
         let placed = receive_until(&mut watcher, play::clientbound::BLOCK_UPDATE);

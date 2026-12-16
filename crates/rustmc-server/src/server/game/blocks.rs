@@ -12,7 +12,7 @@
 //! Not done: dig times and tool rules (survival basics phase), placement
 //! states such as stair facing (the block's default state is placed),
 //! replacing grass and other replaceable blocks, items that place a block of
-//! another name.
+//! another name, the off hand (its blocks are refused).
 //!
 //! Sources: minecraft.wiki `Java Edition protocol/Packets` (Player Action,
 //! Use Item On, Set Creative Mode Slot, Set Held Item, Block Update,
@@ -45,6 +45,9 @@ pub const REACH_ALLOWANCE: f64 = 1.0;
 /// Player hitbox width and height.
 pub const PLAYER_WIDTH: f64 = 0.6;
 pub const PLAYER_HEIGHT: f64 = 1.8;
+
+/// The main hand in Use Item On; 1 is the off hand.
+pub const MAIN_HAND: u32 = 0;
 
 /// Why a block action ends the connection (malformed input only; invalid
 /// but well-formed actions are refused and corrected instead).
@@ -158,6 +161,18 @@ impl Game {
                 | (GameMode::Survival, PlayerActionStatus::FinishedDigging)
         );
         if !breaks {
+            // The client holds back every change it predicts until its
+            // sequence is acknowledged, also when digging only starts.
+            if matches!(
+                action.status,
+                PlayerActionStatus::StartedDigging
+                    | PlayerActionStatus::CancelledDigging
+                    | PlayerActionStatus::FinishedDigging
+            ) {
+                player
+                    .handle
+                    .send(Outgoing::Packet(acknowledge(action.sequence)));
+            }
             return Ok(());
         }
         let air = self.source.tables.air_state();
@@ -184,6 +199,7 @@ impl Game {
         let held = player
             .inventory
             .held_item()
+            .filter(|_| action.hand == MAIN_HAND)
             .map(|stack| stack.item().to_owned());
         let state = held
             .as_deref()
