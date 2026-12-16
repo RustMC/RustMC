@@ -13,13 +13,13 @@ effort.
 ## Done
 
 - **Phase 0, review and cleanup** (merged in pull request #140). Every module is
-  mapped in [REVIEW.md](REVIEW.md); unreachable subsystems were removed with
+  mapped in [REVIEW.md](code-review.md); unreachable subsystems were removed with
   restore points; every source file is under 1,000 lines; production panics
   and duplicated limits were removed.
 - **Discovery and preview** (earlier milestones). Java 26.3 status responses, an
   opt-in loopback terrain preview observed in a real 26.3 client, and an opt-in
   data-driven Overworld generator measured against a vanilla save (see
-  [PARITY.md](PARITY.md)).
+  [PARITY.md](../PARITY.md)).
 
 ## In progress
 
@@ -46,33 +46,34 @@ effort.
   survival, Phase 3).
 - **Phase 1 E, server features**. Chat relayed to
   everyone; commands from players and the console with vanilla permission
-  levels and a vanilla-format `ops.json` (see [COMMANDS.md](COMMANDS.md));
-  the `[server]` configuration documented in [SERVER.md](SERVER.md); structured
+  levels and a vanilla-format `ops.json` (see [COMMANDS.md](../COMMANDS.md));
+  the `[server]` configuration documented in [SERVER.md](../SERVER.md); structured
   `event=` logging of joins, leaves, saves, chat and commands. An end-to-end
   test covers an operator and a guest running commands, chat, a kick and
-  `/stop`. Not done: the command tree for client suggestions, a literal
-  `server.properties` file.
+  `/stop`. Not done: a literal `server.properties` file.
 
 - **Phase 2, proof**. A bot load test (`load_test` in
   `rustmc-tools`) and server-side tick timing; 50 clustered, walking bots on
   one machine kept every tick under 8 ms with no disconnects (see
-  [BENCHMARKS.md](BENCHMARKS.md)). The Phase 1 exit criterion (bots log in,
+  [BENCHMARKS.md](../BENCHMARKS.md)). The Phase 1 exit criterion (bots log in,
   move, build, run a command, disconnect; restart keeps state; two bots see
   each other) is covered by end-to-end tests and passed against the real 26.3
   data with a release build.
 
 - **Phase 3, survival basics.** Blocks mined in Survival drop what the official
   loot tables give, players pick items up, and health, fall and void damage,
-  death and respawning work. Not done: saving inventories and health (both
-  start afresh when a player joins), hunger, dig times, crafting and other
-  sources of damage.
+  death and respawning work. Inventories with armor and
+  off hand, the selected slot, health and food are saved in the official player
+  file format. Every click and key in
+  the inventory window, the drop and off-hand keys and putting armor on work.
+  Not done: crafting results, experience, hunger, dig times, crafting and other sources of damage.
 
 - **Phase 5, vanilla-accurate terrain.** A new chunk engine generates the 26.3
   Overworld with caves, ores, trees, plants and light for the playable server
-  (`terrain = "vanilla"`, see [SERVER.md](SERVER.md)). 98.0 to 98.5% of blocks
-  equal worlds made by the official server ([PARITY.md](PARITY.md)), at about
+  (`terrain = "vanilla"`, see [SERVER.md](../SERVER.md)). 98.0 to 98.5% of blocks
+  equal worlds made by the official server ([PARITY.md](../PARITY.md)), at about
   2,600 to 4,400 chunks per second on a laptop, depending on its power profile
-  ([BENCHMARKS.md](BENCHMARKS.md)). Joined and looked at with the real 26.3
+  ([BENCHMARKS.md](../BENCHMARKS.md)). Joined and looked at with the real 26.3
   client. Not done: structures, block entities, the Nether and the End.
 
 ## Not done

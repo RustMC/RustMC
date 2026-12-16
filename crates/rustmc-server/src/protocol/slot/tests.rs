@@ -52,7 +52,8 @@ const SYNTHETIC_REGISTRIES: &str = r#"{
             "minecraft:saturation": { "protocol_id": 22 }
         }
     },
-    "minecraft:entity_type": { "entries": { "minecraft:player": { "protocol_id": 159 } } }
+    "minecraft:entity_type": { "entries": { "minecraft:player": { "protocol_id": 159 } } },
+    "minecraft:attribute": { "entries": { "minecraft:movement_speed": { "protocol_id": 26 } } }
 }"#;
 
 fn synthetic_ids() -> (ProtocolIds, DynamicRegistryIds) {
@@ -480,7 +481,8 @@ fn round_trips_each_component_alone_and_all_components_together_in_ascending_id_
         "minecraft:mob_effect": {
             "entries": {}
         },
-        "minecraft:entity_type": { "entries": { "minecraft:player": { "protocol_id": 159 } } }
+        "minecraft:entity_type": { "entries": { "minecraft:player": { "protocol_id": 159 } } },
+        "minecraft:attribute": { "entries": { "minecraft:movement_speed": { "protocol_id": 26 } } }
     }"#;
     let inverted_ids =
         ProtocolIds::from_json_str(Path::new("reports/registries.json"), inverted_json)

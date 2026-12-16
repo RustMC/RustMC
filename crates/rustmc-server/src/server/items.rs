@@ -4,9 +4,9 @@
 //! Why: commands such as `give` must build stacks with vanilla's stack
 //! sizes (1 for tools, 16 for ender pearls, 64 for most items); guessing them
 //! would put wrong stacks into inventories.
-//! Done: loading `max_stack_size` from every per-item component report.
-//! Not done: the other default components (they are not needed until items
-//! are used, in the survival phase).
+//! Done: `max_stack_size` and, for wearable items, `equippable` from every
+//! per-item component report.
+//! Not done: the other default components (tools, food and fuel).
 //!
 //! Source: the official 26.3 data generator's
 //! `reports/minecraft/components/item/<name>.json`, whose `components` object
@@ -16,6 +16,8 @@
 use std::collections::HashMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
+
+use crate::world::container::EquipmentSlot;
 
 /// Why the item reports could not be loaded.
 #[derive(Debug)]
@@ -35,17 +37,32 @@ impl fmt::Display for ItemTableError {
     }
 }
 
-/// Stack sizes by namespaced item name.
+/// Where an item is worn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Worn {
+    pub slot: EquipmentSlot,
+    /// Whether using the item in hand puts it on.
+    pub by_use: bool,
+}
+
+/// What the server knows about one item.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Item {
+    max_stack: u16,
+    worn: Option<Worn>,
+}
+
+/// Item facts by namespaced item name.
 #[derive(Debug, Default)]
 pub struct ItemTable {
-    max_stack: HashMap<String, u16>,
+    items: HashMap<String, Item>,
 }
 
 impl ItemTable {
     /// Loads every `<name>.json` in the component report directory.
     pub fn load(directory: &Path) -> Result<Self, ItemTableError> {
         let io = |error| ItemTableError::Io(directory.to_path_buf(), error);
-        let mut max_stack = HashMap::new();
+        let mut items = HashMap::new();
         for entry in std::fs::read_dir(directory).map_err(io)? {
             let path = entry.map_err(io)?.path();
             let Some(name) = path
@@ -58,41 +75,63 @@ impl ItemTable {
             };
             let text = std::fs::read_to_string(&path)
                 .map_err(|error| ItemTableError::Io(path.clone(), error))?;
-            let size = parse_max_stack(&text)
+            let item = parse_item(&text)
                 .ok_or_else(|| ItemTableError::Malformed(path.clone(), "max_stack_size"))?;
-            max_stack.insert(format!("minecraft:{name}"), size);
+            items.insert(format!("minecraft:{name}"), item);
         }
-        if max_stack.is_empty() {
+        if items.is_empty() {
             return Err(ItemTableError::Empty(directory.to_path_buf()));
         }
-        Ok(Self { max_stack })
+        Ok(Self { items })
     }
 
     /// The stack size of `item`, accepting names with or without the
     /// `minecraft:` namespace; `None` for an unknown item.
     pub fn max_stack(&self, item: &str) -> Option<u16> {
-        match item.split_once(':') {
-            Some(_) => self.max_stack.get(item).copied(),
-            None => self.max_stack.get(&format!("minecraft:{item}")).copied(),
-        }
+        let item = match item.split_once(':') {
+            Some(_) => self.items.get(item),
+            None => self.items.get(&format!("minecraft:{item}")),
+        };
+        item.map(|item| item.max_stack)
+    }
+
+    /// Where `item` is worn by players, if it is.
+    pub fn worn(&self, item: &str) -> Option<Worn> {
+        self.items.get(item)?.worn
     }
 
     /// Builds a table from `(name, size)` pairs, for tests.
     #[cfg(test)]
     pub fn from_pairs(pairs: &[(&str, u16)]) -> Self {
         Self {
-            max_stack: pairs.iter().map(|(n, s)| ((*n).to_owned(), *s)).collect(),
+            items: pairs
+                .iter()
+                .map(|(name, max_stack)| {
+                    let item = Item {
+                        max_stack: *max_stack,
+                        worn: None,
+                    };
+                    ((*name).to_owned(), item)
+                })
+                .collect(),
         }
     }
 }
 
-fn parse_max_stack(text: &str) -> Option<u16> {
+fn parse_item(text: &str) -> Option<Item> {
     let value: serde_json::Value = serde_json::from_str(text).ok()?;
-    let size = value
-        .get("components")?
-        .get("minecraft:max_stack_size")?
-        .as_u64()?;
-    u16::try_from(size).ok().filter(|size| *size > 0)
+    let components = value.get("components")?;
+    let size = components.get("minecraft:max_stack_size")?.as_u64()?;
+    let worn = components.get("minecraft:equippable").and_then(|worn| {
+        Some(Worn {
+            slot: EquipmentSlot::from_name(worn.get("slot")?.as_str()?)?,
+            by_use: worn.get("swappable").and_then(serde_json::Value::as_bool) != Some(false),
+        })
+    });
+    Some(Item {
+        max_stack: u16::try_from(size).ok().filter(|size| *size > 0)?,
+        worn,
+    })
 }
 
 #[cfg(test)]
@@ -101,16 +140,42 @@ mod tests {
 
     #[test]
     fn reads_the_stack_size_component_and_rejects_reports_without_it() {
+        let size = |text| parse_item(text).map(|item| item.max_stack);
         assert_eq!(
-            parse_max_stack(r#"{"components":{"minecraft:max_stack_size":16}}"#),
+            size(r#"{"components":{"minecraft:max_stack_size":16}}"#),
             Some(16)
         );
-        assert_eq!(parse_max_stack(r#"{"components":{}}"#), None);
+        assert_eq!(size(r#"{"components":{}}"#), None);
         assert_eq!(
-            parse_max_stack(r#"{"components":{"minecraft:max_stack_size":0}}"#),
+            size(r#"{"components":{"minecraft:max_stack_size":0}}"#),
             None
         );
-        assert_eq!(parse_max_stack("not json"), None);
+        assert_eq!(size("not json"), None);
+    }
+
+    #[test]
+    fn reads_where_an_item_is_worn() {
+        let worn = |equippable: &str| {
+            let text = format!(
+                r#"{{"components":{{"minecraft:max_stack_size":1,"minecraft:equippable":{equippable}}}}}"#
+            );
+            parse_item(&text).expect("item").worn
+        };
+        assert_eq!(
+            worn(r#"{"slot":"head"}"#),
+            Some(Worn {
+                slot: EquipmentSlot::Head,
+                by_use: true
+            })
+        );
+        assert_eq!(
+            worn(r#"{"slot":"offhand","swappable":false}"#),
+            Some(Worn {
+                slot: EquipmentSlot::OffHand,
+                by_use: false
+            })
+        );
+        assert_eq!(worn(r#"{"slot":"saddle"}"#), None, "not for players");
     }
 
     #[test]

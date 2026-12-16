@@ -9,17 +9,23 @@
 //! `persist`), clean disconnect and save on shutdown.
 //! Not done: movement validation and block play (D), chat and commands (E).
 
+mod about;
 mod blocks;
 mod chat;
+mod clicks;
 mod command_run;
+mod command_tree;
 mod commands;
 mod drops;
 mod health;
+mod inventory;
 mod movement;
 mod players;
+mod speed;
 mod stats;
 
 pub use players::PLAYER_ENTITY_TYPE;
+pub use speed::NORMAL_SPEED;
 mod persist;
 
 use std::collections::{HashMap, HashSet};
@@ -32,7 +38,7 @@ use super::config::ServerConfig;
 use super::connection::{ConnectionHandle, ConnectionId, Event, Outgoing};
 use super::items::ItemTable;
 use super::join::GameMode;
-use super::join::{Spawn, join_packets};
+use super::join::{Spawn, ability, join_packets};
 use super::log;
 use super::ops::Ops;
 use super::world::store::ChunkStore;
@@ -51,6 +57,7 @@ use crate::preview_data::RegistryManifest;
 use crate::protocol::ids::{DynamicRegistryIds, ProtocolIds};
 use crate::protocol::movement::AcceptTeleportation;
 use crate::storage::journal::Journal;
+use crate::storage::players::{KeptStack, PlayerData};
 use crate::storage::world_files::LevelData;
 use crate::vanilla::random::RandomSource;
 use crate::world::inventory::PlayerInventory;
@@ -93,7 +100,16 @@ struct Player {
     yaw: f32,
     pitch: f32,
     game_mode: GameMode,
+    /// Flying now, as the client last reported.
+    flying: bool,
+    /// Walking and flying speed, as a multiple of the normal one.
+    speed: f32,
     inventory: PlayerInventory,
+    held: clicks::Held,
+    /// The last window state id sent.
+    window_state: u32,
+    /// Saved stacks RustMC cannot read, written back unchanged.
+    kept: Vec<KeptStack>,
     view: View,
     entity_id: i32,
     on_ground: bool,
@@ -120,6 +136,8 @@ pub struct Game {
     /// Set by `/stop`; the loop then shuts the server down.
     stop_requested: bool,
     tick_stats: stats::TickStats,
+    recent_ticks: about::RecentTicks,
+    started: Instant,
     loot: Option<LootTables>,
     drops: HashMap<i32, drops::Dropped>,
     item_entity_type: Option<u32>,
@@ -187,6 +205,8 @@ impl Game {
             items: rules.items,
             stop_requested: false,
             tick_stats: stats::TickStats::default(),
+            recent_ticks: about::RecentTicks::default(),
+            started: Instant::now(),
             loot: rules.loot,
             drops: HashMap::new(),
             item_entity_type: ids.entity_type_id(drops::ITEM_ENTITY_TYPE),
@@ -215,7 +235,9 @@ impl Game {
             let now = Instant::now();
             if now >= next_tick {
                 self.tick();
-                self.tick_stats.record(now.elapsed(), TICK);
+                let took = now.elapsed();
+                self.tick_stats.record(took, TICK);
+                self.recent_ticks.record(now, took);
                 self.report_tick_stats();
                 next_tick += TICK;
                 if next_tick < now {
@@ -250,6 +272,7 @@ impl Game {
             Event::Packet { id, packet } => self.packet(id, packet),
             Event::Console(line) => self.run_command(chat::Sender::Console, &line),
             Event::Left { id, reason } => {
+                self.put_held_back(id);
                 if let Some(player) = self.players.remove(&id) {
                     self.online.store(self.players.len(), Ordering::Relaxed);
                     self.save_player(&player);
@@ -284,10 +307,8 @@ impl Game {
         self.next_entity_id = self.next_entity_id.wrapping_add(1).max(1);
         let teleport_id = 1;
         let saved = self.load_player(&profile);
-        let (position, yaw, pitch, game_mode) = match saved {
-            Some(saved) => (saved.position, saved.yaw, saved.pitch, saved.game_mode),
-            None => (self.spawn, 0.0, 0.0, self.config.game_mode),
-        };
+        let data = saved.unwrap_or_else(|| PlayerData::new(self.spawn, self.config.game_mode));
+        let position = data.position;
         // Vanilla uses the smaller of the server's and the client's distance.
         let view_distance = match join.settings.view_distance {
             0 => self.config.view_distance,
@@ -295,10 +316,11 @@ impl Game {
         };
         let spawn = Spawn {
             entity_id,
-            game_mode,
+            game_mode: data.game_mode,
+            flying: data.flying,
             position,
-            yaw,
-            pitch,
+            yaw: data.yaw,
+            pitch: data.pitch,
             teleport_id,
             view_distance,
             max_players: self.config.max_players as u32,
@@ -341,21 +363,27 @@ impl Game {
                 awaiting_teleport: Some(teleport_id),
                 next_teleport_id: teleport_id,
                 position,
-                yaw,
-                pitch,
-                game_mode,
-                inventory: PlayerInventory::new(),
+                yaw: data.yaw,
+                pitch: data.pitch,
+                game_mode: data.game_mode,
+                flying: data.flying,
+                speed: NORMAL_SPEED,
+                health: health::Health::restored(&data, position[1]),
+                inventory: data.inventory,
+                kept: data.kept,
+                held: clicks::Held::default(),
+                window_state: 0,
                 view: View::new(chunk_of(position[0], position[2]), view_distance),
                 entity_id,
                 on_ground: false,
                 moved: false,
                 seen: HashSet::new(),
-                health: health::Health::default(),
             },
         );
         self.online.store(self.players.len(), Ordering::Relaxed);
         self.announce(id);
         self.send_permission_level(id);
+        self.send_inventory(id);
         self.send_health(id);
     }
 
@@ -370,6 +398,9 @@ impl Game {
             | serverbound::MOVE_PLAYER_POS_ROT
             | serverbound::MOVE_PLAYER_ROT
             | serverbound::MOVE_PLAYER_STATUS_ONLY => Some(self.move_player(id, packet.id, body)),
+            serverbound::CONTAINER_CLICK => Some(self.container_click(id, body)),
+            serverbound::CONTAINER_CLOSE => Some(self.container_close(id, body)),
+            serverbound::USE_ITEM => Some(self.use_item(id, body)),
             serverbound::CHAT => Some(self.chat(id, body)),
             serverbound::CLIENT_COMMAND => Some(self.client_command(id, body)),
             serverbound::CHAT_COMMAND | serverbound::CHAT_COMMAND_SIGNED => {
@@ -405,6 +436,14 @@ impl Game {
                     Ok(())
                 }
                 Err(_) => Err(reason::BAD_PACKET),
+            },
+            serverbound::PLAYER_ABILITIES => match body {
+                [flags] => {
+                    let allowed = player.game_mode.ability_flags() & ability::ALLOW_FLYING != 0;
+                    player.flying = allowed && flags & ability::FLYING != 0;
+                    Ok(())
+                }
+                _ => Err(reason::BAD_PACKET),
             },
             serverbound::CHUNK_BATCH_RECEIVED => match read_f32_be(body) {
                 Ok((rate, [])) => {

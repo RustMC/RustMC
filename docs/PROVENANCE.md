@@ -1539,3 +1539,63 @@ cell; and everything except `#minecraft:uncarvable` is open to carvers.
 A chunk's decoration can depend on whether its neighbours were decorated
 first, which in the official server follows loading order, so a complete match
 is not possible where features of neighbouring chunks meet.
+
+## Player files (16 December 2026)
+
+A bot joined the official 26.3 server on a local flat world, was given items
+from the server console with each component RustMC models, was damaged, and the
+world was saved. The player file and the packets the bot received showed:
+
+- Stacks are `id`, `count` and `components`; a count of 1 is written. Inventory
+  entries add `Slot` as a byte, 0 to 35. Armor and the off hand are in
+  `equipment` under `feet`, `legs`, `chest`, `head` and `offhand`.
+- A component equal to the item's default is left out (a goat horn with the
+  default instrument has no `components`).
+- `Health` and `foodSaturationLevel` are floats, `foodLevel` and
+  `SelectedItemSlot` ints, `fall_distance` a double, and `flying` is a byte in
+  `abilities`.
+- While joining, the server sends Set Held Item and later Set Container Content
+  for window 0 with 46 slots and the cursor.
+
+The ignored test `an_official_player_file_survives_a_load_and_a_save` loads and
+saves such a file and requires every tag to be unchanged. No game data or saved
+file is in the repository.
+
+## Inventory clicks and thrown items (16 December 2026)
+
+Measured on the official 26.3 server with bots, as a black box.
+
+- **Clicks.** Two servers, the official one and RustMC, got the same random
+  inventory and the same random clicks: left, right, shift, number keys, the
+  off-hand key, the drop keys, double clicks and drags, on every slot but the
+  crafting ones. All 46 slots and the cursor were compared after each click. 30
+  rounds with 1,837 clicks showed no difference. Two earlier runs had found that
+  shift-clicking a stack of wearable items wears one and moves the rest, and that
+  a creative menu item above its stack size is not stored.
+- **Thrown items** (52 throws) start 0.3 below the eyes with 0.3 blocks per tick
+  along the view and 0.1 upwards. The upward part varies by up to 0.1 (standard
+  deviation 0.041), the sideways part by up to 0.02.
+- **Block drops** (60) start within 0.25 of the middle of the block on each axis,
+  lowered by half the item's height, with 0.2 upwards and up to 0.1 to each
+  side.
+- **Velocities** in Spawn Entity use the compact vector described in
+  `protocol/entity_spawn/velocity.rs`.
+
+## Biome placement from the official report (16 December 2026)
+
+The official 26.3 data generator writes
+`reports/biome_parameters/minecraft/overworld.json`. Its 7,594 entries were
+compared with the table captured in session 6: same order, same biomes, and every
+parameter equal after multiplying by 10,000 and rounding. The server now reads the
+report, so operators need no captured table; the captured format is still read when
+present.
+
+## Items held at death (16 December 2026)
+
+Measured with a bot on the official 26.3 server: a player with 5 sand in the
+hotbar, 10 stone in the 2x2 grid and 7 dirt on the cursor was killed. After the
+respawn three item entities lay within 50 blocks, and two with
+`keep_inventory` on, when the sand stayed with the player. The grid and the
+cursor therefore always drop. The client was sent only the sand at the moment
+of death; the other two appeared by the respawn. RustMC drops all of them at
+the moment of death.

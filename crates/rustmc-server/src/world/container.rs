@@ -1,459 +1,557 @@
-//! Authoritative container window and slot synchronization engine.
+//! Inventory windows: what every click does to slots and cursor.
 //!
-//! Provides transactional container operations matching Minecraft Java 26.3
-//! window click protocols (`ClickContainerPacket`, Window IDs, Slot mappings).
+//! Why: clients predict clicks, but the server decides. The same rules serve
+//! every window, so one engine works on a list of slots with a layout that
+//! says what each slot accepts and where shift-clicked items go.
+//! Done: all seven click modes of the protocol (pick up and place, shift,
+//! number keys and off-hand key, creative copy, drop keys, dragging, double
+//! click), armor slots that hold one wearable item, take-only output slots,
+//! and the curse of binding. Layouts: the player inventory and chests.
+//! Not done: computing outputs (crafting fills its slot from outside).
 //!
-//! # Protocol Specification & Slot Mapping
-//!
-//! In Minecraft Java 26.3:
-//! - **Window ID 0**: The player inventory window (46 slots total):
-//!   - Slot 0: Crafting result
-//!   - Slots 1..=4: 2x2 Crafting matrix
-//!   - Slots 5..=8: Armor slots (Head, Chest, Legs, Feet)
-//!   - Slots 9..=35: Main storage (3 rows of 9)
-//!   - Slots 36..=44: Hotbar (9 slots)
-//!   - Slot 45: Offhand slot
-//! - **Generic 9x3 Container (Chest)**: 27 container slots + 36 player storage slots.
-//! - **Cursor**: Floating item stack held during window interactions.
-//!
-//! All operations enforce stack size limits, transactional rollback on error,
-//! and state ID versioning to detect out-of-order client packet sequences.
+//! Sources: minecraft.wiki `Java Edition protocol/Packets` (Click Container),
+//! `Java Edition protocol/Inventory` (slot numbers), `Inventory` (controls).
+//! Click sequences were compared with the official 26.3 server
+//! (docs/PROVENANCE.md, inventory clicks).
 
-use std::collections::BTreeMap;
-use std::fmt;
+use std::ops::Range;
 
 use crate::item::ItemStack;
 
-/// Armor slot an item can be worn in.
+/// Slot number of a click outside the window.
+pub const OUTSIDE: i16 = -999;
+/// Button of mode 2 that swaps with the off hand.
+pub const OFF_HAND_BUTTON: i8 = 40;
+/// Storage slots of the player: main inventory, then hotbar.
+pub const PLAYER_STORAGE: usize = 36;
+const HOTBAR: usize = 9;
+
+/// Where an item can be worn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EquipmentSlot {
     Head,
     Chest,
     Legs,
     Feet,
+    OffHand,
 }
 
-/// The kind of container window.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ContainerType {
-    PlayerInventory,
-    Chest9x3,
-}
-
-/// Player inventory window slot layout.
-mod player {
-    use std::ops::Range;
-    pub const RESULT: usize = 0;
-    pub const CRAFT_GRID: Range<usize> = 1..5;
-    pub const ARMOR: Range<usize> = 5..9;
-    pub const MAIN: Range<usize> = 9..36;
-    pub const HOTBAR: Range<usize> = 36..45;
-    pub const OFFHAND: usize = 45;
-    pub const STORAGE: Range<usize> = 9..45;
-}
-
-/// Slots in a 9x3 chest window before the 36 player inventory slots.
-const CHEST_SLOTS: usize = 27;
-
-impl ContainerType {
-    pub const fn slot_count(self) -> usize {
-        match self {
-            Self::PlayerInventory => player::OFFHAND + 1,
-            Self::Chest9x3 => CHEST_SLOTS + 36,
-        }
+impl EquipmentSlot {
+    /// The slot named `name` in the `minecraft:equippable` component.
+    pub fn from_name(name: &str) -> Option<Self> {
+        Some(match name {
+            "head" => Self::Head,
+            "chest" => Self::Chest,
+            "legs" => Self::Legs,
+            "feet" => Self::Feet,
+            "offhand" => Self::OffHand,
+            _ => return None,
+        })
     }
 }
 
 /// What a slot accepts when the player places items into it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum SlotRule {
-    /// Output only, such as the crafting result: items can be taken, not placed.
-    TakeOnly,
-    /// Holds one item wearable in this equipment slot.
-    Equipment(EquipmentSlot),
+enum Rule {
+    /// Output only: items can be taken, not placed.
+    Output,
+    /// Holds one item worn here.
+    Armor(EquipmentSlot),
     Any,
 }
 
-impl SlotRule {
-    fn accepts(self, equipment: Option<EquipmentSlot>) -> bool {
+/// The slots of a window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Layout {
+    /// Output, 2x2 grid, armor, storage, off hand.
+    Player,
+    /// This many chest slots, then the player's storage.
+    Chest(usize),
+}
+
+impl Layout {
+    const OUTPUT: usize = 0;
+    const GRID: Range<usize> = 1..5;
+    const ARMOR: Range<usize> = 5..9;
+    const MAIN: Range<usize> = 9..36;
+    const PLAYER_HOTBAR: Range<usize> = 36..45;
+    const OFF_HAND: usize = 45;
+
+    /// Number of slots.
+    pub const fn len(self) -> usize {
         match self {
-            Self::TakeOnly => false,
-            Self::Equipment(slot) => equipment == Some(slot),
-            Self::Any => true,
+            Self::Player => Self::OFF_HAND + 1,
+            Self::Chest(size) => size + PLAYER_STORAGE,
+        }
+    }
+
+    /// Always `false`: every window shows the player's storage.
+    pub const fn is_empty(self) -> bool {
+        self.len() == 0
+    }
+
+    /// Where the player's storage starts: main inventory, then hotbar.
+    pub const fn storage_start(self) -> usize {
+        match self {
+            Self::Player => Self::MAIN.start,
+            Self::Chest(size) => size,
+        }
+    }
+
+    fn rule(self, slot: usize) -> Rule {
+        match (self, slot) {
+            (Self::Player, Self::OUTPUT) => Rule::Output,
+            (Self::Player, 5) => Rule::Armor(EquipmentSlot::Head),
+            (Self::Player, 6) => Rule::Armor(EquipmentSlot::Chest),
+            (Self::Player, 7) => Rule::Armor(EquipmentSlot::Legs),
+            (Self::Player, 8) => Rule::Armor(EquipmentSlot::Feet),
+            _ => Rule::Any,
+        }
+    }
+
+    /// The slot that shows the off hand, if this window has it.
+    const fn off_hand(self) -> Option<usize> {
+        match self {
+            Self::Player => Some(Self::OFF_HAND),
+            Self::Chest(_) => None,
+        }
+    }
+}
+
+/// One click, as Click Container describes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Click {
+    pub slot: i16,
+    pub button: i8,
+    pub mode: u32,
+}
+
+/// A drag in progress: the button that started it and the slots so far.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Drag {
+    kind: Option<DragKind>,
+    slots: Vec<usize>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DragKind {
+    /// Left button: spread the cursor evenly.
+    Even,
+    /// Right button: one item per slot.
+    Single,
+    /// Middle button in creative: a full stack per slot.
+    Full,
+}
+
+/// What the rules need to know besides the slots.
+pub struct Facts<'a> {
+    /// Where an item is worn, if it is wearable.
+    pub worn: &'a dyn Fn(&str) -> Option<EquipmentSlot>,
+    pub creative: bool,
+}
+
+/// The slots of an open window during one click. The off hand is part of it
+/// even where the window does not show it, for the key that swaps with it.
+pub struct Window<'a> {
+    pub layout: Layout,
+    pub slots: Vec<Option<ItemStack>>,
+    pub hidden_off_hand: Option<ItemStack>,
+    pub cursor: Option<ItemStack>,
+    pub facts: Facts<'a>,
+    /// Stacks thrown into the world by the click, in order.
+    pub thrown: Vec<ItemStack>,
+}
+
+impl Window<'_> {
+    /// Applies a click. Impossible ones change nothing, as on the official
+    /// server, which answers them by sending its own state again.
+    pub fn click(&mut self, click: Click, drag: &mut Drag) {
+        const PICK_UP: u32 = 0;
+        const SHIFT: u32 = 1;
+        const SWAP: u32 = 2;
+        const COPY: u32 = 3;
+        const THROW: u32 = 4;
+        const DRAG: u32 = 5;
+        const COLLECT: u32 = 6;
+
+        if click.mode == DRAG {
+            self.drag(click, drag);
+            return;
+        }
+        if drag.kind.is_some() {
+            // Any other click ends a drag and is itself ignored.
+            *drag = Drag::default();
+            return;
+        }
+        let slot = usize::try_from(click.slot)
+            .ok()
+            .filter(|slot| *slot < self.slots.len());
+        match (click.mode, click.button, slot) {
+            (PICK_UP | SHIFT, 0 | 1, None) if click.slot == OUTSIDE => {
+                self.throw_cursor(click.button == 1);
+            }
+            (PICK_UP, 0 | 1, Some(slot)) => self.pick_up_or_place(slot, click.button == 1),
+            (SHIFT, 0 | 1, Some(slot)) => self.shift(slot),
+            (SWAP, 0..=8, Some(slot)) => {
+                let hotbar = self.layout.storage_start() + PLAYER_STORAGE - HOTBAR;
+                self.swap(slot, Some(hotbar + click.button as usize));
+            }
+            (SWAP, OFF_HAND_BUTTON, Some(slot)) => self.swap(slot, self.layout.off_hand()),
+            (COPY, _, Some(slot)) if self.facts.creative && self.cursor.is_none() => {
+                self.cursor = self.slots[slot].as_ref().map(full);
+            }
+            (THROW, 0 | 1, Some(slot)) if self.cursor.is_none() => {
+                self.throw_from(slot, click.button == 1);
+            }
+            (COLLECT, 0 | 1, Some(slot)) => self.collect(slot, click.button == 1),
+            _ => {}
+        }
+    }
+
+    fn accepts(&self, slot: usize, stack: &ItemStack) -> bool {
+        match self.layout.rule(slot) {
+            Rule::Output => false,
+            Rule::Armor(place) => (self.facts.worn)(stack.item()) == Some(place),
+            Rule::Any => true,
         }
     }
 
     /// Most items of `stack` this slot holds.
-    fn limit(self, stack: &ItemStack) -> u16 {
-        match self {
-            Self::Equipment(_) => 1,
-            Self::TakeOnly | Self::Any => stack.max_stack(),
-        }
-    }
-}
-
-/// Interaction click mode sent by the client.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ClickMode {
-    /// Left click: pickup entire stack or place entire cursor stack.
-    LeftClick,
-    /// Right click: pickup half stack or place one item from cursor.
-    RightClick,
-    /// Shift-click: transfer items between container zones.
-    ShiftClick,
-    /// Drop item: Q (drop one) or Ctrl-Q (drop stack).
-    DropSingle,
-    DropStack,
-}
-
-/// Error encountered during container interaction.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ContainerError {
-    InvalidSlotIndex,
-    SlotOutOfRange,
-    StateMismatch,
-    EmptyCursor,
-}
-
-impl fmt::Display for ContainerError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::InvalidSlotIndex => write!(f, "slot index is invalid or malformed"),
-            Self::SlotOutOfRange => write!(f, "slot index exceeds container boundary"),
-            Self::StateMismatch => write!(f, "transaction state id mismatch"),
-            Self::EmptyCursor => write!(f, "operation requires non-empty cursor"),
-        }
-    }
-}
-
-impl std::error::Error for ContainerError {}
-
-/// State change delta produced by a container click transaction.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WindowUpdate {
-    pub window_id: u8,
-    pub state_id: i32,
-    pub modified_slots: Vec<(u16, Option<ItemStack>)>,
-    pub cursor: Option<ItemStack>,
-}
-
-/// Authoritative container window managing slots, cursor, and transactions.
-#[derive(Debug, Clone)]
-pub struct ContainerWindow {
-    window_id: u8,
-    container_type: ContainerType,
-    slots: Vec<Option<ItemStack>>,
-    cursor: Option<ItemStack>,
-    state_id: i32,
-    equipment: BTreeMap<String, EquipmentSlot>,
-}
-
-impl ContainerWindow {
-    pub fn new(window_id: u8, container_type: ContainerType) -> Self {
-        let count = container_type.slot_count();
-        Self {
-            window_id,
-            container_type,
-            slots: vec![None; count],
-            cursor: None,
-            state_id: 0,
-            equipment: BTreeMap::new(),
+    fn limit(&self, slot: usize, stack: &ItemStack) -> u16 {
+        match self.layout.rule(slot) {
+            Rule::Armor(_) => 1,
+            Rule::Output | Rule::Any => stack.max_stack(),
         }
     }
 
-    /// Marks every stack of `item` as wearable in `slot`; only such items enter
-    /// armor slots. Kept per item id because the shared stack has no components yet.
-    pub fn set_equipment_slot(&mut self, item: impl Into<String>, slot: EquipmentSlot) {
-        self.equipment.insert(item.into(), slot);
+    /// Whether the player may take what is in the slot.
+    fn can_take(&self, slot: usize) -> bool {
+        let bound = matches!(self.layout.rule(slot), Rule::Armor(_))
+            && self.slots[slot].as_ref().is_some_and(ItemStack::is_bound);
+        self.facts.creative || !bound
     }
 
-    fn equipment_slot(&self, stack: &ItemStack) -> Option<EquipmentSlot> {
-        self.equipment.get(stack.item()).copied()
+    fn throw_cursor(&mut self, single: bool) {
+        let count = if single { 1 } else { u16::MAX };
+        self.thrown.extend(take(&mut self.cursor, count));
     }
 
-    #[inline]
-    pub fn window_id(&self) -> u8 {
-        self.window_id
-    }
-
-    #[inline]
-    pub fn container_type(&self) -> ContainerType {
-        self.container_type
-    }
-
-    #[inline]
-    pub fn state_id(&self) -> i32 {
-        self.state_id
-    }
-
-    #[inline]
-    pub fn cursor(&self) -> Option<&ItemStack> {
-        self.cursor.as_ref()
-    }
-
-    pub fn slot(&self, index: usize) -> Option<&ItemStack> {
-        self.slots.get(index).and_then(|s| s.as_ref())
-    }
-
-    /// Sets a slot directly.
-    pub fn set_slot(
-        &mut self,
-        index: usize,
-        stack: Option<ItemStack>,
-    ) -> Result<(), ContainerError> {
-        if index >= self.slots.len() {
-            return Err(ContainerError::SlotOutOfRange);
-        }
-        self.slots[index] = stack;
-        Ok(())
-    }
-
-    /// Sets the cursor directly.
-    pub fn set_cursor(&mut self, cursor: Option<ItemStack>) {
-        self.cursor = cursor;
-    }
-
-    fn rule(&self, index: usize) -> SlotRule {
-        if self.container_type != ContainerType::PlayerInventory {
-            return SlotRule::Any;
-        }
-        match index {
-            player::RESULT => SlotRule::TakeOnly,
-            5 => SlotRule::Equipment(EquipmentSlot::Head),
-            6 => SlotRule::Equipment(EquipmentSlot::Chest),
-            7 => SlotRule::Equipment(EquipmentSlot::Legs),
-            8 => SlotRule::Equipment(EquipmentSlot::Feet),
-            _ => SlotRule::Any,
+    fn throw_from(&mut self, slot: usize, whole: bool) {
+        if self.can_take(slot) {
+            let count = if whole { u16::MAX } else { 1 };
+            self.thrown.extend(take(&mut self.slots[slot], count));
         }
     }
 
-    /// Handles an authoritative window click transaction.
-    ///
-    /// Increments `state_id` on successful application and returns the updated slots.
-    pub fn handle_click(
-        &mut self,
-        slot_index: i16,
-        mode: ClickMode,
-        client_state_id: i32,
-    ) -> Result<WindowUpdate, ContainerError> {
-        if client_state_id != self.state_id {
-            return Err(ContainerError::StateMismatch);
-        }
-        let mut modified = Vec::new();
-        if slot_index == OUTSIDE_WINDOW {
-            match mode {
-                ClickMode::LeftClick => self.cursor = None,
-                ClickMode::RightClick => drop_one(&mut self.cursor),
-                _ => return Err(ContainerError::InvalidSlotIndex),
+    fn pick_up_or_place(&mut self, slot: usize, single: bool) {
+        let Some(cursor) = self.cursor.take() else {
+            if self.can_take(slot) {
+                let held = self.slots[slot].as_ref().map_or(0, ItemStack::count);
+                // A right click takes the larger half.
+                let count = if single { held.div_ceil(2) } else { held };
+                self.cursor = take(&mut self.slots[slot], count);
             }
-        } else {
-            let index = usize::try_from(slot_index)
-                .ok()
-                .filter(|index| *index < self.slots.len())
-                .ok_or(ContainerError::SlotOutOfRange)?;
-            match mode {
-                ClickMode::LeftClick => self.click(index, false),
-                ClickMode::RightClick => self.click(index, true),
-                ClickMode::ShiftClick => self.quick_move(index, &mut modified),
-                ClickMode::DropSingle => drop_one(&mut self.slots[index]),
-                ClickMode::DropStack => self.slots[index] = None,
-            }
-            if !matches!(mode, ClickMode::ShiftClick) {
-                modified.push((index as u16, self.slots[index].clone()));
-            }
-        }
-        self.state_id = self.state_id.wrapping_add(1);
-        Ok(WindowUpdate {
-            window_id: self.window_id,
-            state_id: self.state_id,
-            modified_slots: modified,
-            cursor: self.cursor.clone(),
-        })
-    }
-
-    /// A left (whole stack) or right (half or one item) click on a slot.
-    fn click(&mut self, index: usize, single: bool) {
-        let rule = self.rule(index);
-        match (self.cursor.take(), self.slots[index].take()) {
-            (None, None) => {}
-            (None, Some(stack)) => {
-                // Right-click takes the larger half; output slots give everything.
-                let take = if single && rule != SlotRule::TakeOnly {
-                    stack.count().div_ceil(2)
-                } else {
-                    stack.count()
-                };
-                match stack.split(take) {
-                    Ok((taken, rest)) => {
-                        self.cursor = Some(taken);
-                        self.slots[index] = rest;
-                    }
-                    Err(stack) => self.slots[index] = Some(stack),
-                }
-            }
-            (Some(cursor), None) => {
-                if rule.accepts(self.equipment_slot(&cursor)) {
-                    let amount = if single { 1 } else { cursor.count() };
-                    let place = amount.min(rule.limit(&cursor));
-                    match cursor.split(place) {
-                        Ok((placed, rest)) => {
-                            self.slots[index] = Some(placed);
-                            self.cursor = rest;
-                        }
-                        Err(cursor) => self.cursor = Some(cursor),
-                    }
-                } else {
-                    self.cursor = Some(cursor);
-                }
-            }
-            (Some(mut cursor), Some(mut stack)) => {
-                if rule == SlotRule::TakeOnly {
-                    // Collect the output only when all of it fits on the cursor.
-                    if cursor.can_stack_with(&stack)
-                        && stack.count() <= cursor.max_stack().saturating_sub(cursor.count())
-                    {
-                        let overflow = cursor.add(stack.count());
-                        debug_assert_eq!(overflow, 0);
-                    } else {
-                        self.slots[index] = Some(stack);
-                    }
-                    self.cursor = Some(cursor);
-                } else if cursor.can_stack_with(&stack) {
-                    let room = rule.limit(&stack).saturating_sub(stack.count());
-                    let moved = room.min(if single { 1 } else { cursor.count() });
-                    if moved > 0 {
-                        match move_to_existing(cursor, &mut stack, moved) {
-                            Ok(rest) => self.cursor = rest,
-                            Err(cursor) => self.cursor = Some(cursor),
-                        }
-                    } else {
-                        self.cursor = Some(cursor);
-                    }
-                    self.slots[index] = Some(stack);
-                } else if rule.accepts(self.equipment_slot(&cursor))
-                    && cursor.count() <= rule.limit(&cursor)
-                {
-                    self.slots[index] = Some(cursor);
-                    self.cursor = Some(stack);
-                } else {
-                    self.slots[index] = Some(stack);
-                    self.cursor = Some(cursor);
-                }
-            }
-        }
-    }
-
-    /// Shift-click: move a stack to the other zone of the window.
-    fn quick_move(&mut self, index: usize, modified: &mut Vec<(u16, Option<ItemStack>)>) {
-        let Some(stack) = self.slots[index].take() else {
             return;
         };
-        let total = self.slots.len();
-        let routes: Vec<(std::ops::Range<usize>, bool)> = match self.container_type {
-            ContainerType::Chest9x3 if index < CHEST_SLOTS => vec![(CHEST_SLOTS..total, true)],
-            ContainerType::Chest9x3 => vec![(0..CHEST_SLOTS, false)],
-            ContainerType::PlayerInventory => {
-                let armor = self.equipment_slot(&stack).map(|slot| {
-                    let at = player::ARMOR.start + slot as usize;
-                    (at..at + 1, false)
-                });
-                if index == player::RESULT {
-                    vec![(player::STORAGE, true)]
-                } else if player::CRAFT_GRID.contains(&index)
-                    || player::ARMOR.contains(&index)
-                    || index == player::OFFHAND
+        let accepted = self.accepts(slot, &cursor);
+        let same = self.slots[slot]
+            .as_ref()
+            .is_none_or(|stack| stack.can_stack_with(&cursor));
+        if accepted && same {
+            let count = if single { 1 } else { cursor.count() };
+            self.cursor = self.place(slot, cursor, count);
+            return;
+        }
+        let held = self.slots[slot].as_ref().map_or(0, ItemStack::count);
+        if held == 0 || !self.can_take(slot) {
+            self.cursor = Some(cursor);
+        } else if accepted && cursor.count() <= self.limit(slot, &cursor) {
+            self.cursor = self.slots[slot].replace(cursor);
+        } else if same && cursor.count() + held <= cursor.max_stack() {
+            // An output joins the cursor only as a whole.
+            let mut cursor = cursor;
+            cursor.add(held);
+            self.slots[slot] = None;
+            self.cursor = Some(cursor);
+        } else {
+            self.cursor = Some(cursor);
+        }
+    }
+
+    /// Puts up to `count` of `stack` into a slot that is empty or holds the
+    /// same item, and returns the rest.
+    fn place(&mut self, slot: usize, stack: ItemStack, count: u16) -> Option<ItemStack> {
+        let held = self.slots[slot].as_ref().map_or(0, ItemStack::count);
+        let room = self.limit(slot, &stack).saturating_sub(held);
+        let count = count.min(room).min(stack.count());
+        let mut rest = Some(stack);
+        if let Some(placed) = take(&mut rest, count) {
+            match &mut self.slots[slot] {
+                Some(stack) => {
+                    stack.add(placed.count());
+                }
+                empty => *empty = Some(placed),
+            }
+        }
+        rest
+    }
+
+    /// Shift-click: moves the stack to another part of the window. What is
+    /// left is moved again, so a stack of wearable items first fills the
+    /// armor slot and the rest goes where other items go.
+    fn shift(&mut self, slot: usize) {
+        if !self.can_take(slot) {
+            return;
+        }
+        while let Some(stack) = self.slots[slot].take() {
+            let count = stack.count();
+            let (target, backwards) = self.route(slot, &stack);
+            let rest = self.fill(Some(stack), target, backwards);
+            let left = rest.as_ref().map_or(0, ItemStack::count);
+            self.slots[slot] = rest;
+            if left == count {
+                return;
+            }
+        }
+    }
+
+    /// Where a shift-clicked stack goes, and whether from the far end.
+    fn route(&self, slot: usize, stack: &ItemStack) -> (Range<usize>, bool) {
+        let storage = self.layout.storage_start()..self.layout.storage_start() + PLAYER_STORAGE;
+        match self.layout {
+            Layout::Chest(size) if slot < size => (storage, true),
+            Layout::Chest(size) => (0..size, false),
+            Layout::Player => {
+                if slot == Layout::OUTPUT {
+                    return (storage, true);
+                }
+                if Layout::GRID.contains(&slot) || Layout::ARMOR.contains(&slot) {
+                    return (storage, false);
+                }
+                let place = (self.facts.worn)(stack.item());
+                let worn = match place {
+                    Some(EquipmentSlot::OffHand) => Some(Layout::OFF_HAND),
+                    Some(place) => Some(Layout::ARMOR.start + place as usize),
+                    None => None,
+                };
+                if let Some(worn) = worn
+                    && worn != slot
+                    && self.slots[worn].is_none()
                 {
-                    vec![(player::STORAGE, false)]
-                } else if player::MAIN.contains(&index) {
-                    armor.into_iter().chain([(player::HOTBAR, false)]).collect()
+                    return (worn..worn + 1, false);
+                }
+                if Layout::MAIN.contains(&slot) {
+                    (Layout::PLAYER_HOTBAR, false)
+                } else if Layout::PLAYER_HOTBAR.contains(&slot) {
+                    (Layout::MAIN, false)
                 } else {
-                    armor.into_iter().chain([(player::MAIN, false)]).collect()
+                    (storage, false)
                 }
             }
+        }
+    }
+
+    /// Tops up matching stacks in `range`, then uses empty slots.
+    fn fill(
+        &mut self,
+        mut stack: Option<ItemStack>,
+        range: Range<usize>,
+        backwards: bool,
+    ) -> Option<ItemStack> {
+        let order = || {
+            let (start, end) = (range.start, range.end);
+            (start..end).map(move |slot| {
+                if backwards {
+                    end - 1 - (slot - start)
+                } else {
+                    slot
+                }
+            })
         };
-        let mut remaining = Some(stack);
-        for (range, reverse) in routes {
-            let Some(current) = remaining else {
+        for empty in [false, true] {
+            for slot in order() {
+                let current = stack.take()?;
+                let fits = match &self.slots[slot] {
+                    Some(held) => !empty && held.can_stack_with(&current),
+                    None => empty && self.accepts(slot, &current),
+                };
+                stack = if fits {
+                    let count = current.count();
+                    self.place(slot, current, count)
+                } else {
+                    Some(current)
+                };
+            }
+        }
+        stack
+    }
+
+    /// The slot or hidden off hand a key swaps with.
+    fn other(&mut self, other: Option<usize>) -> &mut Option<ItemStack> {
+        match other {
+            Some(slot) => &mut self.slots[slot],
+            None => &mut self.hidden_off_hand,
+        }
+    }
+
+    /// A number key or the off-hand key: swaps a slot with that one.
+    fn swap(&mut self, slot: usize, with: Option<usize>) {
+        if with == Some(slot) || !self.can_take(slot) {
+            return;
+        }
+        let Some(incoming) = self.other(with).take() else {
+            let stack = self.slots[slot].take();
+            *self.other(with) = stack;
+            return;
+        };
+        if !self.accepts(slot, &incoming) {
+            *self.other(with) = Some(incoming);
+            return;
+        }
+        let limit = self.limit(slot, &incoming);
+        let old = self.slots[slot].take();
+        let mut rest = Some(incoming);
+        self.slots[slot] = take(&mut rest, limit);
+        if rest.is_none() {
+            *self.other(with) = old;
+            return;
+        }
+        // More than the slot holds: the rest stays, the old stack finds
+        // another place or is thrown.
+        *self.other(with) = rest;
+        let start = self.layout.storage_start();
+        let left = self.fill(old, start..start + PLAYER_STORAGE, false);
+        self.thrown.extend(left);
+    }
+
+    /// Double click: gathers matching items onto the cursor, from stacks that
+    /// are not full first.
+    fn collect(&mut self, slot: usize, backwards: bool) {
+        if self.slots[slot].is_some() && self.can_take(slot) {
+            return;
+        }
+        let Some(mut cursor) = self.cursor.take() else {
+            return;
+        };
+        let count = self.slots.len();
+        for full_too in [false, true] {
+            for index in 0..count {
+                let slot = if backwards { count - 1 - index } else { index };
+                let room = cursor.max_stack() - cursor.count();
+                let gather = room > 0
+                    && self.layout.rule(slot) != Rule::Output
+                    && self.can_take(slot)
+                    && self.slots[slot].as_ref().is_some_and(|stack| {
+                        stack.can_stack_with(&cursor)
+                            && (full_too || stack.count() < stack.max_stack())
+                    });
+                if gather && let Some(taken) = take(&mut self.slots[slot], room) {
+                    cursor.add(taken.count());
+                }
+            }
+        }
+        self.cursor = Some(cursor);
+    }
+
+    fn drag(&mut self, click: Click, drag: &mut Drag) {
+        const STAGES: i8 = 4;
+        let kind = match click.button / STAGES {
+            0 => DragKind::Even,
+            1 => DragKind::Single,
+            2 if self.facts.creative => DragKind::Full,
+            _ => {
+                *drag = Drag::default();
+                return;
+            }
+        };
+        let expected = drag.kind.is_none_or(|started| started == kind);
+        match click.button % STAGES {
+            0 if drag.kind.is_none() && self.cursor.is_some() => {
+                drag.kind = Some(kind);
+                drag.slots.clear();
+            }
+            1 if drag.kind.is_some() && expected => {
+                let slot = usize::try_from(click.slot)
+                    .ok()
+                    .filter(|slot| *slot < self.slots.len() && !drag.slots.contains(slot));
+                if let (Some(slot), Some(cursor)) = (slot, &self.cursor) {
+                    let enough =
+                        kind == DragKind::Full || usize::from(cursor.count()) > drag.slots.len();
+                    if enough && self.can_drag_to(slot, cursor) {
+                        drag.slots.push(slot);
+                    }
+                }
+            }
+            2 if drag.kind.is_some() && expected => {
+                let slots = std::mem::take(drag).slots;
+                self.finish_drag(kind, &slots);
+            }
+            _ => *drag = Drag::default(),
+        }
+    }
+
+    fn can_drag_to(&self, slot: usize, cursor: &ItemStack) -> bool {
+        self.accepts(slot, cursor)
+            && self.slots[slot].as_ref().is_none_or(|stack| {
+                stack.can_stack_with(cursor) && stack.count() <= stack.max_stack()
+            })
+    }
+
+    fn finish_drag(&mut self, kind: DragKind, slots: &[usize]) {
+        // A drag over one slot is a plain click on it.
+        if let [slot] = slots
+            && kind != DragKind::Full
+        {
+            self.pick_up_or_place(*slot, kind == DragKind::Single);
+            return;
+        }
+        let Some(cursor) = self.cursor.take() else {
+            return;
+        };
+        let share = match kind {
+            DragKind::Even => cursor.count() / (slots.len().max(1) as u16),
+            DragKind::Single => 1,
+            DragKind::Full => cursor.max_stack(),
+        };
+        let mut left = Some(cursor);
+        for slot in slots {
+            let Some(cursor) = left.take() else {
                 break;
             };
-            remaining = self.move_into(current, range, reverse, modified);
-        }
-        self.slots[index] = remaining;
-        modified.push((index as u16, self.slots[index].clone()));
-    }
-
-    /// Merge into matching stacks, then fill empty slots, in slot order or reversed.
-    fn move_into(
-        &mut self,
-        mut stack: ItemStack,
-        range: std::ops::Range<usize>,
-        reverse: bool,
-        modified: &mut Vec<(u16, Option<ItemStack>)>,
-    ) -> Option<ItemStack> {
-        let order: Vec<usize> = if reverse {
-            range.rev().collect()
-        } else {
-            range.collect()
-        };
-        for &target in &order {
-            let rule = self.rule(target);
-            if let Some(existing) = &mut self.slots[target]
-                && existing.can_stack_with(&stack)
-            {
-                let moved = rule
-                    .limit(existing)
-                    .saturating_sub(existing.count())
-                    .min(stack.count());
-                if moved > 0 {
-                    match move_to_existing(stack, existing, moved) {
-                        Ok(rest) => {
-                            modified.push((target as u16, Some(existing.clone())));
-                            stack = rest?;
-                        }
-                        Err(unchanged) => stack = unchanged,
-                    }
-                }
+            if !self.can_drag_to(*slot, &cursor) {
+                left = Some(cursor);
+                continue;
             }
+            left = if kind == DragKind::Full {
+                self.place(*slot, full(&cursor), share);
+                Some(cursor)
+            } else {
+                self.place(*slot, cursor, share)
+            };
         }
-        for &target in &order {
-            let rule = self.rule(target);
-            if self.slots[target].is_none() && rule.accepts(self.equipment_slot(&stack)) {
-                let limit = rule.limit(&stack);
-                match stack.split(limit) {
-                    Ok((placed, rest)) => {
-                        self.slots[target] = Some(placed);
-                        modified.push((target as u16, self.slots[target].clone()));
-                        stack = rest?;
-                    }
-                    Err(unchanged) => stack = unchanged,
-                }
-            }
-        }
-        Some(stack)
+        self.cursor = left;
     }
 }
 
-/// Slot index the client sends for a click outside the window.
-const OUTSIDE_WINDOW: i16 = -999;
-
-/// Removes one item from `slot`, clearing it if that was the last item.
-fn drop_one(slot: &mut Option<ItemStack>) {
-    if let Some(stack) = slot.take() {
-        *slot = match stack.split(1) {
-            Ok((_, rest)) => rest,
-            Err(stack) => Some(stack),
-        };
+/// Takes up to `count` items out of a slot.
+fn take(slot: &mut Option<ItemStack>, count: u16) -> Option<ItemStack> {
+    let stack = slot.take()?;
+    let count = count.min(stack.count());
+    match stack.split(count) {
+        Ok((taken, rest)) => {
+            *slot = rest;
+            Some(taken)
+        }
+        Err(stack) => {
+            *slot = Some(stack);
+            None
+        }
     }
 }
 
-/// Splits `amount` (caller ensures `> 0`) from `source` and adds it into `dest`.
-fn move_to_existing(
-    source: ItemStack,
-    dest: &mut ItemStack,
-    amount: u16,
-) -> Result<Option<ItemStack>, ItemStack> {
-    let (taken, rest) = source.split(amount)?;
-    let overflow = dest.add(taken.count());
-    debug_assert_eq!(overflow, 0);
-    Ok(rest)
+/// The same item as a full stack.
+fn full(stack: &ItemStack) -> ItemStack {
+    let mut stack = stack.clone();
+    stack.add(stack.max_stack());
+    stack
 }

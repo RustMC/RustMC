@@ -8,16 +8,16 @@ This is the design
 gate for the first gameplay slice *after* the [local Java 26.3 preview
 slice](M3-java-local-preview.md). That preview is a read-only,
 single-observer Creative inspection of RustMC-generated chunks whose surface
-rules come from [ADR-0013](../decisions/ADR-0013.md); the preview slice itself
+rules come from [ADR-0013](../../decisions/ADR-0013.md); the preview slice itself
 records that "Full play behavior remains unverified" and that the world is
 read-only, so no preview behavior is treated here as an authoritative rule.
-[ROADMAP](../../ROADMAP.md) places block interaction, save ordering, recovery,
+[ROADMAP](../milestone-plan.md) places block interaction, save ordering, recovery,
 and multiplayer synchronization under **M4 — Persistent basics**; this file is
 named for the milestone it follows, and as a design document it closes no M3 or
 M4 gate.
 Nothing here may be claimed as vanilla 26.3 behavior until the OBSERVE tasks
 below return measurements recorded in `docs/research/` and
-[PROVENANCE](../PROVENANCE.md).
+[PROVENANCE](../../PROVENANCE.md).
 
 ## 1. Scope
 
@@ -35,12 +35,12 @@ Out of scope: inventory, item use, block hardness/break timing beyond instant
 Creative removal, drops and loot, redstone, scheduled/random ticks, fluid
 simulation, block entities, structures, entity movement and AI, authenticated
 identity, Bedrock, multiplayer fairness studies, and any performance claim. Each
-excluded area stays unchecked in the [README
-checklist](../../README.md#development-checklist).
+excluded area stays unchecked in the [development
+checklist](../checklist.md).
 
 ## 2. Requirements this slice must satisfy
 
-From [ARCHITECTURE](../ARCHITECTURE.md) and the milestone gates, restated as
+From [ARCHITECTURE](../../ARCHITECTURE.md) and the milestone gates, restated as
 constraints on this design rather than new goals:
 
 - R1 Gateways never mutate authoritative state. The Java session decodes a
@@ -280,7 +280,7 @@ Ordering rules:
 
 - No mechanic, table, or code is copied or translated from another server,
   and no Mojang code or asset enters git. Knowledge
-  consultation, if used, is logged in [PROVENANCE](../PROVENANCE.md) with what
+  consultation, if used, is logged in [PROVENANCE](../../PROVENANCE.md) with what
   was read, what was learned, and how the result was independently written.
 - Compatibility facts enter the repository in three forms only: a citation to
   official or publicly documented sources, a recorded observation with method

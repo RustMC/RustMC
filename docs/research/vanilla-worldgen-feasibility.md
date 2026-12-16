@@ -483,7 +483,7 @@ descent alone versus with the placement stage:
   exact (98.61%), with every band, residual and Y-marginal line identical.
   The 98.61% here and the 98.64% recorded for the M3 sample grid are that same
   metric measured over different windows, not a movement: this A/B strides
-  `-384..384` (347,483 positions) while `docs/milestones/M3-overworld-vanilla-preview.md`
+  `-384..384` (347,483 positions) while `docs/history/milestones/M3-overworld-vanilla-preview.md`
   strides `-256..512` (338,217 positions). Running `block_compare` on the base
   commit over the milestone's `-256..512` window returns that recorded
   273,498 / 338,217 = 80.86% exactly, which pins each denominator to its window

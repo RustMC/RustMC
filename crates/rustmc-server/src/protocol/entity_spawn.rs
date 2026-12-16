@@ -18,7 +18,7 @@
 //!   - `uuid`: 16 bytes (128-bit)
 //!   - `entity_type`: VarInt
 //!   - `position`: 3x f64 (X, Y, Z)
-//!   - `velocity`: LpVec3, written only as its one-byte zero form; see below
+//!   - `velocity`: LpVec3, see `velocity`
 //!   - `pitch`, `yaw`, `head_yaw`: angle bytes in steps of 1/256 of a turn
 //!   - `data`: VarInt, meaning dependent on the entity type
 //!
@@ -32,12 +32,6 @@
 //! - **RemoveEntities** (0x4E):
 //!   - `count`: VarInt
 //!   - `entity_ids`: array of VarInt entity identifiers
-//!
-//! # Scope
-//!
-//! Nonzero LpVec3 velocity is not implemented. Its quantization parameters have no
-//! primary source yet, so spawned entities start at rest and a nonzero value is
-//! rejected on decode.
 //!
 //! # Visual Tracking
 //!
@@ -68,9 +62,6 @@ pub const METADATA_TERMINATOR: u8 = 0xFF;
 
 /// Maximum UTF-16 length of a metadata String value.
 pub const MAX_METADATA_STRING_CHARS: usize = 32767;
-
-/// The one-byte LpVec3 form of a zero vector.
-const ZERO_LP_VEC3: u8 = 0x00;
 
 /// Protocol direction constants.
 pub mod direction {
@@ -154,7 +145,6 @@ pub enum EntityProtocolError {
     InvalidItemCount(i32),
     StringTooLong { length: usize, max: usize },
     UnsupportedTextComponent(u8),
-    UnsupportedVelocity,
     PlayerNotFound(i32),
     EntityNotFound(i32),
 }
@@ -191,7 +181,6 @@ impl fmt::Display for EntityProtocolError {
             Self::UnsupportedTextComponent(tag) => {
                 write!(f, "unsupported text component NBT tag: {tag}")
             }
-            Self::UnsupportedVelocity => write!(f, "nonzero spawn velocity is not supported"),
             Self::PlayerNotFound(id) => write!(f, "player {id} not found in visual tracker"),
             Self::EntityNotFound(id) => write!(f, "entity {id} not found in visual tracker"),
         }
@@ -275,6 +264,7 @@ pub use spawn::*;
 mod metadata;
 pub use metadata::*;
 mod tracker;
+mod velocity;
 pub use tracker::*;
 
 #[cfg(test)]

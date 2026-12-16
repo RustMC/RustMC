@@ -822,3 +822,22 @@ impl Param {
         }
     }
 }
+
+#[test]
+fn the_official_report_gives_the_same_table_as_the_captured_one() {
+    let row = |biome: &str, temperature: &str| {
+        format!(
+            r#"{{"biome":"{biome}","parameters":{{"temperature":{temperature},"humidity":[-1.0,1.0],
+            "continentalness":0.0,"erosion":[-0.01,0.01],"depth":0.0,"weirdness":[-1.0,1.0],"offset":0.0}}}}"#
+        )
+    };
+    let text = format!(
+        r#"{{"biomes":[{},{}]}}"#,
+        row("minecraft:plains", "[-0.2,0.2]"),
+        row("minecraft:forest", "[0.2,1.0]")
+    );
+    let report = BiomePlacement::parse_report(&text).expect("report");
+    assert_eq!(report.entries(), super::test_table().entries());
+    assert!(BiomePlacement::parse_report(r#"{"biomes":[]}"#).is_none());
+    assert!(BiomePlacement::parse_report(r#"{"biomes":[{"biome":"a"}]}"#).is_none());
+}

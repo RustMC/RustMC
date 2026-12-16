@@ -3,25 +3,26 @@
 //!
 //! Why: survival play depends on collecting what you mine.
 //! Done: loot rolled from the block's vanilla loot table with the held tool;
-//! item entities spawned for every viewer who has their chunk, falling under
-//! gravity until they rest on a block; pickup by Survival, Adventure and
+//! item entities spawned for every viewer who has their chunk, flying, falling
+//! and sliding until they rest on a block; items thrown by players; pickup by Survival, Adventure and
 //! Creative players after a short delay into the first slots with room,
 //! with the Collect Item animation; despawn after five minutes.
-//! Not done: merging nearby stacks, items thrown by players, horizontal
-//! motion and collision with block sides, hoppers.
+//! Not done: merging nearby stacks, block shapes other than the full cube,
+//! slippery ground, floating in water, hoppers.
 //!
 //! Sources: minecraft.wiki `Item (entity)` (gravity 0.04 blocks per tick
 //! squared, drag 0.98, pickup delay 10 ticks for block drops, despawn after
 //! 6,000 ticks, the pickup box is the player's hitbox grown by 1 block
 //! horizontally and 0.5 vertically), `Entity metadata` (Item Entity index 8
 //! is the stack), `Java Edition protocol/Packets` (Spawn Entity, Set Entity
-//! Metadata, Pickup Item, Remove Entities, Teleport Entity).
+//! Metadata, Pickup Item, Remove Entities, Teleport Entity). Starting speeds
+//! and places were measured on the official 26.3 server (docs/PROVENANCE.md,
+//! thrown items).
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use super::Game;
-use super::command_run::sync_changed_slots;
 use crate::chunk_adapter::StateKind;
 use crate::item::ItemStack;
 use crate::java_packets::play::clientbound;
@@ -41,13 +42,32 @@ use crate::server::world::view::chunk_of;
 pub const ITEM_ENTITY_TYPE: &str = "minecraft:item";
 /// Downward acceleration of an item, blocks per tick squared.
 pub const GRAVITY: f64 = 0.04;
-/// Fraction of vertical speed an item keeps each tick.
+/// Fraction of its speed an item keeps each tick in the air.
 pub const DRAG: f64 = 0.98;
-/// Upward speed a block drop starts with, blocks per tick (RustMC choice;
-/// vanilla's is random around this).
-pub const POP_SPEED: f64 = 0.1;
+/// Fraction of horizontal speed an item keeps each tick on ordinary ground,
+/// besides the drag of the air.
+pub const GROUND_FRICTION: f64 = 0.6;
+/// Below this speed an item on the ground stops.
+const RESTING_SPEED: f64 = 0.003;
+/// How a block drop starts: upward speed, the most it moves to each side, and
+/// how far from the middle of the block it appears.
+pub const POP_SPEED: f64 = 0.2;
+const POP_SIDEWAYS: f64 = 0.1;
+const POP_SPREAD: f64 = 0.25;
+/// How a thrown item starts: speed along the player's view, upward speed, how
+/// much both vary, and how far below the eyes it appears.
+const THROW_SPEED: f64 = 0.3;
+const THROW_LIFT: f64 = 0.1;
+const THROW_LIFT_SPREAD: f64 = 0.1;
+const THROW_SPREAD: f64 = 0.02;
+const THROW_BELOW_EYES: f64 = 0.3;
 /// Ticks before a block drop can be picked up.
 pub const PICKUP_DELAY_TICKS: u32 = 10;
+/// Ticks before a thrown item can be picked up.
+pub const THROWN_PICKUP_DELAY_TICKS: u32 = 40;
+/// Ticks between position updates of a moving item; clients move it
+/// themselves in between.
+const UPDATE_INTERVAL_TICKS: u64 = 20;
 /// Ticks before an item despawns.
 pub const DESPAWN_TICKS: u64 = 6_000;
 /// How far the pickup box reaches past the player's hitbox.
@@ -64,11 +84,62 @@ pub struct Dropped {
     uuid: [u8; 16],
     pub stack: ItemStack,
     pub position: [f64; 3],
-    speed_y: f64,
+    velocity: [f64; 3],
     resting: bool,
     age: u64,
     pickup_delay: u32,
     moved: bool,
+}
+
+impl Dropped {
+    /// Moves the item for one tick: gravity, then each axis until a solid
+    /// block is in the way, then drag and friction.
+    fn advance(&mut self, solid: impl Fn(f64, f64, f64) -> bool) {
+        let [x, y, z] = self.position;
+        // The ground may have been dug away.
+        let supported = solid(x, y - f64::EPSILON.sqrt(), z);
+        if self.resting && supported {
+            return;
+        }
+        self.resting = false;
+        self.velocity[1] -= GRAVITY;
+        let [vx, vy, vz] = self.velocity;
+        let mut on_ground = false;
+        let mut next = [x, y + vy, z];
+        if solid(x, next[1], z) {
+            // Falling, it lands on top of the block; rising, it stays below.
+            next[1] = if vy <= 0.0 { next[1].floor() + 1.0 } else { y };
+            on_ground = vy <= 0.0;
+            self.velocity[1] = 0.0;
+        }
+        for (axis, step) in [(0, vx), (2, vz)] {
+            let mut tried = next;
+            tried[axis] += step;
+            let edge = tried[axis] + ITEM_HALF_SIZE.copysign(step);
+            let [ahead_x, ahead_z] = if axis == 0 {
+                [edge, next[2]]
+            } else {
+                [next[0], edge]
+            };
+            if solid(ahead_x, next[1], ahead_z) {
+                self.velocity[axis] = 0.0;
+            } else {
+                next = tried;
+            }
+        }
+        self.position = next;
+        let sideways = if on_ground {
+            DRAG * GROUND_FRICTION
+        } else {
+            DRAG
+        };
+        self.velocity[0] *= sideways;
+        self.velocity[1] *= DRAG;
+        self.velocity[2] *= sideways;
+        self.resting = on_ground
+            && self.velocity[0].abs() < RESTING_SPEED
+            && self.velocity[2].abs() < RESTING_SPEED;
+    }
 }
 
 /// Splits `minecraft:name[key=value,…]` into the name and its properties.
@@ -142,7 +213,47 @@ impl Game {
         }
     }
 
+    /// Drops a stack from the middle of a block.
     pub(super) fn spawn_item(&mut self, stack: ItemStack, (x, y, z): (i32, i32, i32)) {
+        let mut spread = |most: f64| (self.random.next_double() * 2.0 - 1.0) * most;
+        let position = [
+            f64::from(x) + 0.5 + spread(POP_SPREAD),
+            f64::from(y) + 0.5 - ITEM_HALF_SIZE + spread(POP_SPREAD),
+            f64::from(z) + 0.5 + spread(POP_SPREAD),
+        ];
+        let velocity = [spread(POP_SIDEWAYS), POP_SPEED, spread(POP_SIDEWAYS)];
+        self.add_item(stack, position, velocity, PICKUP_DELAY_TICKS);
+    }
+
+    /// Throws a stack the way a player looks.
+    pub(super) fn throw(&mut self, id: ConnectionId, stack: ItemStack) {
+        let Some(player) = self.players.get(&id) else {
+            return;
+        };
+        let (yaw, pitch) = (
+            f64::from(player.yaw).to_radians(),
+            f64::from(player.pitch).to_radians(),
+        );
+        let [x, y, z] = player.position;
+        let mut random = || self.random.next_double();
+        let angle = random() * std::f64::consts::TAU;
+        let spread = random() * THROW_SPREAD;
+        let velocity = [
+            -yaw.sin() * pitch.cos() * THROW_SPEED + angle.cos() * spread,
+            -pitch.sin() * THROW_SPEED + THROW_LIFT + (random() - random()) * THROW_LIFT_SPREAD,
+            yaw.cos() * pitch.cos() * THROW_SPEED + angle.sin() * spread,
+        ];
+        let position = [x, y + super::blocks::EYE_HEIGHT - THROW_BELOW_EYES, z];
+        self.add_item(stack, position, velocity, THROWN_PICKUP_DELAY_TICKS);
+    }
+
+    fn add_item(
+        &mut self,
+        stack: ItemStack,
+        position: [f64; 3],
+        velocity: [f64; 3],
+        pickup_delay: u32,
+    ) {
         let entity_id = self.next_entity_id;
         self.next_entity_id = self.next_entity_id.wrapping_add(1).max(1);
         let mut uuid = [0u8; 16];
@@ -155,15 +266,11 @@ impl Game {
                 entity_id,
                 uuid,
                 stack,
-                position: [
-                    f64::from(x) + 0.5,
-                    f64::from(y) + 0.5 - ITEM_HALF_SIZE,
-                    f64::from(z) + 0.5,
-                ],
-                speed_y: POP_SPEED,
+                position,
+                velocity,
                 resting: false,
                 age: 0,
-                pickup_delay: PICKUP_DELAY_TICKS,
+                pickup_delay,
                 moved: true,
             },
         );
@@ -180,40 +287,33 @@ impl Game {
                 gone.push((item.entity_id, None));
                 continue;
             }
-            if !item.resting {
-                item.speed_y = (item.speed_y - GRAVITY) * DRAG;
-                let next = item.position[1] + item.speed_y;
-                let below = self.store.block(
-                    item.position[0].floor() as i32,
-                    next.floor() as i32,
-                    item.position[2].floor() as i32,
-                );
-                // Air and fluids let an item fall; an unloaded column holds
-                // it where it is.
-                let falls = below.is_some_and(|state| {
+            // Air and fluids let an item through; an unloaded column holds
+            // it where it is.
+            let solid = |x: f64, y: f64, z: f64| {
+                let state = self
+                    .store
+                    .block(x.floor() as i32, y.floor() as i32, z.floor() as i32);
+                !state.is_some_and(|state| {
                     matches!(tables.kind(state), Some(StateKind::Air | StateKind::Fluid))
-                });
-                if falls || item.speed_y > 0.0 {
-                    item.position[1] = next;
-                } else {
-                    item.position[1] = next.floor() + 1.0;
-                    item.speed_y = 0.0;
-                    item.resting = true;
-                }
-                item.moved = true;
-            }
+                })
+            };
+            let was_resting = item.resting;
+            item.advance(solid);
+            item.moved = item.resting != was_resting
+                || (!item.resting && item.age.is_multiple_of(UPDATE_INTERVAL_TICKS));
         }
         for (entity_id, item) in &self.drops {
             if item.pickup_delay > 0 {
                 continue;
             }
-            let collector = self.players.iter().find(|(_, player)| {
-                player.game_mode != GameMode::Spectator
+            // Everyone in reach, in case the first has no room.
+            for (id, player) in &self.players {
+                if player.game_mode != GameMode::Spectator
                     && !player.health.dead
                     && in_pickup_box(player.position, item.position)
-            });
-            if let Some((id, _)) = collector {
-                gone.push((*entity_id, Some(*id)));
+                {
+                    gone.push((*entity_id, Some(*id)));
+                }
             }
         }
         for (entity_id, collector) in gone {
@@ -232,18 +332,12 @@ impl Game {
         else {
             return;
         };
-        let before = player.inventory.slots().to_vec();
+        let before = player.slots();
         let count = item.stack.count();
         let Ok(left) = player.inventory.grant_item(item.stack.clone()) else {
             return;
         };
-        sync_changed_slots(
-            &player.inventory,
-            &player.handle,
-            &before,
-            &self.ids,
-            &self.dynamic_ids,
-        );
+        player.sync_changed_slots(&before, &self.ids, &self.dynamic_ids);
         let taken = count - left;
         let collector_entity = player.entity_id;
         let mut collect = Vec::new();
@@ -262,7 +356,7 @@ impl Game {
         if left == 0 {
             self.remove_drop(entity_id);
         } else if let Some(item) = self.drops.get_mut(&entity_id)
-            && let Ok(rest) = ItemStack::try_new(item.stack.item(), left, item.stack.max_stack())
+            && let Ok((rest, _)) = item.stack.clone().split(left)
         {
             item.stack = rest;
         }
@@ -345,7 +439,8 @@ fn spawn_packets(
         head_yaw: 0,
         data: 0,
     })
-    .ok()?;
+    .ok()?
+    .with_velocity(item.velocity);
     let mut spawn_body = Vec::new();
     spawn.encode_payload(&mut spawn_body);
     let metadata = SetEntityDataPacket {

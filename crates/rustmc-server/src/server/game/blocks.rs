@@ -12,7 +12,7 @@
 //! Not done: dig times and tool rules (survival basics phase), placement
 //! states such as stair facing (the block's default state is placed),
 //! replacing grass and other replaceable blocks, items that place a block of
-//! another name, the off hand (its blocks are refused), and a check that
+//! another name, and a check that
 //! nothing stands between the player and the block: a modified client can act
 //! through walls within reach.
 //!
@@ -21,7 +21,7 @@
 //! Acknowledge Block Change); `Attribute` (`block_interaction_range` 4.5,
 //! plus 0.5 in Creative); `Player` (eye height 1.62, hitbox 0.6 × 1.8).
 
-use super::Game;
+use super::{Game, Player};
 use crate::chunk_adapter::StateKind;
 use crate::discovery_java::actions::{
     PlayerActionStatus, decode_player_action, decode_use_item_on,
@@ -33,7 +33,7 @@ use crate::server::connection::{ConnectionId, Outgoing};
 use crate::server::join::GameMode;
 use crate::server::world::view::chunk_of;
 use crate::storage::journal::BlockEdit;
-use crate::world::inventory::HOTBAR_SLOTS;
+use crate::world::inventory::{HOTBAR_SLOTS, OFF_HAND_SLOT};
 
 /// Eye height of a standing player.
 pub const EYE_HEIGHT: f64 = 1.62;
@@ -48,7 +48,7 @@ pub const REACH_ALLOWANCE: f64 = 1.0;
 pub const PLAYER_WIDTH: f64 = 0.6;
 pub const PLAYER_HEIGHT: f64 = 1.8;
 
-/// The main hand in Use Item On; 1 is the off hand.
+/// The main hand in Use Item On; the other value is the off hand.
 pub const MAIN_HAND: u32 = 0;
 
 /// Why a block action ends the connection (malformed input only; invalid
@@ -110,6 +110,13 @@ fn acknowledge(sequence: u32) -> Packet {
     }
 }
 
+impl Player {
+    /// Tells the client that its action `sequence` was handled.
+    pub(super) fn acknowledge(&self, sequence: u32) {
+        self.handle.send(Outgoing::Packet(acknowledge(sequence)));
+    }
+}
+
 impl Game {
     /// Set Creative Mode Slot; ignored outside Creative, as the client should
     /// not send it there.
@@ -126,7 +133,9 @@ impl Game {
         }
         player
             .inventory
-            .apply_creative_slot(body, &self.ids, &self.dynamic_ids)
+            .apply_creative_slot(body, &self.ids, &self.dynamic_ids, |item| {
+                self.items.max_stack(item)
+            })
             .map_err(|_| MALFORMED)
     }
 
@@ -154,6 +163,12 @@ impl Game {
         body: &[u8],
     ) -> Result<(), &'static str> {
         let action = decode_player_action(body).map_err(|_| MALFORMED)?;
+        match action.status {
+            PlayerActionStatus::DropItem => self.drop_held(id, false),
+            PlayerActionStatus::DropItemStack => self.drop_held(id, true),
+            PlayerActionStatus::SwapItemInHand => self.swap_hands(id),
+            _ => {}
+        }
         let Some(player) = self.players.get(&id) else {
             return Ok(());
         };
@@ -172,9 +187,7 @@ impl Game {
                     | PlayerActionStatus::CancelledDigging
                     | PlayerActionStatus::FinishedDigging
             ) {
-                player
-                    .handle
-                    .send(Outgoing::Packet(acknowledge(action.sequence)));
+                player.acknowledge(action.sequence);
             }
             return Ok(());
         }
@@ -206,10 +219,13 @@ impl Game {
         let Some(player) = self.players.get(&id) else {
             return Ok(());
         };
+        let slot = match action.hand {
+            MAIN_HAND => player.inventory.held_slot(),
+            _ => OFF_HAND_SLOT,
+        };
         let held = player
             .inventory
-            .held_item()
-            .filter(|_| action.hand == MAIN_HAND)
+            .get_slot(slot)
             .map(|stack| stack.item().to_owned());
         let state = held
             .as_deref()
@@ -237,7 +253,7 @@ impl Game {
             && let Some(player) = self.players.get_mut(&id)
             && player.game_mode == GameMode::Survival
         {
-            player.inventory.consume_held(1).map_err(|_| MALFORMED)?;
+            player.inventory.consume(slot, 1).map_err(|_| MALFORMED)?;
         }
         Ok(())
     }
@@ -255,7 +271,7 @@ impl Game {
     ) -> bool {
         let changed = change.is_some_and(|state| self.set_block(pos, state));
         if let Some(player) = self.players.get(&actor) {
-            player.handle.send(Outgoing::Packet(acknowledge(sequence)));
+            player.acknowledge(sequence);
             if !changed && let Some(current) = self.store.block(pos.0, pos.1, pos.2) {
                 player
                     .handle

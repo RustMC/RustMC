@@ -17,13 +17,13 @@ observations of real vanilla worlds; the methods and full numbers are in
 | Light of the playable server's vanilla terrain | partial | Sky and block light spread over 3x3 chunks, checked against an exhaustive reference in unit tests; seen in the 26.3 client | Slabs and stairs let light through; not compared with the official server's light values |
 | Default terrain of the playable server | not applicable | Original coordinate-derived terrain, not a vanilla imitation | Intentionally different from vanilla |
 | Items and data components | not started | Item stacks and the slot codec exist; no comparison recorded | |
-| Crafting, smelting, brewing | not started | Removed in Phase 0 until rebuilt against live play ([REVIEW.md](REVIEW.md)) | |
+| Crafting, smelting, brewing | not started | Removed in Phase 0 until rebuilt against live play ([code review](history/code-review.md)) | |
 | Food, health, damage | not started | | |
 | Tools and block drops | not started | | |
 | Enchantments | not started | | |
-| Loot tables | not started | Removed in Phase 0 ([REVIEW.md](REVIEW.md)) | |
-| Mob and animal AI, spawning | not started | Removed in Phase 0 ([REVIEW.md](REVIEW.md)) | |
-| Fluids | not started | Removed in Phase 0 ([REVIEW.md](REVIEW.md)) | |
+| Loot tables | partial | Blocks mined in Survival drop what the official tables give; chests, mobs and fishing are not covered | |
+| Mob and animal AI, spawning | not started | Removed in Phase 0 ([code review](history/code-review.md)) | |
+| Fluids | not started | Removed in Phase 0 ([code review](history/code-review.md)) | |
 | Redstone | not started | | |
 | Block breaking and placing | partial | Packets checked against the official 26.3 packet report; reach 4.5 (Creative 5.0) per minecraft.wiki `Attribute`; end-to-end test with two clients | Default block state placed (no stair facing etc.); no dig times or tool rules; replaceable blocks such as grass are not replaced; RustMC adds a 1.0-block reach allowance |
 | Player movement | partial | Packet layouts from minecraft.wiki `Java Edition protocol/Packets` (protocol 777) | No collision with blocks; a RustMC limit of 10 blocks per packet is applied instead of vanilla's movement checks |

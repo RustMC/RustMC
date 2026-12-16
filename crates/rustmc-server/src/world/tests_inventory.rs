@@ -26,7 +26,7 @@ fn test_inventory_slot_bounds_and_held_selection() {
     }
 
     // Out-of-bounds slot access returns None
-    for invalid_slot in [36u8, 37, 45, 100, 255] {
+    for invalid_slot in [41u8, 45, 100, 255] {
         assert!(
             inv.get_slot(invalid_slot).is_none(),
             "slot {invalid_slot} out of bounds must return None"
@@ -73,8 +73,8 @@ fn test_inventory_slot_bounds_and_held_selection() {
 
     // Attempt set_slot out of bounds
     assert_eq!(
-        inv.set_slot(36, Some(valid_stack.clone())),
-        Err(InventoryError::InvalidSlot(36))
+        inv.set_slot(41, Some(valid_stack.clone())),
+        Err(InventoryError::InvalidSlot(41))
     );
     assert_eq!(inv.revision(), expected_revision);
 }
@@ -142,13 +142,13 @@ fn test_inventory_atomic_swap_and_count_conservation() {
     let snapshot_rev = inv.revision();
 
     // slot_b out of bounds
-    assert_eq!(inv.swap_slots(0, 36), Err(InventoryError::InvalidSlot(36)));
+    assert_eq!(inv.swap_slots(0, 41), Err(InventoryError::InvalidSlot(41)));
     assert_eq!(inv.revision(), snapshot_rev);
     assert_eq!(inv.slots(), snapshot_slots.as_slice());
     assert_eq!(inv.total_item_count(), initial_total);
 
     // slot_a out of bounds
-    assert_eq!(inv.swap_slots(40, 2), Err(InventoryError::InvalidSlot(40)));
+    assert_eq!(inv.swap_slots(41, 2), Err(InventoryError::InvalidSlot(41)));
     assert_eq!(inv.revision(), snapshot_rev);
     assert_eq!(inv.slots(), snapshot_slots.as_slice());
     assert_eq!(inv.total_item_count(), initial_total);

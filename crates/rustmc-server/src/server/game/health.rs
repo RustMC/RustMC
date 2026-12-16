@@ -22,7 +22,6 @@ use std::sync::Arc;
 
 use super::Game;
 use super::chat::system_message;
-use super::command_run::sync_changed_slots;
 use crate::chunk_adapter::OVERWORLD_MIN_Y as MIN_Y;
 use crate::java_packets::play::clientbound;
 use crate::java_wire::{put_nbt_text, put_varint, read_varint};
@@ -33,13 +32,8 @@ use crate::server::join::{
     GameMode, abilities, chunk_cache_center, respawn, set_time, teleport, wait_for_chunks,
 };
 use crate::server::world::view::{View, chunk_of};
+use crate::storage::players::{FULL_FOOD, FULL_HEALTH, PlayerData, START_SATURATION};
 
-/// Full health, in half-hearts.
-pub const MAX_HEALTH: f32 = 20.0;
-/// Full food.
-pub const MAX_FOOD: u32 = 20;
-/// Saturation a fresh player has.
-pub const START_SATURATION: f32 = 5.0;
 /// Blocks a player can fall without damage.
 pub const SAFE_FALL_DISTANCE: f64 = 3.0;
 /// Food from which health regenerates.
@@ -86,8 +80,8 @@ pub struct Health {
 impl Default for Health {
     fn default() -> Self {
         Self {
-            health: MAX_HEALTH,
-            food: MAX_FOOD,
+            health: FULL_HEALTH,
+            food: FULL_FOOD,
             saturation: START_SATURATION,
             fall_peak: None,
             regeneration: 0,
@@ -110,6 +104,23 @@ impl Health {
         let distance = self.fall_peak.take()? - y;
         let damage = (distance - SAFE_FALL_DISTANCE).ceil();
         (damage > 0.0).then_some(damage as f32)
+    }
+
+    /// The state a returning player left with, standing at height `y`.
+    pub fn restored(saved: &PlayerData, y: f64) -> Self {
+        Self {
+            health: saved.health,
+            food: saved.food,
+            saturation: saved.saturation,
+            fall_peak: (saved.fall_distance > 0.0).then_some(y + saved.fall_distance),
+            regeneration: 0,
+            dead: saved.health <= 0.0,
+        }
+    }
+
+    /// Blocks fallen so far, at height `y`.
+    pub fn fall_distance(&self, y: f64) -> f64 {
+        self.fall_peak.map_or(0.0, |peak| (peak - y).max(0.0))
     }
 
     /// Forgets the current fall, as a teleport does.
@@ -185,16 +196,17 @@ impl Game {
             }));
         }
         // Everything carried drops where the player died.
-        let before = player.inventory.slots().to_vec();
-        let carried: Vec<_> = before.iter().flatten().cloned().collect();
+        let before = player.slots();
+        let held = std::mem::take(&mut player.held);
+        let carried: Vec<_> = before
+            .iter()
+            .cloned()
+            .chain(held.grid)
+            .chain([held.cursor])
+            .flatten()
+            .collect();
         player.inventory = crate::world::inventory::PlayerInventory::new();
-        sync_changed_slots(
-            &player.inventory,
-            &player.handle,
-            &before,
-            &self.ids,
-            &self.dynamic_ids,
-        );
+        player.sync_changed_slots(&before, &self.ids, &self.dynamic_ids);
         let at = player.position;
         let entity_id = player.entity_id;
         for stack in carried {
@@ -255,6 +267,7 @@ impl Game {
             return;
         }
         player.health = super::health::Health::default();
+        player.flying = false;
         let Ok(packet) = respawn(player.game_mode, &self.manifest) else {
             return;
         };
@@ -268,7 +281,11 @@ impl Game {
         let center = chunk_of(spawn[0], spawn[2]);
         player.view = View::new(center, player.view.distance());
         player.seen.clear();
-        let mut packets = vec![packet, abilities(player.game_mode), player.health.packet()];
+        let mut packets = vec![
+            packet,
+            abilities(player.game_mode, false, player.speed),
+            player.health.packet(),
+        ];
         if let Ok(time) = set_time(tick, day_time, &self.manifest) {
             packets.push(time);
         }
@@ -278,6 +295,9 @@ impl Game {
         for packet in packets {
             player.handle.send(Outgoing::Packet(packet));
         }
+        // Respawn resets the client's attributes and inventory.
+        self.send_speed(id);
+        self.send_inventory(id);
     }
 
     /// Per-tick health: regeneration and the void.
@@ -294,11 +314,11 @@ impl Game {
             {
                 hurt.push(*id);
             }
-            if player.health.health < MAX_HEALTH && player.health.food >= REGENERATION_FOOD {
+            if player.health.health < FULL_HEALTH && player.health.food >= REGENERATION_FOOD {
                 player.health.regeneration += 1;
                 if player.health.regeneration >= REGENERATION_TICKS {
                     player.health.regeneration = 0;
-                    player.health.health = (player.health.health + 1.0).min(MAX_HEALTH);
+                    player.health.health = (player.health.health + 1.0).min(FULL_HEALTH);
                     player.handle.send(Outgoing::Packet(player.health.packet()));
                 }
             }
@@ -337,7 +357,7 @@ mod tests {
     fn set_health_carries_health_food_and_saturation() {
         let packet = Health::default().packet();
         assert_eq!(packet.id, clientbound::SET_HEALTH);
-        assert_eq!(packet.body[..4], MAX_HEALTH.to_be_bytes());
+        assert_eq!(packet.body[..4], FULL_HEALTH.to_be_bytes());
         assert_eq!(packet.body[4], 20);
         assert_eq!(packet.body[5..], START_SATURATION.to_be_bytes());
     }

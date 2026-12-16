@@ -1,180 +1,351 @@
-//! Unit tests for `world::container`: window clicks and slot synchronization.
+//! Unit tests for `world::container`: what each click does.
 
 use super::container::*;
 use crate::item::ItemStack;
 
-#[test]
-fn test_player_inventory_left_click_pickup_and_place() {
-    let mut win = ContainerWindow::new(0, ContainerType::PlayerInventory);
+const CHEST: Layout = Layout::Chest(27);
+/// First hotbar slot of the player window.
+const HOTBAR: usize = 36;
 
-    let stone = ItemStack::try_new("minecraft:stone", 16, 64).unwrap();
-    win.set_slot(36, Some(stone.clone())).unwrap();
-
-    // Left click on slot 36 with empty cursor -> picks up entire stack into cursor
-    let update = win.handle_click(36, ClickMode::LeftClick, 0).unwrap();
-    assert_eq!(update.state_id, 1);
-    assert_eq!(win.slot(36), None);
-    assert_eq!(win.cursor(), Some(&stone));
-
-    // Left click on empty slot 37 with cursor -> places stack into slot 37
-    let update2 = win.handle_click(37, ClickMode::LeftClick, 1).unwrap();
-    assert_eq!(update2.state_id, 2);
-    assert_eq!(win.slot(37), Some(&stone));
-    assert_eq!(win.cursor(), None);
+fn stack(item: &str, count: u16) -> Option<ItemStack> {
+    let max = if item.contains("helmet") || item.contains("shield") {
+        1
+    } else {
+        64
+    };
+    Some(ItemStack::try_new(format!("minecraft:{item}"), count, max).expect("stack"))
 }
 
-#[test]
-fn test_right_click_split_and_place_single() {
-    let mut win = ContainerWindow::new(0, ContainerType::PlayerInventory);
-    let wood = ItemStack::try_new("minecraft:oak_planks", 10, 64).unwrap();
-    win.set_slot(9, Some(wood)).unwrap();
-
-    // Right click on slot 9 -> picks up half (5) into cursor
-    let update = win.handle_click(9, ClickMode::RightClick, 0).unwrap();
-    assert_eq!(update.state_id, 1);
-    assert_eq!(win.slot(9).unwrap().count(), 5);
-    assert_eq!(win.cursor().unwrap().count(), 5);
-
-    // Right click on slot 10 (empty) -> places 1 item, leaving 4 on cursor
-    let update2 = win.handle_click(10, ClickMode::RightClick, 1).unwrap();
-    assert_eq!(update2.state_id, 2);
-    assert_eq!(win.slot(10).unwrap().count(), 1);
-    assert_eq!(win.cursor().unwrap().count(), 4);
-}
-
-#[test]
-fn test_shift_click_transfer_between_zones() {
-    let mut win = ContainerWindow::new(1, ContainerType::Chest9x3);
-
-    // Chest slot 0 has 20 iron ingots
-    let iron = ItemStack::try_new("minecraft:iron_ingot", 20, 64).unwrap();
-    win.set_slot(0, Some(iron)).unwrap();
-
-    // Shift-click on chest slot 0 fills the player inventory from its last
-    // slot (the rightmost hotbar slot, 62) backwards.
-    let update = win.handle_click(0, ClickMode::ShiftClick, 0).unwrap();
-    assert_eq!(update.state_id, 1);
-    assert_eq!(win.slot(0), None);
-    assert_eq!(win.slot(62).unwrap().item(), "minecraft:iron_ingot");
-    assert_eq!(win.slot(62).unwrap().count(), 20);
-
-    // Shift-click back on player slot 62 -> moves to the first chest slot
-    let update2 = win.handle_click(62, ClickMode::ShiftClick, 1).unwrap();
-    assert_eq!(update2.state_id, 2);
-    assert_eq!(win.slot(62), None);
-    assert_eq!(win.slot(0).unwrap().count(), 20);
-}
-
-#[test]
-fn test_state_id_mismatch_rejection() {
-    let mut win = ContainerWindow::new(0, ContainerType::PlayerInventory);
-    // Client sends state_id 5 when server is at state_id 0
-    let err = win.handle_click(36, ClickMode::LeftClick, 5).unwrap_err();
-    assert_eq!(err, ContainerError::StateMismatch);
-}
-
-#[test]
-fn test_out_of_bounds_slot_rejection() {
-    let mut win = ContainerWindow::new(0, ContainerType::PlayerInventory);
-    // Slot index 100 exceeds 46 player inventory slots
-    let err = win.handle_click(100, ClickMode::LeftClick, 0).unwrap_err();
-    assert_eq!(err, ContainerError::SlotOutOfRange);
-}
-
-fn stone(count: u16) -> ItemStack {
-    ItemStack::try_new("minecraft:stone", count, 64).unwrap()
-}
-
-#[test]
-fn right_click_onto_a_full_matching_stack_changes_nothing() {
-    let mut win = ContainerWindow::new(0, ContainerType::PlayerInventory);
-    win.set_slot(9, Some(stone(64))).unwrap();
-    win.set_cursor(Some(stone(1)));
-    win.handle_click(9, ClickMode::RightClick, 0).unwrap();
-    assert_eq!(win.slot(9), Some(&stone(64)));
-    assert_eq!(win.cursor(), Some(&stone(1)));
-}
-
-#[test]
-fn crafting_result_and_armor_slots_refuse_ordinary_items() {
-    let mut win = ContainerWindow::new(0, ContainerType::PlayerInventory);
-    win.set_cursor(Some(stone(64)));
-    for (state, slot) in [0, 5, 6, 7, 8].into_iter().enumerate() {
-        win.handle_click(slot, ClickMode::LeftClick, state as i32)
-            .unwrap();
-        assert_eq!(win.slot(slot as usize), None, "slot {slot}");
-        assert_eq!(win.cursor(), Some(&stone(64)));
+fn worn(item: &str) -> Option<EquipmentSlot> {
+    match item {
+        "minecraft:iron_helmet" | "minecraft:pumpkin" => Some(EquipmentSlot::Head),
+        "minecraft:shield" => Some(EquipmentSlot::OffHand),
+        _ => None,
     }
 }
 
-#[test]
-fn armor_slots_hold_one_matching_item() {
-    let mut win = ContainerWindow::new(0, ContainerType::PlayerInventory);
-    win.set_equipment_slot("minecraft:iron_helmet", EquipmentSlot::Head);
-    let helmet = ItemStack::try_new("minecraft:iron_helmet", 2, 64).unwrap();
-    win.set_cursor(Some(helmet.clone()));
-    // A helmet does not fit the chest slot, and only one enters the head slot.
-    win.handle_click(6, ClickMode::LeftClick, 0).unwrap();
-    assert_eq!(win.slot(6), None);
-    win.handle_click(5, ClickMode::LeftClick, 1).unwrap();
-    assert_eq!(win.slot(5).map(ItemStack::count), Some(1));
-    assert_eq!(win.cursor().map(ItemStack::count), Some(1));
+struct Test {
+    window: Window<'static>,
+    drag: Drag,
 }
 
-#[test]
-fn crafting_result_is_collected_onto_a_matching_cursor() {
-    let mut win = ContainerWindow::new(0, ContainerType::PlayerInventory);
-    win.set_slot(0, Some(stone(4))).unwrap();
-    win.set_cursor(Some(stone(10)));
-    win.handle_click(0, ClickMode::LeftClick, 0).unwrap();
-    assert_eq!(win.slot(0), None);
-    assert_eq!(win.cursor(), Some(&stone(14)));
-}
-
-#[test]
-fn offhand_shift_click_reaches_the_hotbar_when_storage_is_full() {
-    let mut win = ContainerWindow::new(0, ContainerType::PlayerInventory);
-    for slot in 9..36 {
-        win.set_slot(
-            slot,
-            Some(ItemStack::try_new("minecraft:dirt", 64, 64).unwrap()),
-        )
-        .unwrap();
+impl Test {
+    fn new(layout: Layout, slots: &[(usize, Option<ItemStack>)]) -> Self {
+        let mut window = Window {
+            layout,
+            slots: vec![None; layout.len()],
+            hidden_off_hand: None,
+            cursor: None,
+            facts: Facts {
+                worn: &worn,
+                creative: false,
+            },
+            thrown: Vec::new(),
+        };
+        for (slot, stack) in slots {
+            window.slots[*slot].clone_from(stack);
+        }
+        Self {
+            window,
+            drag: Drag::default(),
+        }
     }
-    win.set_slot(45, Some(stone(8))).unwrap();
-    win.handle_click(45, ClickMode::ShiftClick, 0).unwrap();
-    assert_eq!(win.slot(45), None);
-    assert_eq!(win.slot(36), Some(&stone(8)));
+
+    fn click(&mut self, slot: i16, button: i8, mode: u32) -> &mut Self {
+        self.window
+            .click(Click { slot, button, mode }, &mut self.drag);
+        self
+    }
+
+    fn at(&self, slot: usize) -> Option<(&str, u16)> {
+        describe(&self.window.slots[slot])
+    }
+
+    fn cursor(&self) -> Option<(&str, u16)> {
+        describe(&self.window.cursor)
+    }
+}
+
+fn describe(stack: &Option<ItemStack>) -> Option<(&str, u16)> {
+    let stack = stack.as_ref()?;
+    Some((stack.item().trim_start_matches("minecraft:"), stack.count()))
 }
 
 #[test]
-fn shift_clicking_armor_from_storage_equips_it() {
-    let mut win = ContainerWindow::new(0, ContainerType::PlayerInventory);
-    win.set_equipment_slot("minecraft:iron_boots", EquipmentSlot::Feet);
-    let boots = ItemStack::try_new("minecraft:iron_boots", 1, 1).unwrap();
-    win.set_slot(20, Some(boots.clone())).unwrap();
-    win.handle_click(20, ClickMode::ShiftClick, 0).unwrap();
-    assert_eq!(win.slot(8), Some(&boots));
-    assert_eq!(win.slot(20), None);
+fn left_click_moves_stacks_and_right_click_halves_and_single_items() {
+    let mut test = Test::new(Layout::Player, &[(9, stack("stone", 7))]);
+    test.click(9, 1, 0);
+    assert_eq!(
+        (test.at(9), test.cursor()),
+        (Some(("stone", 3)), Some(("stone", 4)))
+    );
+    test.click(10, 1, 0).click(9, 0, 0);
+    assert_eq!(test.at(10), Some(("stone", 1)));
+    assert_eq!((test.at(9), test.cursor()), (Some(("stone", 6)), None));
 }
 
 #[test]
-fn crafting_result_that_does_not_fit_stays_in_the_output_slot() {
-    let mut win = ContainerWindow::new(0, ContainerType::PlayerInventory);
-    let stack = ItemStack::try_new("minecraft:stone", 60, 99).unwrap();
-    win.set_slot(0, Some(stack.clone())).unwrap();
-    win.set_cursor(Some(stack.clone()));
-    win.handle_click(0, ClickMode::LeftClick, 0).unwrap();
-    assert_eq!(win.slot(0), Some(&stack));
-    assert_eq!(win.cursor(), Some(&stack));
+fn different_items_swap_and_full_stacks_keep_the_rest_on_the_cursor() {
+    let slots = [
+        (9, stack("stone", 60)),
+        (10, stack("dirt", 5)),
+        (11, stack("stone", 10)),
+    ];
+    let mut test = Test::new(Layout::Player, &slots);
+    test.click(11, 0, 0).click(9, 0, 0);
+    assert_eq!(
+        (test.at(9), test.cursor()),
+        (Some(("stone", 64)), Some(("stone", 6)))
+    );
+    test.click(10, 0, 0);
+    assert_eq!(
+        (test.at(10), test.cursor()),
+        (Some(("stone", 6)), Some(("dirt", 5)))
+    );
 }
 
 #[test]
-fn right_click_outside_drops_one_item_and_empties_the_cursor_on_the_last() {
-    let mut win = ContainerWindow::new(0, ContainerType::PlayerInventory);
-    win.set_cursor(Some(stone(2)));
-    win.handle_click(-999, ClickMode::RightClick, 0).unwrap();
-    assert_eq!(win.cursor(), Some(&stone(1)));
-    win.handle_click(-999, ClickMode::RightClick, 1).unwrap();
-    assert_eq!(win.cursor(), None);
+fn clicks_outside_throw_one_item_or_all() {
+    let mut test = Test::new(Layout::Player, &[(9, stack("stone", 5))]);
+    test.click(9, 0, 0)
+        .click(OUTSIDE, 1, 0)
+        .click(OUTSIDE, 0, 0);
+    let thrown: Vec<_> = test.window.thrown.iter().map(ItemStack::count).collect();
+    assert_eq!((thrown, test.cursor()), (vec![1, 4], None));
+}
+
+#[test]
+fn armor_slots_take_one_wearable_item_and_the_output_takes_nothing() {
+    let slots = [(9, stack("stone", 5)), (10, stack("pumpkin", 3))];
+    let mut test = Test::new(Layout::Player, &slots);
+    test.click(9, 0, 0).click(5, 0, 0).click(0, 0, 0);
+    assert_eq!(
+        (test.at(5), test.at(0), test.cursor()),
+        (None, None, Some(("stone", 5)))
+    );
+    test.click(9, 0, 0).click(10, 0, 0).click(5, 0, 0);
+    assert_eq!(
+        (test.at(5), test.cursor()),
+        (Some(("pumpkin", 1)), Some(("pumpkin", 2)))
+    );
+}
+
+#[test]
+fn bound_armor_stays_on_except_in_creative() {
+    let mut helmet = stack("iron_helmet", 1).expect("helmet");
+    let curse = helmet
+        .components_mut()
+        .clone()
+        .with_enchantment("minecraft:binding_curse", 1)
+        .expect("curse");
+    let helmet = helmet.with_components(curse).expect("cursed");
+    let mut test = Test::new(Layout::Player, &[(5, Some(helmet))]);
+    test.click(5, 0, 0)
+        .click(5, 0, 1)
+        .click(5, 0, 2)
+        .click(5, 0, 4);
+    assert!(test.at(5).is_some() && test.window.thrown.is_empty());
+    test.window.facts.creative = true;
+    test.click(5, 0, 0);
+    assert_eq!(test.cursor(), Some(("iron_helmet", 1)));
+}
+
+#[test]
+fn shift_click_puts_on_armor_then_moves_between_hotbar_and_main() {
+    let slots = [
+        (9, stack("iron_helmet", 1)),
+        (10, stack("iron_helmet", 1)),
+        (11, stack("shield", 1)),
+        (HOTBAR + 2, stack("stone", 40)),
+        (20, stack("stone", 30)),
+    ];
+    let mut test = Test::new(Layout::Player, &slots);
+    test.click(9, 0, 1).click(10, 0, 1).click(11, 0, 1);
+    assert_eq!(test.at(5), Some(("iron_helmet", 1)));
+    assert_eq!(
+        test.at(HOTBAR),
+        Some(("iron_helmet", 1)),
+        "the head is taken"
+    );
+    assert_eq!(test.at(45), Some(("shield", 1)));
+    test.click(20, 0, 1);
+    assert_eq!(test.at(HOTBAR + 2), Some(("stone", 64)), "tops up first");
+    assert_eq!(
+        test.at(HOTBAR + 1),
+        Some(("stone", 6)),
+        "then the first empty slot"
+    );
+    test.click(5, 0, 1);
+    assert_eq!((test.at(5), test.at(9)), (None, Some(("iron_helmet", 1))));
+}
+
+#[test]
+fn shift_click_wears_one_of_a_stack_and_moves_the_rest() {
+    let slots = [
+        (12, stack("pumpkin", 50)),
+        (HOTBAR + 1, stack("pumpkin", 30)),
+    ];
+    let mut test = Test::new(Layout::Player, &slots);
+    test.click(12, 0, 1);
+    assert_eq!((test.at(5), test.at(12)), (Some(("pumpkin", 1)), None));
+    assert_eq!(test.at(HOTBAR + 1), Some(("pumpkin", 64)));
+    assert_eq!(test.at(HOTBAR), Some(("pumpkin", 15)));
+}
+
+#[test]
+fn shift_click_fills_chests_from_the_front_and_players_from_the_back() {
+    let mut test = Test::new(CHEST, &[(0, stack("stone", 64)), (30, stack("dirt", 9))]);
+    test.click(0, 0, 1);
+    assert_eq!(
+        test.at(CHEST.len() - 1),
+        Some(("stone", 64)),
+        "last hotbar slot"
+    );
+    test.click(30, 0, 1);
+    assert_eq!(test.at(0), Some(("dirt", 9)));
+}
+
+#[test]
+fn number_keys_swap_with_the_hotbar_and_f_with_the_off_hand() {
+    let slots = [(9, stack("stone", 5)), (HOTBAR + 1, stack("dirt", 2))];
+    let mut test = Test::new(Layout::Player, &slots);
+    test.click(9, 1, 2);
+    assert_eq!(
+        (test.at(9), test.at(HOTBAR + 1)),
+        (Some(("dirt", 2)), Some(("stone", 5)))
+    );
+    test.click(9, OFF_HAND_BUTTON, 2);
+    assert_eq!((test.at(9), test.at(45)), (None, Some(("dirt", 2))));
+    // Stone cannot be worn.
+    test.click(5, 1, 2);
+    assert_eq!(
+        (test.at(5), test.at(HOTBAR + 1)),
+        (None, Some(("stone", 5)))
+    );
+
+    let mut chest = Test::new(CHEST, &[(3, stack("stone", 5))]);
+    chest.window.hidden_off_hand = stack("shield", 1);
+    chest.click(3, OFF_HAND_BUTTON, 2);
+    assert_eq!(chest.at(3), Some(("shield", 1)));
+    assert_eq!(describe(&chest.window.hidden_off_hand), Some(("stone", 5)));
+}
+
+#[test]
+fn the_drop_key_throws_one_or_all_and_only_with_an_empty_cursor() {
+    let mut test = Test::new(
+        Layout::Player,
+        &[(9, stack("stone", 5)), (10, stack("dirt", 1))],
+    );
+    test.click(9, 0, 4).click(9, 1, 4);
+    let thrown: Vec<_> = test.window.thrown.iter().map(ItemStack::count).collect();
+    assert_eq!((thrown, test.at(9)), (vec![1, 4], None));
+    test.window.cursor = stack("stone", 1);
+    test.click(10, 0, 4);
+    assert_eq!(test.at(10), Some(("dirt", 1)));
+}
+
+#[test]
+fn creative_players_copy_full_stacks() {
+    let mut test = Test::new(CHEST, &[(0, stack("stone", 3))]);
+    test.click(0, 2, 3);
+    assert_eq!(test.cursor(), None, "not in Survival");
+    test.window.facts.creative = true;
+    test.click(0, 2, 3);
+    assert_eq!(
+        (test.cursor(), test.at(0)),
+        (Some(("stone", 64)), Some(("stone", 3)))
+    );
+}
+
+#[test]
+fn dragging_spreads_evenly_or_one_by_one() {
+    let mut test = Test::new(CHEST, &[(1, stack("stone", 60))]);
+    test.window.cursor = stack("stone", 20);
+    test.click(OUTSIDE, 0, 5);
+    for slot in 0..3 {
+        test.click(slot, 1, 5);
+    }
+    test.click(OUTSIDE, 2, 5);
+    assert_eq!(test.at(0), Some(("stone", 6)));
+    assert_eq!(test.at(1), Some(("stone", 64)), "never more than a stack");
+    assert_eq!(
+        (test.at(2), test.cursor()),
+        (Some(("stone", 6)), Some(("stone", 4)))
+    );
+
+    test.click(OUTSIDE, 4, 5);
+    for slot in 4..10 {
+        test.click(slot, 5, 5);
+    }
+    test.click(OUTSIDE, 6, 5);
+    assert_eq!(
+        (test.at(7), test.at(8)),
+        (Some(("stone", 1)), None),
+        "four items left"
+    );
+    assert_eq!(test.cursor(), None);
+}
+
+#[test]
+fn a_drag_over_one_slot_is_a_click_and_another_click_ends_a_drag() {
+    let mut test = Test::new(CHEST, &[(0, stack("dirt", 2))]);
+    test.window.cursor = stack("stone", 8);
+    test.click(OUTSIDE, 0, 5)
+        .click(1, 1, 5)
+        .click(OUTSIDE, 2, 5);
+    assert_eq!((test.at(1), test.cursor()), (Some(("stone", 8)), None));
+    test.click(1, 0, 0)
+        .click(OUTSIDE, 0, 5)
+        .click(2, 1, 5)
+        .click(0, 0, 0);
+    assert_eq!(
+        (test.at(0), test.cursor()),
+        (Some(("dirt", 2)), Some(("stone", 8)))
+    );
+    test.click(OUTSIDE, 2, 5);
+    assert_eq!(test.at(2), None, "the drag is over");
+}
+
+#[test]
+fn a_double_click_gathers_smaller_stacks_before_full_ones() {
+    let slots = [
+        (0, stack("stone", 64)),
+        (5, stack("stone", 10)),
+        (30, stack("stone", 20)),
+        (31, stack("dirt", 3)),
+    ];
+    let mut test = Test::new(CHEST, &slots);
+    test.window.cursor = stack("stone", 4);
+    test.click(6, 0, 6);
+    assert_eq!(test.cursor(), Some(("stone", 64)));
+    assert_eq!((test.at(5), test.at(30)), (None, None));
+    assert_eq!(
+        (test.at(0), test.at(31)),
+        (Some(("stone", 34)), Some(("dirt", 3)))
+    );
+}
+
+#[test]
+fn clicks_that_make_no_sense_change_nothing() {
+    let slots = [(9, stack("stone", 5))];
+    let mut test = Test::new(Layout::Player, &slots);
+    for (slot, button, mode) in [
+        (46, 0, 0),
+        (-1, 0, 0),
+        (i16::MIN, 0, 1),
+        (9, 7, 0),
+        (9, 9, 2),
+        (9, -1, 2),
+        (9, 3, 4),
+        (9, 1, 5),
+        (OUTSIDE, 2, 5),
+        (OUTSIDE, 8, 5),
+        (9, -128, 5),
+        (9, 127, 5),
+        (9, 0, 99),
+    ] {
+        test.click(slot, button, mode);
+        assert_eq!((test.at(9), test.cursor()), (Some(("stone", 5)), None));
+        assert!(test.window.thrown.is_empty());
+    }
 }

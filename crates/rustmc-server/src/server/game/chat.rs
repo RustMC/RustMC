@@ -24,7 +24,8 @@ use crate::java_packets::play::clientbound;
 use crate::java_wire::read_varint;
 use crate::net::framing::Packet;
 use crate::protocol::chat::{
-    ChatCommandPacket, ChatPacket, SignedChatCommandPacket, SystemChatMessagePacket, broadcast_chat,
+    ChatCommandPacket, ChatComponent, ChatPacket, SignedChatCommandPacket, SystemChatMessagePacket,
+    broadcast_chat,
 };
 use crate::server::connection::{ConnectionId, Outgoing};
 use crate::server::log;
@@ -50,6 +51,11 @@ pub enum Sender {
 /// A System Chat Message body for plain `text`.
 pub fn system_message(text: &str) -> Option<Packet> {
     packet_of(&SystemChatMessagePacket::chat_text(text).ok()?)
+}
+
+/// A System Chat Message body for styled text.
+pub fn system_component(content: ChatComponent) -> Option<Packet> {
+    packet_of(&SystemChatMessagePacket::chat(content).ok()?)
 }
 
 fn packet_of(message: &SystemChatMessagePacket) -> Option<Packet> {
@@ -193,8 +199,8 @@ impl Game {
         }
     }
 
-    /// Tells a player's client its permission level, which it uses to
-    /// decide what it offers (vanilla sends this on join and on op/deop).
+    /// Tells a player's client its permission level and the commands that come
+    /// with it, which it uses to decide what it offers (vanilla sends this on join and on op/deop).
     pub(super) fn send_permission_level(&self, id: ConnectionId) {
         let Some(player) = self.players.get(&id) else {
             return;
@@ -206,6 +212,11 @@ impl Game {
             id: clientbound::ENTITY_EVENT,
             body,
         }));
+        player
+            .handle
+            .send(Outgoing::Packet(super::command_tree::commands_packet(
+                level,
+            )));
     }
 }
 

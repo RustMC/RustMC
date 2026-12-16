@@ -98,6 +98,12 @@ fn every_packet_id_matches_the_official_report() {
         ),
         (
             "configuration",
+            "clientbound",
+            "minecraft:custom_payload",
+            configuration::clientbound::CUSTOM_PAYLOAD,
+        ),
+        (
+            "configuration",
             "serverbound",
             "minecraft:finish_configuration",
             configuration::serverbound::FINISH_CONFIGURATION,
@@ -497,6 +503,36 @@ fn every_packet_id_matches_the_official_report() {
             "clientbound",
             "minecraft:take_item_entity",
             play::clientbound::TAKE_ITEM_ENTITY,
+        ),
+        (
+            "play",
+            "clientbound",
+            "minecraft:update_attributes",
+            play::clientbound::UPDATE_ATTRIBUTES,
+        ),
+        (
+            "play",
+            "clientbound",
+            "minecraft:commands",
+            play::clientbound::COMMANDS,
+        ),
+        (
+            "play",
+            "serverbound",
+            "minecraft:container_click",
+            play::serverbound::CONTAINER_CLICK,
+        ),
+        (
+            "play",
+            "clientbound",
+            "minecraft:container_set_content",
+            play::clientbound::CONTAINER_SET_CONTENT,
+        ),
+        (
+            "play",
+            "clientbound",
+            "minecraft:set_held_slot",
+            play::clientbound::SET_HELD_SLOT,
         ),
     ];
     let mismatches: Vec<String> = ids

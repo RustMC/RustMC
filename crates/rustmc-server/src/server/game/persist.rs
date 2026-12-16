@@ -20,7 +20,8 @@ use crate::server::connection::Event;
 use crate::server::log;
 use crate::server::world::column::MAX_Y;
 use crate::storage::journal::BlockEdit;
-use crate::storage::world_files::{LevelData, PlayerData, StorageError};
+use crate::storage::players::PlayerData;
+use crate::storage::world_files::{LevelData, StorageError};
 
 impl Game {
     /// Applies edits recovered from the journal, then saves them so the
@@ -178,6 +179,13 @@ impl Game {
             yaw: player.yaw,
             pitch: player.pitch,
             game_mode: player.game_mode,
+            flying: player.flying,
+            fall_distance: player.health.fall_distance(player.position[1]),
+            health: player.health.health.max(0.0),
+            food: player.health.food,
+            saturation: player.health.saturation,
+            inventory: player.inventory.clone(),
+            kept: player.kept.clone(),
         };
         match self.source.files.save_player(&player.profile.uuid, &data) {
             Ok(()) => true,
@@ -198,7 +206,11 @@ impl Game {
     /// A returning player's saved state. A damaged file is logged and the
     /// player starts at spawn; the file is replaced at their next save.
     pub(super) fn load_player(&self, profile: &GameProfile) -> Option<PlayerData> {
-        match self.source.files.load_player(&profile.uuid) {
+        match self
+            .source
+            .files
+            .load_player(&profile.uuid, |item| self.items.max_stack(item))
+        {
             Ok(saved) => saved,
             Err(error) => {
                 log::event(

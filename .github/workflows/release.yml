@@ -19,42 +19,57 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-24.04
+          # The oldest one, so that the program also runs on older systems.
+          - os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
+            platform: linux-x86_64
+            suffix: ''
           - os: windows-latest
             target: x86_64-pc-windows-msvc
+            platform: windows-x86_64
+            suffix: .exe
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, Node.js 24
         with:
           persist-credentials: false
       - name: Install pinned Rust toolchain
         run: rustup toolchain install 1.98.1 --profile minimal
-      - name: Build release binary
-        run: cargo build --release --locked -p rustmc-server --target ${{ matrix.target }}
-      - name: Package archive and checksum (Linux)
-        if: runner.os == 'Linux'
+      - name: Build release binaries
+        run: cargo build --release --locked --target ${{ matrix.target }} -p rustmc-server -p rustmc-tools --bin rustmc-server --bin write_license_notices
+      - name: Collect the files of the release
+        shell: bash
         env:
           VERSION: ${{ github.ref_name }}
           TARGET: ${{ matrix.target }}
+          PLATFORM: ${{ matrix.platform }}
+          SUFFIX: ${{ matrix.suffix }}
         run: |
-          tar -C "target/$TARGET/release" -czf "rustmc-server-$VERSION-$TARGET.tar.gz" rustmc-server
-          sha256sum "rustmc-server-$VERSION-$TARGET.tar.gz" > "rustmc-server-$VERSION-$TARGET.tar.gz.sha256"
+          built="target/$TARGET/release"
+          folder="rustmc-$VERSION-$PLATFORM"
+          mkdir "$folder"
+          cp "$built/rustmc-server$SUFFIX" LICENSE "$folder/"
+          cp docs/QUICK_START.md "$folder/README.md"
+          "$built/write_license_notices$SUFFIX" "$TARGET" "$folder/THIRD_PARTY_LICENSES.txt"
+          echo "FOLDER=$folder" >> "$GITHUB_ENV"
+      - name: Package archive and checksum (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          tar -czf "$FOLDER.tar.gz" "$FOLDER"
+          sha256sum "$FOLDER.tar.gz" > "$FOLDER.tar.gz.sha256"
       - name: Package archive and checksum (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
-        env:
-          VERSION: ${{ github.ref_name }}
-          TARGET: ${{ matrix.target }}
         run: |
-          Compress-Archive -Path "target/$env:TARGET/release/rustmc-server.exe" -DestinationPath "rustmc-server-$env:VERSION-$env:TARGET.zip"
-          $zip = "rustmc-server-$env:VERSION-$env:TARGET.zip"
-          $hash = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLower()
-          Set-Content -Encoding ascii -Path "$zip.sha256" -Value "$hash  $zip"
+          Compress-Archive -Path $env:FOLDER -DestinationPath "$env:FOLDER.zip"
+          $hash = (Get-FileHash -Algorithm SHA256 "$env:FOLDER.zip").Hash.ToLower()
+          Set-Content -Encoding ascii -Path "$env:FOLDER.zip.sha256" -Value "$hash  $env:FOLDER.zip"
       - name: Upload release artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rustmc-server-${{ matrix.target }}
-          path: rustmc-server-*
+          path: |
+            rustmc-*.tar.gz*
+            rustmc-*.zip*
           if-no-files-found: error
   draft:
     needs: build
@@ -63,6 +78,9 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, Node.js 24
+        with:
+          persist-credentials: false
       - name: Download release artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -73,4 +91,4 @@ jobs:
           TAG: ${{ github.ref_name }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: gh release create "$TAG" --draft --verify-tag --title "$TAG" dist/*
+        run: gh release create "$TAG" --draft --prerelease --verify-tag --title "RustMC $TAG" dist/* pterodactyl/egg-rustmc.json

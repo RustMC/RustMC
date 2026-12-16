@@ -122,10 +122,12 @@ fn levels_follow_the_vanilla_command_pages() {
 fn every_command_has_the_level_listed_for_its_name() {
     let lines = [
         "help",
+        "ver",
         "list",
         "say hi",
         "gamemode creative",
         "teleport 1 2 3",
+        "speed 2",
         "give @s stone",
         "time query day",
         "kick Alex",
@@ -139,4 +141,26 @@ fn every_command_has_the_level_listed_for_its_name() {
         .collect();
     let listed: Vec<&str> = COMMANDS.iter().map(|(name, _, _)| *name).collect();
     assert_eq!(names, listed);
+}
+
+#[test]
+fn speed_takes_a_multiplier_in_range_and_an_optional_target() {
+    assert_eq!(
+        parse("speed 20"),
+        Ok(Command::Speed {
+            speed: 20.0,
+            target: None
+        })
+    );
+    assert_eq!(
+        parse("speed 0.5 @a"),
+        Ok(Command::Speed {
+            speed: 0.5,
+            target: Some(TargetSelector::AllPlayers)
+        })
+    );
+    for refused in ["speed 0", "speed 21", "speed NaN", "speed -1", "speed fast"] {
+        assert!(parse(refused).is_err(), "{refused}");
+    }
+    assert!(parse("speed").unwrap_err().starts_with("Usage: /speed"));
 }

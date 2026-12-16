@@ -3,14 +3,15 @@
 //! Why: parsing is pure and testable on its own; running a command needs
 //! the world and players, which only the game loop owns.
 //! Done: `help`, `list`, `say`, `gamemode`, `tp`/`teleport`, `give`,
-//! `time`, `kick`, `op`, `deop`, `stop`, each with vanilla's permission level.
-//! Not done: the Commands packet (client-side suggestions and syntax
-//! colouring), selector arguments such as `@a[distance=..5]`, the other
+//! `time`, `kick`, `op`, `deop`, `stop`, each with vanilla's permission level,
+//! and RustMC's own `version` and `speed`.
+//! Not done: selector arguments such as `@a[distance=..5]`, the other
 //! vanilla commands.
 //!
 //! Sources: minecraft.wiki `Commands` and the page of each command (syntax
 //! and required permission level), `Permission level`.
 
+use super::speed::SPEED_RANGE;
 use crate::commands::{
     Coordinates3, GameMode as ModeName, MAX_GIVE_COUNT, TICKS_PER_DAY, TIME_DAY, TIME_MIDNIGHT,
     TIME_NIGHT, TIME_NOON, TargetSelector, tokenize_command,
@@ -44,10 +45,16 @@ pub enum TimeAction {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
     Help,
+    Version,
     List,
     Say(String),
     GameMode {
         mode: GameMode,
+        target: Option<TargetSelector>,
+    },
+    /// Walking and flying speed as a multiple of the normal one.
+    Speed {
+        speed: f32,
         target: Option<TargetSelector>,
     },
     Teleport {
@@ -74,10 +81,12 @@ impl Command {
     pub fn name(&self) -> &'static str {
         match self {
             Self::Help => "help",
+            Self::Version => "version",
             Self::List => "list",
             Self::Say(_) => "say",
             Self::GameMode { .. } => "gamemode",
             Self::Teleport { .. } => "tp",
+            Self::Speed { .. } => "speed",
             Self::Give { .. } => "give",
             Self::Time(_) => "time",
             Self::Kick { .. } => "kick",
@@ -90,12 +99,14 @@ impl Command {
 
 /// Every command name with its required permission level and usage, in the
 /// order `help` lists them. Levels follow the vanilla command pages.
-pub const COMMANDS: [(&str, u8, &str); 11] = [
+pub const COMMANDS: [(&str, u8, &str); 13] = [
     ("help", 0, "/help"),
+    ("version", 0, "/version"),
     ("list", 0, "/list"),
     ("say", 2, "/say <message>"),
     ("gamemode", 2, "/gamemode <mode> [<target>]"),
     ("tp", 2, "/tp [<targets>] <location>|<destination>"),
+    ("speed", 2, "/speed <multiplier> [<target>]"),
     ("give", 2, "/give <targets> <item> [<count>]"),
     (
         "time",
@@ -108,9 +119,18 @@ pub const COMMANDS: [(&str, u8, &str); 11] = [
     ("stop", 4, "/stop"),
 ];
 
+/// The listed name for a command's other names.
+fn listed_name(name: &str) -> &str {
+    match name {
+        "teleport" => "tp",
+        "ver" => "version",
+        _ => name,
+    }
+}
+
 /// The permission level `name` requires, after aliases.
 pub fn required_level(name: &str) -> Option<u8> {
-    let name = if name == "teleport" { "tp" } else { name };
+    let name = listed_name(name);
     COMMANDS
         .iter()
         .find(|(command, _, _)| *command == name)
@@ -125,7 +145,7 @@ pub fn parse(input: &str) -> Result<Command, String> {
     let args = tokenize_command(rest).map_err(|error| error.to_string())?;
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let usage = || {
-        let name = if name == "teleport" { "tp" } else { name };
+        let name = listed_name(name);
         COMMANDS
             .iter()
             .find(|(command, _, _)| *command == name)
@@ -137,11 +157,16 @@ pub fn parse(input: &str) -> Result<Command, String> {
     let selector = |text: &str| TargetSelector::parse(text).map_err(|error| error.to_string());
     Ok(match (name, args.as_slice()) {
         ("help", []) => Command::Help,
+        ("version" | "ver", []) => Command::Version,
         ("list", []) => Command::List,
         ("stop", []) => Command::Stop,
         ("say", [_, ..]) => Command::Say(rest.to_owned()),
         ("gamemode", [mode, target @ ..]) if target.len() <= 1 => Command::GameMode {
             mode: game_mode(mode)?,
+            target: target.first().map(|t| selector(t)).transpose()?,
+        },
+        ("speed", [speed, target @ ..]) if target.len() <= 1 => Command::Speed {
+            speed: speed_multiplier(speed)?,
             target: target.first().map(|t| selector(t)).transpose()?,
         },
         ("tp" | "teleport", [destination]) => Command::Teleport {
@@ -189,6 +214,14 @@ fn game_mode(text: &str) -> Result<GameMode, String> {
             ModeName::Spectator => GameMode::Spectator,
         },
     )
+}
+
+fn speed_multiplier(text: &str) -> Result<f32, String> {
+    let (least, most) = (SPEED_RANGE.start(), SPEED_RANGE.end());
+    text.parse()
+        .ok()
+        .filter(|speed| SPEED_RANGE.contains(speed))
+        .ok_or_else(|| format!("Speed must be a number from {least} to {most}"))
 }
 
 fn coordinates(x: &str, y: &str, z: &str) -> Result<Coordinates3, String> {

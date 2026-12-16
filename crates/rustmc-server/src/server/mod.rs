@@ -3,7 +3,7 @@
 //!
 //! Why: the discovery listener and preview session serve isolated, read-only
 //! players; this module is the server players actually share.
-//! Done: see submodules. Not done: see `docs/STATUS.md`.
+//! Done: see submodules. Not done: see `docs/STAGE.md`.
 
 pub mod config;
 pub mod connection;
@@ -11,6 +11,7 @@ pub mod console;
 pub mod game;
 pub mod items;
 pub mod join;
+pub mod launch;
 pub mod listener;
 pub mod log;
 pub mod ops;

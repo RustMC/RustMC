@@ -146,7 +146,10 @@ fn offline_login_compresses_then_configures_and_joins() {
         .expect("ack");
     assert_eq!(
         sent_ids(&actions),
-        [configuration::clientbound::SELECT_KNOWN_PACKS]
+        [
+            configuration::clientbound::SELECT_KNOWN_PACKS,
+            configuration::clientbound::CUSTOM_PAYLOAD
+        ]
     );
     let mut info = Vec::new();
     put_string("en_us", &mut info);

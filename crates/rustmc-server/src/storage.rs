@@ -6,8 +6,10 @@
 //! Done: NBT reading and writing, region reading. Not done: see submodules.
 
 pub mod chunk;
+pub mod items;
 pub mod journal;
 pub mod nbt;
+pub mod players;
 pub mod region;
 pub mod region_file;
 pub mod world_files;

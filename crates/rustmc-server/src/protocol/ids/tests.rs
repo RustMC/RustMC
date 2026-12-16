@@ -47,7 +47,8 @@ const SYNTHETIC_REGISTRIES: &str = r#"{
             "minecraft:saturation": { "protocol_id": 22 }
         }
     },
-    "minecraft:entity_type": { "entries": { "minecraft:player": { "protocol_id": 159 } } }
+    "minecraft:entity_type": { "entries": { "minecraft:player": { "protocol_id": 159 } } },
+    "minecraft:attribute": { "entries": { "minecraft:movement_speed": { "protocol_id": 26 } } }
 }"#;
 
 #[test]
@@ -152,7 +153,8 @@ fn errors_name_the_file_for_missing_malformed_or_duplicate_registries() {
             "minecraft:data_component_type": { "entries": {} },
             "minecraft:potion": { "entries": {} },
             "minecraft:mob_effect": { "entries": {} },
-            "minecraft:entity_type": { "entries": { "minecraft:player": { "protocol_id": 159 } } }
+            "minecraft:entity_type": { "entries": { "minecraft:player": { "protocol_id": 159 } } },
+            "minecraft:attribute": { "entries": { "minecraft:movement_speed": { "protocol_id": 26 } } }
         }"#,
     )
     .expect_err("duplicate protocol_id must error");
@@ -172,7 +174,8 @@ fn errors_name_the_file_for_missing_malformed_or_duplicate_registries() {
             "minecraft:data_component_type": { "entries": { "minecraft:x": { "protocol_id": -1 } } },
             "minecraft:potion": { "entries": {} },
             "minecraft:mob_effect": { "entries": {} },
-            "minecraft:entity_type": { "entries": { "minecraft:player": { "protocol_id": 159 } } }
+            "minecraft:entity_type": { "entries": { "minecraft:player": { "protocol_id": 159 } } },
+            "minecraft:attribute": { "entries": { "minecraft:movement_speed": { "protocol_id": 26 } } }
         }"#,
     )
     .expect_err("negative protocol_id must error");
