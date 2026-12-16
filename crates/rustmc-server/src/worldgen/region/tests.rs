@@ -1,0 +1,104 @@
+//! Unit tests for the decoration region and merging.
+
+use serde_json::json;
+
+use super::*;
+use crate::vanilla::feature::BlockTags;
+
+const STONE: State = 1;
+const LOG: State = 2;
+const LEAVES: State = 3;
+
+fn blocks() -> BlockTable {
+    let report = json!({
+        "minecraft:air": {"states": [{"id": 0, "default": true}]},
+        "minecraft:stone": {"states": [{"id": 1, "default": true}]},
+        "minecraft:oak_log": {"states": [{"id": 2, "default": true}]},
+        "minecraft:oak_leaves": {"states": [{"id": 3, "default": true}]}
+    });
+    let dir = std::env::temp_dir().join(format!("rustmc-region-tags-{}", std::process::id()));
+    let tags = dir.join("data/minecraft/tags/block");
+    std::fs::create_dir_all(&tags).expect("tags");
+    std::fs::write(
+        tags.join("logs.json"),
+        r#"{"values":["minecraft:oak_log"]}"#,
+    )
+    .expect("logs");
+    std::fs::write(
+        tags.join("leaves.json"),
+        r#"{"values":["minecraft:oak_leaves"]}"#,
+    )
+    .expect("leaves");
+    BlockTable::from_report(&report, BlockTags::load(&dir).expect("load")).expect("table")
+}
+
+/// Stone up to y 63, air above.
+fn ground(x: i32, z: i32) -> TerrainChunk {
+    let mut chunk = TerrainChunk::filled(x, z, AIR);
+    chunk.blocks[..(64 - MIN_Y) as usize * COLUMNS].fill(STONE);
+    chunk.surface = [64; COLUMNS];
+    chunk.ocean_floor = [64; COLUMNS];
+    chunk
+}
+
+fn square() -> Vec<TerrainChunk> {
+    (-1..=1)
+        .flat_map(|z| (-1..=1).map(move |x| ground(x, z)))
+        .collect()
+}
+
+fn refs(chunks: &[TerrainChunk]) -> [&TerrainChunk; 9] {
+    std::array::from_fn(|i| &chunks[i])
+}
+
+#[test]
+fn writes_cross_borders_and_heightmaps_follow() {
+    let (table, chunks) = (blocks(), square());
+    let mut region = Region::new(&table, refs(&chunks));
+    assert_eq!(region.height(HeightmapKind::WorldSurface, -3, 5), 64);
+    assert!(region.set(-3, 70, 5, LEAVES), "the western neighbour");
+    assert_eq!(region.get(-3, 70, 5), LEAVES);
+    assert_eq!(region.height(HeightmapKind::WorldSurface, -3, 5), 71);
+    assert_eq!(
+        region.height(HeightmapKind::MotionBlockingNoLeaves, -3, 5),
+        64
+    );
+    assert_eq!(region.height(HeightmapKind::WorldSurfaceWg, -3, 5), 64);
+    assert!(region.set(-3, 70, 5, AIR));
+    assert_eq!(region.height(HeightmapKind::WorldSurface, -3, 5), 64);
+    assert!(!region.set(-17, 70, 5, LEAVES) && !region.set(0, 320, 0, LEAVES));
+    assert_eq!(region.finish().writes[3].len(), 2);
+}
+
+#[test]
+fn merging_applies_every_neighbour_and_logs_win() {
+    let (table, chunks) = (blocks(), square());
+    let mut own = Region::new(&table, refs(&chunks));
+    own.set(0, 70, 0, LEAVES);
+    own.set(1, 70, 0, LOG);
+    let own = own.finish();
+    // The western chunk's decoration, seen as its own centre, writes to its
+    // eastern neighbour: slot 5.
+    let west = Decoration {
+        writes: std::array::from_fn(|slot| {
+            if slot == 5 {
+                vec![
+                    (cell(0, 134, 0) as u32, LOG),
+                    (cell(1, 134, 0) as u32, LEAVES),
+                    (cell(2, 134, 0) as u32, LEAVES),
+                ]
+            } else {
+                Vec::new()
+            }
+        }),
+    };
+    let none = Decoration::default();
+    let mut around = [&none; 9];
+    around[3] = &west;
+    around[4] = &own;
+    let merged = merge(&table, &chunks[4], around);
+    assert_eq!(merged[cell(0, 134, 0)], LOG, "a log replaces leaves");
+    assert_eq!(merged[cell(1, 134, 0)], LOG, "leaves never replace a log");
+    assert_eq!(merged[cell(2, 134, 0)], LEAVES, "free space is filled");
+    assert_eq!(merged[cell(2, 100, 0)], STONE);
+}
