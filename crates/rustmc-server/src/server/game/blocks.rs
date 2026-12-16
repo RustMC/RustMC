@@ -5,13 +5,14 @@
 //! request that is checked, applied, journaled and broadcast, or refused and
 //! corrected on that client.
 //! Done: creative inventory slots and the held hotbar slot; breaking
-//! (instantly in creative, on finished digging in survival); placing the held
-//! block item with vanilla single-block states (`placement`), replacing
-//! `#minecraft:replaceable` blocks and merging slabs, within reach and not
-//! inside a player; survival placement uses up one item; Block Update to every
-//! player who has the chunk and Block Changed Ack to the actor.
-//! Not done: dig times and tool rules (survival basics phase), two-part blocks
-//! and neighbour connections (`placement`), and a check that
+//! (instantly in creative, on finished digging in survival, removing both
+//! halves of two-part blocks with one survival drop); placing the held
+//! block item with vanilla single-block and two-part states (`placement`),
+//! replacing `#minecraft:replaceable` blocks and merging slabs, within reach
+//! and not inside a player; survival placement uses up one item; Block Update
+//! to every player who has the chunk and Block Changed Ack to the actor.
+//! Not done: dig times and tool rules (survival basics phase), neighbour
+//! connections (`placement`), and a check that
 //! nothing stands between the player and the block: a modified client can act
 //! through walls within reach.
 //!
@@ -197,12 +198,26 @@ impl Game {
         let allowed = within_reach(player.position, player.game_mode, action.pos)
             && current.is_some_and(|state| self.source.tables.kind(state) != Some(StateKind::Air));
         let survival = player.game_mode == GameMode::Survival;
+        let partner = if allowed && let Some(state) = current {
+            placement::break_partner(action.pos, state, &self.source.tables, |p| {
+                self.store.block(p.0, p.1, p.2)
+            })
+        } else {
+            None
+        };
         let broken = self.resolve(id, action.pos, allowed.then_some(air), action.sequence);
-        if broken
-            && survival
-            && let Some(state) = current
-        {
-            self.drop_block_loot(id, action.pos, state);
+        if broken && let Some(state) = current {
+            if survival {
+                let (loot_pos, loot_state) =
+                    placement::loot_source(action.pos, state, partner, &self.source.tables);
+                self.drop_block_loot(id, loot_pos, loot_state);
+            }
+            if let Some((partner_pos, _)) = partner {
+                let clear = placement::clear_state_for(partner_pos, &self.source.tables, |p| {
+                    self.store.block(p.0, p.1, p.2)
+                });
+                self.set_block(partner_pos, clear);
+            }
         }
         Ok(())
     }
@@ -263,17 +278,19 @@ impl Game {
                 pitch: player.pitch,
                 sneaking: player.sneaking,
             };
+            let air = self.source.tables.air_state();
             placement::plan(&request, &self.source.tables, &self.block_tags, |p| {
                 self.store.block(p.0, p.1, p.2)
             })
             .filter(|planned| {
                 !planned.is_empty()
-                    && planned.iter().all(|&(pos, _)| {
+                    && planned.iter().all(|&(pos, state)| {
                         self.store.block(pos.0, pos.1, pos.2).is_some()
-                            && !self
-                                .players
-                                .values()
-                                .any(|other| overlaps(other.position, pos))
+                            && (state == air
+                                || !self
+                                    .players
+                                    .values()
+                                    .any(|other| overlaps(other.position, pos)))
                     })
             })
         } else {

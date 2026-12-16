@@ -1624,3 +1624,15 @@ resulting state name from Block Update packets.
     leaves `waterlogged=false`), and merging into a double slab clears
     `waterlogged`.
 
+## Doors and beds (16 December 2026)
+
+- **Which blocks are full.** A door was placed on the official 26.3 server beside
+  every one of the 1,286 blocks, clicked on the half away from it. It hung on the
+  side of the block, and so counted it as full, for 455 of them. All are in the
+  official `causes_suffocation` tag except `chorus_flower`; the properties, tags
+  and names in `placement/double.rs` take the partial blocks out again and give
+  the measured answer for every block.
+- **Hinges, beds and breaking.** Random doors and beds were placed between random
+  neighbours on both servers, with the click at random points and the player
+  turned in ten directions, and one half was broken again.
+
