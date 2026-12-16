@@ -168,6 +168,7 @@ impl Game {
             if matches!(
                 action.status,
                 PlayerActionStatus::StartedDigging
+                    | PlayerActionStatus::StoppedDigging
                     | PlayerActionStatus::CancelledDigging
                     | PlayerActionStatus::FinishedDigging
             ) {

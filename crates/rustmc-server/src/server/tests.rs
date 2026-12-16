@@ -710,7 +710,7 @@ fn placed_and_broken_blocks_reach_other_players_and_survive_a_restart() {
         assert_eq!(block_update_of(&refused), ((2, top, 0), Block::Air as u32));
         // Cancelling a dig changes nothing and is still acknowledged.
         let mut cancel = Vec::new();
-        put_varint(1, &mut cancel);
+        put_varint(2, &mut cancel);
         cancel.extend(crate::java_wire::pack_block_position(2, top - 1, 0).to_be_bytes());
         cancel.push(1);
         put_varint(12, &mut cancel);
@@ -992,7 +992,7 @@ fn blocks_mined_in_survival_drop_items_that_players_pick_up() {
     stand.push(1);
     miner.send(play::serverbound::MOVE_PLAYER_POS, &stand);
     let mut dig = Vec::new();
-    put_varint(2, &mut dig); // finished digging
+    put_varint(3, &mut dig); // finished digging
     dig.extend(crate::java_wire::pack_block_position(2, top - 1, 0).to_be_bytes());
     dig.push(1);
     put_varint(3, &mut dig);

@@ -1487,3 +1487,18 @@ The ignored test `vanilla_save_chunks_decode_with_the_real_registry_table`
 decodes every chunk of the save's region `r.0.0` with the provisioned 26.3
 registry table and checks that re-encoding gives back the same blocks and
 biomes. Loading a RustMC-written world in vanilla has not been tried yet.
+
+## Player actions (16 December 2026)
+
+The status numbers of the serverbound Player Action packet were checked because
+blocks did not break in Survival with the official 26.3 client.
+
+- A relay between the official client and RustMC recorded 0 when a dig starts, 2
+  when the button is released early, 3 when the block breaks, 5 for the drop key,
+  4 for the drop key with Control, and 7 for the off-hand key.
+- A bot sent each number to the official 26.3 server. Only 0 followed by 3
+  broke a block; 1 or 2 in between ended the dig; 4 threw the whole stack, 5 one
+  item, and 7 swapped the hands.
+
+The minecraft.wiki page `Java Edition protocol/Packets` lists "cancelled" as 1
+and every later status one lower, which does not match protocol 777.

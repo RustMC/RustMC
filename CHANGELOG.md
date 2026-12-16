@@ -8,6 +8,7 @@
 
 - Fixed real 26.3 clients being disconnected after joining: the teleport confirmation is accepted in the form they send.
 - Fixed clients staying on the loading screen after a respawn.
+- Fixed blocks not breaking in Survival with the official client, which numbers "finished digging" differently than documented.
 - Fixed falls without damage when the client reports the landing without a position.
 
 ## Unreleased — preview runtime hardening
