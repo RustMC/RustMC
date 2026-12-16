@@ -2,7 +2,7 @@
 
 RustMC 0.1.0 is for **Minecraft Java Edition 26.3**. It is an early version: do
 not use it for a world you care about. What works and what is missing is in
-[STATUS.md](STATUS.md).
+[STAGE.md](STAGE.md).
 
 ## What you need
 

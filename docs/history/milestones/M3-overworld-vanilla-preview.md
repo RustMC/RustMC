@@ -1,6 +1,6 @@
 # Java 26.3 Overworld validation and live preview
 
-Status: planned. This Java-only work does not close the M3 dual-edition join gate or establish vanilla parity. The existing opt-in synthetic preview remains the default under [ADR-0014](../decisions/ADR-0014.md).
+Status: planned. This Java-only work does not close the M3 dual-edition join gate or establish vanilla parity. The existing opt-in synthetic preview remains the default under [ADR-0014](../../decisions/ADR-0014.md).
 
 ## Goal and boundaries
 
@@ -29,7 +29,7 @@ block interaction, radius-32 delivery, or vanilla parity.
 - [ ] **Terrain completion:** Implement and independently verify remaining Overworld feature placement (ores, vegetation, trees) and structures in separate slices. Measure exact blocks and distribution against vanilla saves; do not label a partial generator vanilla-equivalent.
 - [ ] **Authoritative editing:** Introduce ordered block intents and a bounded mutable world state before enabling placement or breaking. Verify state changes with at least two clients, chunk-edge updates, drops/inventory rules, save/reload, and crash recovery before claiming gameplay support. Creative inspection alone does not satisfy this item.
 
-Every checked item needs focused tests, `cargo fmt`, `check`, Clippy with warnings denied, tests, build, rustdoc, the dependency license gate, diff review, and passing CI. Record client observations separately from automated evidence and keep edition/version scope explicit in the [compatibility matrix](../COMPATIBILITY.md).
+Every checked item needs focused tests, `cargo fmt`, `check`, Clippy with warnings denied, tests, build, rustdoc, the dependency license gate, diff review, and passing CI. Record client observations separately from automated evidence and keep edition/version scope explicit in the [compatibility matrix](../../COMPATIBILITY.md).
 
 ## Integration status of the first slices (2 October 2026)
 

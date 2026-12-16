@@ -3,7 +3,7 @@
 The playable server is the shared multiplayer world: login (offline or
 online mode), terrain streaming, saving, block play, other players, chat and
 commands. It is configured by a `[server]` table instead of `[listener]`.
-What it does and does not do yet is tracked in [STATUS.md](STATUS.md) and
+What it does and does not do yet is tracked in [STAGE.md](STAGE.md) and
 [PARITY.md](PARITY.md).
 
 ## Inputs prepared from the official server

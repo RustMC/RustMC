@@ -1,6 +1,6 @@
 # Development checklist
 
-This is the canonical **feature coverage map**, separate from the [M0–M8 roadmap](../ROADMAP.md). Every unchecked item is planned or not yet fully verified, even if partial code exists. A checked feature must be implemented and tested for a stated edition/version and scope; partial or unknown behavior stays unchecked and is recorded in the [compatibility matrix](COMPATIBILITY.md). Each future feature needs independent acceptance tests and source provenance. Version-dependent behavior must be pinned before implementation. M1 infrastructure passed its local and GitHub CI gates; M2 Java discovery has real-client evidence; Bedrock discovery still lacks it. The Java terrain preview is partial M3 work and does not close the dual-edition milestone.
+This is the canonical **feature coverage map**, separate from the [M0–M8 roadmap](milestone-plan.md). Every unchecked item is planned or not yet fully verified, even if partial code exists. A checked feature must be implemented and tested for a stated edition/version and scope; partial or unknown behavior stays unchecked and is recorded in the [compatibility matrix](../COMPATIBILITY.md). Each future feature needs independent acceptance tests and source provenance. Version-dependent behavior must be pinned before implementation. M1 infrastructure passed its local and GitHub CI gates; M2 Java discovery has real-client evidence; Bedrock discovery still lacks it. The Java terrain preview is partial M3 work and does not close the dual-edition milestone.
 
 ### Completed M0 foundation
 
@@ -35,7 +35,7 @@ This is the canonical **feature coverage map**, separate from the [M0–M8 roadm
   - [x] Return Java 26.3 status/discovery response (protocol 777) and verify the server-list entry with a real Java 26.3 client; opt-in loopback preview joining is documented separately above.
   - [ ] Authenticate login sessions using an approved identity flow; test invalid, expired, and replayed credentials without inventing cryptography.
   - [ ] Translate validated play packets into sequenced core intents and committed outputs; test permissions, ordering, and disconnect/rejoin behavior.
-  - [ ] Record exact packet/data sources and unsupported Java versions in [compatibility](COMPATIBILITY.md).
+  - [ ] Record exact packet/data sources and unsupported Java versions in [compatibility](../COMPATIBILITY.md).
 
 ### Bedrock protocol
 
@@ -165,12 +165,12 @@ This is the canonical **feature coverage map**, separate from the [M0–M8 roadm
 
 This dated slice tracks the next evidence gate; it does not declare vanilla parity or multiplayer support. The [development checklist](#development-checklist) remains the canonical feature status.
 
-**First Java 26.3 preview recording:** [watch the 34-second local Creative flight and chunk-loading capture](../assets/demos/rustmc-java-26.3-preview-2026-09-29.mp4). It shows the pre-alpha terrain stream during movement, including visible loading delay. This is a user-provided observation, not a vanilla-parity or performance benchmark.
+**First Java 26.3 preview recording:** [watch the 34-second local Creative flight and chunk-loading capture](../../assets/demos/rustmc-java-26.3-preview-2026-09-29.mp4). It shows the pre-alpha terrain stream during movement, including visible loading delay. This is a user-provided observation, not a vanilla-parity or performance benchmark.
 
-[![RustMC Java 26.3 Creative preview showing chunks loading during flight](../assets/demos/rustmc-java-26.3-preview-2026-09-29.webp)](../assets/demos/rustmc-java-26.3-preview-2026-09-29.mp4)
+[![RustMC Java 26.3 Creative preview showing chunks loading during flight](../../assets/demos/rustmc-java-26.3-preview-2026-09-29.webp)](../../assets/demos/rustmc-java-26.3-preview-2026-09-29.mp4)
 
-The [dated research note](research/2026-09-29-preview-observations.md) records the sources, observed behavior, and limits of any performance claim.
-The [fixed-seed comparison worksheet](research/java-26.3-seed-comparison.md) lists RustMC preview samples and the vanilla observations still needed before any seed-parity work.
+The [dated research note](../research/2026-09-29-preview-observations.md) records the sources, observed behavior, and limits of any performance claim.
+The [fixed-seed comparison worksheet](../research/java-26.3-seed-comparison.md) lists RustMC preview samples and the vanilla observations still needed before any seed-parity work.
 
 - [x] Implement bounded Java 26.3 status and Bedrock 1.26.51 UDP discovery with malformed-input, shutdown, and source evidence; Java was also checked with a real client, while Bedrock client evidence remains open.
 - [x] Establish an opt-in, unauthenticated loopback identity and complete Java 26.3 login, registry configuration, and initial Creative preview play transition with a real client. This does not establish secure login or multiplayer.
@@ -188,13 +188,13 @@ The [fixed-seed comparison worksheet](research/java-26.3-seed-comparison.md) lis
 | `--run` local discovery listener | Bounded loopback TCP and UDP; process tests pass on Linux |
 | Java 26.3 status | Tested with a real client on 29 September 2026; server-list entry displayed |
 | Bedrock 1.26.51 discovery | Partial: synthetic UDP socket tests pass; real client not yet checked |
-| Playable Java server (`[server]`) | Partial: offline and online login, a shared saved world, block placing and breaking, chat, commands, item drops, health and respawning; joined with a real 26.3 client in offline mode. See [SERVER.md](SERVER.md) |
-| Vanilla terrain of the playable server | Partial: `terrain = "vanilla"` generates biomes, caves, ores, trees, plants and light from operator-provided official data; 98.0 to 98.5% of blocks equal two worlds made by the official server ([PARITY.md](PARITY.md)). No structures |
+| Playable Java server (`[server]`) | Partial: offline and online login, a shared saved world, block placing and breaking, chat, commands, item drops, health and respawning; joined with a real 26.3 client in offline mode. See [SERVER.md](../SERVER.md) |
+| Vanilla terrain of the playable server | Partial: `terrain = "vanilla"` generates biomes, caves, ores, trees, plants and light from operator-provided official data; 98.0 to 98.5% of blocks equal two worlds made by the official server ([PARITY.md](../PARITY.md)). No structures |
 | Java preview session | Partial opt-in Creative terrain preview: one real 26.3 client joined, rendered chunks, moved across chunk boundaries, disconnected, and rejoined; no authentication, authoritative actions, persistence, or shared multiplayer |
 | Bedrock login and play | Planned; no session or playable endpoint exists |
 | Original terrain preview | Seeded coordinate-derived terrain with eight labelled surface regions and trees; real 26.3 client rendered it at a configured 32-chunk view. An optional `preview_terrain = "experimental"` octave-noise height field exists as vanilla-generation groundwork. Neither option is vanilla generation parity |
-| Data-driven Overworld probe | Opt-in Java 26.3 loopback terrain path using operator-provisioned registry/worldgen data; the original preview stays the default. On one strided seed-2026 sample it met the [feasibility spike](research/vanilla-worldgen-feasibility.md)'s height, biome, top-block, and 3D substance gates (T1–T3); ore and blob stone placement is measured only as per-family block counts, vegetation, trees, and structures are not generated, and exact per-position vanilla parity is unverified. A real-client view of this path is not yet recorded. A bounded packet cache can prepare nearby chunks before joining; cold chunks can still take time to generate. No block edits or world saves. |
+| Data-driven Overworld probe | Opt-in Java 26.3 loopback terrain path using operator-provisioned registry/worldgen data; the original preview stays the default. On one strided seed-2026 sample it met the [feasibility spike](../research/vanilla-worldgen-feasibility.md)'s height, biome, top-block, and 3D substance gates (T1–T3); ore and blob stone placement is measured only as per-family block counts, vegetation, trees, and structures are not generated, and exact per-position vanilla parity is unverified. A real-client view of this path is not yet recorded. A bounded packet cache can prepare nearby chunks before joining; cold chunks can still take time to generate. No block edits or world saves. |
 | Players, inventory, and survival | Partial, in the playable server: Creative building, drops, fall and void damage; no hunger, crafting or mobs |
 | Pulse–Parcel parallel execution | Experimental design only |
 | Plugins | Deferred |
-| Server performance or player capacity | Chunk generation and bot load measured on one laptop ([BENCHMARKS.md](BENCHMARKS.md)); no capacity claim |
+| Server performance or player capacity | Chunk generation and bot load measured on one laptop ([BENCHMARKS.md](../BENCHMARKS.md)); no capacity claim |

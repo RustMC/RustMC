@@ -7,6 +7,8 @@
 A Minecraft server written from scratch in Rust. Join it with the normal
 Minecraft Java 26.3 client, no mods needed.
 
+**[Website](https://rustmc.github.io/rustmc.docs.io/)** | **[Where it is now](docs/STAGE.md)** | **[Quick start](docs/QUICK_START.md)** | **[Contribute](CONTRIBUTING.md)**
+
 [![Joining RustMC, flying at 20 times the normal speed and teleporting](assets/demos/rustmc-0.1.0-2026-12-16.webp)](assets/demos/rustmc-0.1.0-2026-12-16.mp4)
 
 *Joining, flying at 20x speed and teleporting. [Watch the full video](assets/demos/rustmc-0.1.0-2026-12-16.mp4) (35 seconds).*
@@ -28,8 +30,8 @@ Minecraft Java 26.3 client, no mods needed.
 
 **Not there yet:** crafting, hunger, working doors and chests, flowing water,
 mobs, villages and other structures, the Nether and the End. Bedrock Edition
-cannot join. [STATUS.md](docs/STATUS.md) has the details and
-[known problems](https://github.com/RustMC/RustMC/issues) are in the issues.
+cannot join. [Where RustMC is now](docs/STAGE.md) has the full list and what comes
+next.
 
 ## Quick start
 
@@ -67,12 +69,19 @@ mobs and redstone. Without structures and mobs it took 7.2 s.
 
 ## Documentation
 
-- **Run it:** [quick start](docs/QUICK_START.md), [settings](docs/SERVER.md), [commands](docs/COMMANDS.md)
-- **Follow it:** [status](docs/STATUS.md), [how close to vanilla](docs/PARITY.md), [roadmap](ROADMAP.md), [checklist](docs/CHECKLIST.md), [changelog](CHANGELOG.md)
-- **Work on it:** [development](docs/DEVELOPMENT.md), [architecture](docs/ARCHITECTURE.md), [testing](docs/TESTING.md), [contributing](CONTRIBUTING.md)
+| If you want to | Read |
+| --- | --- |
+| **Run a server** | [Quick start](docs/QUICK_START.md), [settings](docs/SERVER.md), [commands](docs/COMMANDS.md) |
+| **See where it stands** | [Stage](docs/STAGE.md), [benchmarks](docs/BENCHMARKS.md), [changelog](CHANGELOG.md) |
+| **Everything else** | [All pages](docs/README.md), or the [website](https://rustmc.github.io/rustmc.docs.io/) |
 
-Found a bug or have an idea? [Open an issue](https://github.com/RustMC/RustMC/issues).
-Please do not post security problems there; see [SECURITY.md](SECURITY.md).
+## Contributing
+
+Bug reports, testing, documentation and code are all welcome.
+[CONTRIBUTING.md](CONTRIBUTING.md) shows how to start, and the
+[open issues](https://github.com/RustMC/RustMC/issues) show what is needed.
+Everyone follows the [code of conduct](CODE_OF_CONDUCT.md). Please report
+security problems [privately](SECURITY.md).
 
 ## License
 

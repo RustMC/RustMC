@@ -1,6 +1,6 @@
 # M2 — Versioned discovery and status
 
-Status: Java 26.3 discovery verified with a real client; Bedrock real-client check remains open. GitHub [CI run 36544198221](https://github.com/RustMC/RustMC/actions/runs/36544198221) passed for the published M2 discovery commits. The owner authorized initial version selection. Java 26.3 / protocol 777 and Bedrock 1.26.51 / network protocol 2193 were selected on 29 September 2026 from the primary sources and rationale in [compatibility](../COMPATIBILITY.md#m2-discovery-targets-checked-29-september-2026). M2 cannot claim login, gameplay, or world readiness.
+Status: Java 26.3 discovery verified with a real client; Bedrock real-client check remains open. GitHub [CI run 36544198221](https://github.com/RustMC/RustMC/actions/runs/36544198221) passed for the published M2 discovery commits. The owner authorized initial version selection. Java 26.3 / protocol 777 and Bedrock 1.26.51 / network protocol 2193 were selected on 29 September 2026 from the primary sources and rationale in [compatibility](../../COMPATIBILITY.md#m2-discovery-targets-checked-29-september-2026). M2 cannot claim login, gameplay, or world readiness.
 
 ## Scope and implementation plan
 

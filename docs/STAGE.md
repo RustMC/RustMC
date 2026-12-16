@@ -1,0 +1,68 @@
+# Where RustMC is now
+
+**Stage: early, but playable.** You can join, build, mine and talk with friends
+in a world that looks like vanilla. It is not a full survival game yet.
+
+Version 0.1.0 for Minecraft Java 26.3. Last updated 16 December 2026.
+
+| Step | | State |
+| ---: | --- | --- |
+| 1 | Join, build and play together | Done |
+| 2 | Vanilla-style terrain | Done, without structures |
+| 3 | Inventory, health and saving | Done |
+| 4 | Doors, chests, stairs, water and lava | **Next** |
+| 5 | Crafting, furnaces, tools and hunger | Planned |
+| 6 | Animals, then monsters and fighting | Planned |
+| 7 | Villages and other structures | Planned |
+| 8 | The Nether, then the End | Planned |
+
+## Joining
+
+- [x] Shows up in the server list
+- [x] Join with the normal client, in offline mode
+- [ ] Join with a checked Minecraft account: built, but not tried with a real one
+- [ ] Whitelist and bans
+- [ ] Bedrock Edition
+
+## World
+
+- [x] Biomes, caves, ores, trees, plants and light
+- [x] Day and night
+- [x] About 98% of blocks match worlds made by the official server ([how it is measured](PARITY.md))
+- [ ] Villages, mineshafts, strongholds and other structures
+- [ ] Rain, snow and thunder
+- [ ] The Nether and the End
+
+## Building
+
+- [x] Break and place blocks, also after a restart
+- [x] Creative inventory
+- [ ] Stairs, logs and doors facing the way you place them
+- [ ] Opening doors and chests
+- [ ] Water and lava flowing, sand and gravel falling
+- [ ] Redstone, crops and growing trees
+
+## Survival
+
+- [x] Health, fall damage, death and respawning
+- [x] Mined blocks drop items, and you pick them up
+- [x] The whole inventory, armor slots, off hand and throwing items
+- [ ] Faster and slower tools
+- [ ] Crafting, furnaces, hunger, experience, enchanting and beds
+- [ ] Animals, monsters, villagers and fighting
+
+## Playing together
+
+- [x] Chat
+- [x] [Commands](COMMANDS.md), suggested while you type
+- [x] See other players move
+- [ ] See them sneak, swing an arm or hold an item
+
+## Running a server
+
+- [x] Worlds and players saved in Minecraft's own formats
+- [x] Operators and permission levels
+- [ ] A single command to start, also for Pterodactyl ([#169](https://github.com/RustMC/RustMC/issues/169))
+- [ ] Plugins
+
+Known problems are in the [issues](https://github.com/RustMC/RustMC/issues).

@@ -15,6 +15,7 @@ The first version people can download and play on.
 - Items from the creative menu no longer stack beyond their stack size.
 - New players appear on grass near the origin, and chunks changed by players are lit again before they are sent.
 - Commands are suggested and coloured while typing; before, the client showed every command in red.
+- Documentation: a short README, a page on where RustMC is now, an index of all pages, a contributor guide and a code of conduct. Older plans moved to `docs/history`.
 - Added `/version` (or `/ver`) with the build, game version, uptime, tick speed and world at a glance, and the name RustMC in bold red on the debug screen (F3).
 - Added `/speed <multiplier> [<target>]` (0.1 to 20) for walking and flying, RustMC's own command; changing game mode in the air no longer stops a creative player flying.
 - The whole view is requested at once and chunk packets are compressed at the fast zlib level, so a view distance of 12 loads in about 0.6 s over loopback on the test laptop.
