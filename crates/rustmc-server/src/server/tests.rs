@@ -856,6 +856,24 @@ fn operators_run_commands_others_are_refused_and_chat_reaches_everyone() {
     op.send(play::serverbound::CHAT, &chat);
     assert!(next_message(&mut guest).contains("hello there"));
 
+    // Teleporting to a player takes their rotation as well.
+    let mut turned = 135.0f32.to_be_bytes().to_vec();
+    turned.extend(5.0f32.to_be_bytes());
+    turned.push(1);
+    guest.send(play::serverbound::MOVE_PLAYER_ROT, &turned);
+    run_command(&mut guest, "list");
+    expect_message(
+        &mut guest,
+        "There are 2 of a max of 2 players online: Admin, Guest",
+    );
+    run_command(&mut op, "tp Guest");
+    let teleport = receive_until(&mut op, play::clientbound::PLAYER_POSITION);
+    let (_, n) = read_varint(&teleport.body).unwrap().unwrap();
+    // The position and the velocity come first, three doubles each.
+    let rotation = &teleport.body[n + 48..n + 56];
+    assert_eq!(rotation[..4], 135.0f32.to_be_bytes());
+    assert_eq!(rotation[4..], 5.0f32.to_be_bytes());
+
     run_command(&mut op, "say building now");
     assert_eq!(next_message(&mut guest), "[Admin] building now");
 

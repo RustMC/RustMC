@@ -207,6 +207,7 @@ impl Game {
             Some(selector) => self.resolve_targets(sender, selector)?,
             None => vec![self.sender_player(sender)?],
         };
+        let mut rotation = None;
         let position = match destination {
             Destination::Player(selector) => {
                 let to = self.resolve_targets(sender, selector)?;
@@ -215,10 +216,9 @@ impl Game {
                         "Only one player is allowed, but the selector allows more".to_owned()
                     );
                 };
-                self.players
-                    .get(only)
-                    .map(|p| p.position)
-                    .ok_or("No player was found")?
+                let to = self.players.get(only).ok_or("No player was found")?;
+                rotation = Some((to.yaw, to.pitch));
+                to.position
             }
             Destination::Position(coordinates) => {
                 let origin = match sender {
@@ -238,6 +238,12 @@ impl Game {
         }
         let mut names = Vec::new();
         for id in targets {
+            // Going to a player also means looking the way they do.
+            if let Some((yaw, pitch)) = rotation
+                && let Some(player) = self.players.get_mut(&id)
+            {
+                (player.yaw, player.pitch) = (yaw, pitch);
+            }
             self.teleport_player(id, position);
             names.push(self.name_of(Sender::Player(id)));
         }
