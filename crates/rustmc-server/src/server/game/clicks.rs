@@ -42,15 +42,15 @@ pub(super) struct Held {
 
 /// What the client believes a slot holds: item id and count, and whether it
 /// has changed components, which are only sent as checksums.
-type Claim = Option<(u32, u32, bool)>;
+pub(super) type Claim = Option<(u32, u32, bool)>;
 
 /// The fields of Click Container.
-struct ClickPacket {
-    window: u32,
-    state: u32,
-    click: Click,
-    changed: Vec<(i16, Claim)>,
-    cursor: Claim,
+pub(super) struct ClickPacket {
+    pub window: u32,
+    pub state: u32,
+    pub click: Click,
+    pub changed: Vec<(i16, Claim)>,
+    pub cursor: Claim,
 }
 
 /// Reads fields off the front of a packet body.
@@ -193,10 +193,14 @@ impl Game {
         body: &[u8],
     ) -> Result<(), &'static str> {
         let packet = read_click(body).ok_or(reason::BAD_PACKET)?;
+        if packet.window != PLAYER_WINDOW {
+            self.click_open_window(id, packet);
+            return Ok(());
+        }
         let Some(player) = self.players.get_mut(&id) else {
             return Ok(());
         };
-        if packet.window != PLAYER_WINDOW || player.health.dead {
+        if player.health.dead {
             return Ok(());
         }
         if player.game_mode == GameMode::Spectator {
@@ -240,7 +244,8 @@ impl Game {
         Ok(())
     }
 
-    /// Close Container: the grid and the cursor go back to the inventory.
+    /// Close Container: closes any open chest/barrel or returns the player
+    /// crafting grid and cursor back to the inventory.
     pub(super) fn container_close(
         &mut self,
         id: ConnectionId,
@@ -250,7 +255,9 @@ impl Game {
         if fields.varint().is_none() || !fields.0.is_empty() {
             return Err(reason::BAD_PACKET);
         }
-        self.put_held_back(id);
+        if !self.close_open_window(id, false) {
+            self.put_held_back(id);
+        }
         Ok(())
     }
 

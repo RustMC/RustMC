@@ -12,6 +12,7 @@
 mod about;
 mod blocks;
 mod chat;
+mod chests;
 mod clicks;
 mod command_run;
 mod command_tree;
@@ -58,6 +59,7 @@ use crate::net::login::JoinRequest;
 use crate::preview_data::RegistryManifest;
 use crate::protocol::ids::{DynamicRegistryIds, ProtocolIds};
 use crate::protocol::movement::AcceptTeleportation;
+use crate::storage::container_journal::ContainerJournal;
 use crate::storage::journal::Journal;
 use crate::storage::players::{KeptStack, PlayerData};
 use crate::storage::world_files::LevelData;
@@ -112,6 +114,10 @@ struct Player {
     held: clicks::Held,
     /// The last window state id sent.
     window_state: u32,
+    /// Open non-player container screen, if any.
+    open_window: Option<chests::OpenWindow>,
+    /// Counter for assigning container window ids (`1..=100`).
+    next_window_id: u32,
     /// Saved stacks RustMC cannot read, written back unchanged.
     kept: Vec<KeptStack>,
     view: View,
@@ -132,6 +138,8 @@ pub struct Game {
     source: Arc<ColumnSource>,
     store: ChunkStore,
     journal: Journal,
+    container_journal: ContainerJournal,
+    containers: chests::Containers,
     ids: Arc<ProtocolIds>,
     dynamic_ids: DynamicRegistryIds,
     player_entity_type: Option<u32>,
@@ -162,6 +170,7 @@ pub struct World {
     pub source: Arc<ColumnSource>,
     pub store: ChunkStore,
     pub journal: Journal,
+    pub container_journal: ContainerJournal,
     pub level: LevelData,
 }
 
@@ -199,6 +208,7 @@ impl Game {
             source,
             store,
             journal,
+            container_journal,
             level,
         } = world;
         let spawn = simple_spawn(&source);
@@ -225,6 +235,8 @@ impl Game {
             source,
             store,
             journal,
+            container_journal,
+            containers: chests::Containers::default(),
             players: HashMap::new(),
             next_entity_id: 1,
             spawn,
@@ -262,6 +274,12 @@ impl Game {
                 shutdown.store(true, Ordering::SeqCst);
             }
         }
+        let online_ids: Vec<ConnectionId> = self.players.keys().copied().collect();
+        for id in online_ids {
+            if !self.close_open_window(id, false) {
+                self.put_held_back(id);
+            }
+        }
         for player in self.players.values() {
             disconnect(&player.handle, reason::SHUTDOWN);
         }
@@ -278,7 +296,9 @@ impl Game {
             Event::Packet { id, packet } => self.packet(id, packet),
             Event::Console(line) => self.run_command(chat::Sender::Console, &line),
             Event::Left { id, reason } => {
-                self.put_held_back(id);
+                if !self.close_open_window(id, false) {
+                    self.put_held_back(id);
+                }
                 if let Some(player) = self.players.remove(&id) {
                     self.online.store(self.players.len(), Ordering::Relaxed);
                     self.save_player(&player);
@@ -301,6 +321,9 @@ impl Game {
             .map(|(id, _)| *id)
             .collect();
         for id in duplicates {
+            if !self.close_open_window(id, false) {
+                self.put_held_back(id);
+            }
             if let Some(old) = self.players.remove(&id) {
                 disconnect(&old.handle, reason::DUPLICATE);
                 self.save_player(&old);
@@ -380,6 +403,8 @@ impl Game {
                 kept: data.kept,
                 held: clicks::Held::default(),
                 window_state: 0,
+                open_window: None,
+                next_window_id: 0,
                 view: View::new(chunk_of(position[0], position[2]), view_distance),
                 entity_id,
                 on_ground: false,
@@ -510,6 +535,7 @@ impl Game {
         self.track_players();
         self.tick_drops();
         self.tick_later();
+        self.tick_open_windows();
         self.tick_health();
         if tick.is_multiple_of(self.config.autosave_interval_seconds * TICKS_PER_SECOND) {
             self.save_all();
@@ -523,11 +549,15 @@ impl Game {
             let players = &self.players;
             self.store
                 .unload_unviewed(|position| players.values().any(|p| p.view.contains(position)));
+            self.prune_unloaded_containers();
         }
     }
 
     /// Disconnects a player with `text`, saving their state first.
     fn remove_player(&mut self, id: ConnectionId, text: &str) {
+        if !self.close_open_window(id, false) {
+            self.put_held_back(id);
+        }
         if let Some(player) = self.players.remove(&id) {
             disconnect(&player.handle, text);
             self.save_player(&player);

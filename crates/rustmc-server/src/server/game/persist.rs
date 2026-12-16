@@ -19,6 +19,7 @@ use crate::net::identity::{GameProfile, uuid_text};
 use crate::server::connection::Event;
 use crate::server::log;
 use crate::server::world::column::MAX_Y;
+use crate::storage::container_journal::ContainerEdit;
 use crate::storage::journal::BlockEdit;
 use crate::storage::players::PlayerData;
 use crate::storage::world_files::{LevelData, StorageError};
@@ -30,19 +31,31 @@ impl Game {
     pub fn recover(
         &mut self,
         edits: &[BlockEdit],
+        container_edits: &[ContainerEdit],
         events: &Receiver<Event>,
     ) -> Result<(), StorageError> {
         let mut later = Vec::new();
-        let changed: BTreeSet<(i32, i32)> = edits
+        let mut changed: BTreeSet<(i32, i32)> = edits
             .iter()
             .map(|edit| (edit.x.div_euclid(16), edit.z.div_euclid(16)))
             .collect();
+        for edit in container_edits {
+            let pos = edit.pos();
+            changed.insert((pos.0.div_euclid(16), pos.2.div_euclid(16)));
+        }
         self.load(changed.iter().copied(), events, &mut later);
         for edit in edits {
             self.store.set_block(edit.x, edit.y, edit.z, edit.state);
         }
-        if !edits.is_empty() {
-            log::event("journal_recovered", &[("edits", &edits.len())]);
+        self.replay_container_edits(container_edits);
+        if !edits.is_empty() || !container_edits.is_empty() {
+            log::event(
+                "journal_recovered",
+                &[
+                    ("edits", &edits.len()),
+                    ("container_edits", &container_edits.len()),
+                ],
+            );
             self.save_all();
         }
         if let Some(chunk) = self.store.spawn_chunk() {
@@ -115,6 +128,9 @@ impl Game {
         if let Err(error) = self.journal.sync() {
             log::event("journal_sync_failed", &[("error", &error)]);
         }
+        if let Err(error) = self.container_journal.sync() {
+            log::event("container_journal_sync_failed", &[("error", &error)]);
+        }
     }
 
     /// Saves changed columns, every player and the level; empties the
@@ -125,11 +141,12 @@ impl Game {
             .duration_since(UNIX_EPOCH)
             .map_or(0, |elapsed| elapsed.as_secs() as u32);
         let dirty: Vec<(i32, i32)> = self.store.dirty_columns().map(|c| (c.x, c.z)).collect();
-        let columns = self.source.files.save_columns(
+        let columns = self.source.files.save_columns_with_containers(
             self.store.dirty_columns(),
             &self.source.tables,
             self.tick,
             timestamp,
+            Some((&self.containers.blocks, &self.containers.loaded_chunks)),
         );
         let mut complete = match columns {
             Ok(_) => {
@@ -155,11 +172,13 @@ impl Game {
         }
         // Edits on damaged columns exist only in the journal.
         let keep_journal = self.store.has_journal_only_edits();
-        if complete
-            && !keep_journal
-            && let Err(error) = self.journal.reset()
-        {
-            log::event("journal_reset_failed", &[("error", &error)]);
+        if complete && !keep_journal {
+            if let Err(error) = self.journal.reset() {
+                log::event("journal_reset_failed", &[("error", &error)]);
+            }
+            if let Err(error) = self.container_journal.reset() {
+                log::event("container_journal_reset_failed", &[("error", &error)]);
+            }
         }
         log::event(
             "world_saved",

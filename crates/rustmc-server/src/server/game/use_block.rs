@@ -285,7 +285,7 @@ fn sound_name(kind: SwitchKind, on: bool) -> &'static str {
 }
 
 /// Splits `"minecraft:foo[a=1,b=2]"` into `("minecraft:foo", "a=1,b=2")`.
-fn split_state(name: &str) -> (&str, &str) {
+pub(super) fn split_state(name: &str) -> (&str, &str) {
     match name.split_once('[') {
         Some((base, rest)) => (base, rest.strip_suffix(']').unwrap_or(rest)),
         None => (name, ""),
@@ -293,7 +293,7 @@ fn split_state(name: &str) -> (&str, &str) {
 }
 
 /// Reads a single property value from `"a=1,b=2"`.
-fn prop<'a>(props: &'a str, key: &str) -> Option<&'a str> {
+pub(super) fn prop<'a>(props: &'a str, key: &str) -> Option<&'a str> {
     props.split(',').find_map(|pair| {
         let (k, v) = pair.split_once('=')?;
         (k == key).then_some(v)
@@ -302,7 +302,7 @@ fn prop<'a>(props: &'a str, key: &str) -> Option<&'a str> {
 
 /// Builds a new state string from `base` and `props` with the given key/value
 /// replacements applied.
-fn with_props(base: &str, props: &str, updates: &[(&str, &str)]) -> String {
+pub(super) fn with_props(base: &str, props: &str, updates: &[(&str, &str)]) -> String {
     let mut parts = Vec::new();
     for pair in props.split(',').filter(|p| !p.is_empty()) {
         if let Some((k, v)) = pair.split_once('=') {
@@ -412,6 +412,9 @@ impl Game {
             return false;
         };
         let (base, props) = split_state(&state_str);
+        if self.try_open_container(id, action.pos, action.sequence, base, props) {
+            return true;
+        }
         let Some(kind) = classify(base) else {
             return false;
         };

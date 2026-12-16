@@ -34,6 +34,8 @@ const REGISTRY_MOB_EFFECT: &str = "minecraft:mob_effect";
 const REGISTRY_ENTITY_TYPE: &str = "minecraft:entity_type";
 const REGISTRY_ATTRIBUTE: &str = "minecraft:attribute";
 const REGISTRY_SOUND_EVENT: &str = "minecraft:sound_event";
+const REGISTRY_MENU: &str = "minecraft:menu";
+const REGISTRY_BLOCK: &str = "minecraft:block";
 
 const REGISTRY_ENCHANTMENT: &str = "minecraft:enchantment";
 const REGISTRY_TRIM_PATTERN: &str = "minecraft:trim_pattern";
@@ -217,6 +219,8 @@ pub struct ProtocolIds {
     entity_types: RegistryLookup,
     attributes: RegistryLookup,
     sound_events: RegistryLookup,
+    menus: RegistryLookup,
+    blocks: RegistryLookup,
 }
 
 impl ProtocolIds {
@@ -287,6 +291,14 @@ impl ProtocolIds {
             Some(value) => RegistryLookup::parse(file, REGISTRY_SOUND_EVENT, Some(value))?,
             None => RegistryLookup::default(),
         };
+        let menus = match root_obj.get(REGISTRY_MENU) {
+            Some(value) => RegistryLookup::parse(file, REGISTRY_MENU, Some(value))?,
+            None => RegistryLookup::default(),
+        };
+        let blocks = match root_obj.get(REGISTRY_BLOCK) {
+            Some(value) => RegistryLookup::parse(file, REGISTRY_BLOCK, Some(value))?,
+            None => RegistryLookup::default(),
+        };
 
         Ok(Self {
             items,
@@ -296,6 +308,8 @@ impl ProtocolIds {
             entity_types,
             attributes,
             sound_events,
+            menus,
+            blocks,
         })
     }
 
@@ -321,6 +335,18 @@ impl ProtocolIds {
     #[must_use]
     pub fn sound_event_id(&self, name: &str) -> Option<u32> {
         self.sound_events.id(name)
+    }
+
+    /// Returns the `minecraft:menu` protocol ID for `name`.
+    #[must_use]
+    pub fn menu_id(&self, name: &str) -> Option<u32> {
+        self.menus.id(name)
+    }
+
+    /// Returns the `minecraft:block` protocol ID for `name`.
+    #[must_use]
+    pub fn block_id(&self, name: &str) -> Option<u32> {
+        self.blocks.id(name)
     }
 
     /// Returns the namespaced item identifier for `id`.

@@ -259,6 +259,18 @@ impl ChunkStore {
         )
     }
 
+    /// Marks the column containing `(x, z)` dirty so container content changes
+    /// are written at the next save even when no block state changed.
+    pub fn mark_dirty(&mut self, x: i32, z: i32) {
+        if let Some(stored) = self.columns.get_mut(&(x.div_euclid(16), z.div_euclid(16))) {
+            if stored.damaged {
+                stored.journal_only = true;
+            } else {
+                stored.dirty = true;
+            }
+        }
+    }
+
     /// Unloads saved columns for which `viewed` is false.
     pub fn unload_unviewed(&mut self, viewed: impl Fn((i32, i32)) -> bool) {
         self.columns

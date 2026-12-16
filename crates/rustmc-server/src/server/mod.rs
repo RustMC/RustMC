@@ -33,6 +33,7 @@ use world::workers::{ChunkWorkers, ColumnSource};
 
 use crate::chunk_adapter::RegistryTables;
 use crate::protocol::ids::ProtocolIds;
+use crate::storage::container_journal::ContainerJournal;
 use crate::storage::journal::Journal;
 use crate::storage::world_files::{LevelData, StorageError, WorldFiles};
 use crate::world::Generator;
@@ -113,6 +114,10 @@ pub fn run(
     files.save_level(&level).map_err(ServerError::Storage)?;
     let (journal, replay) = Journal::open(&files.journal_path())
         .map_err(|error| ServerError::Storage(StorageError::Io(files.journal_path(), error)))?;
+    let (container_journal, container_replay) =
+        ContainerJournal::open(&files.container_journal_path()).map_err(|error| {
+            ServerError::Storage(StorageError::Io(files.container_journal_path(), error))
+        })?;
     // The generator hashes the signed seed's bits.
     let generator = Generator::new(level.seed as u64);
     let source = Arc::new(ColumnSource {
@@ -220,12 +225,13 @@ pub fn run(
             source,
             store,
             journal,
+            container_journal,
             level,
         },
         game::Rules { ops, items, loot },
         ids,
     );
-    game.recover(&replay, &queue)
+    game.recover(&replay, &container_replay, &queue)
         .map_err(ServerError::Storage)?;
     game.run(&queue, &shutdown);
     let result = accept

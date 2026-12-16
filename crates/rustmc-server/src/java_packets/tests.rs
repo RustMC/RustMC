@@ -405,6 +405,12 @@ fn every_packet_id_matches_the_official_report() {
         (
             "play",
             "clientbound",
+            "minecraft:block_event",
+            play::clientbound::BLOCK_EVENT,
+        ),
+        (
+            "play",
+            "clientbound",
             "minecraft:block_update",
             play::clientbound::BLOCK_UPDATE,
         ),
@@ -531,8 +537,20 @@ fn every_packet_id_matches_the_official_report() {
         (
             "play",
             "clientbound",
+            "minecraft:container_close",
+            play::clientbound::CONTAINER_CLOSE,
+        ),
+        (
+            "play",
+            "clientbound",
             "minecraft:container_set_content",
             play::clientbound::CONTAINER_SET_CONTENT,
+        ),
+        (
+            "play",
+            "clientbound",
+            "minecraft:open_screen",
+            play::clientbound::OPEN_SCREEN,
         ),
         (
             "play",

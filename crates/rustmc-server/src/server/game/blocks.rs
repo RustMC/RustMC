@@ -201,11 +201,11 @@ impl Game {
             && current.is_some_and(|state| self.source.tables.kind(state) != Some(StateKind::Air));
         let survival = player.game_mode == GameMode::Survival;
         let broken = self.resolve(id, action.pos, allowed.then_some(air), action.sequence);
-        if broken
-            && survival
-            && let Some(state) = current
-        {
-            self.drop_block_loot(id, action.pos, state);
+        if broken && let Some(state) = current {
+            self.on_block_broken_container(action.pos, state);
+            if survival {
+                self.drop_block_loot(id, action.pos, state);
+            }
         }
         Ok(())
     }
