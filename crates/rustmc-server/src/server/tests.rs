@@ -959,6 +959,8 @@ fn a_long_fall_kills_and_the_player_respawns_with_full_health() {
     assert_eq!(health.body[..4], 20f32.to_be_bytes(), "full health on join");
     run_command(&mut client, "gamemode survival");
     receive_until(&mut client, play::clientbound::GAME_EVENT);
+    run_command(&mut client, "give @s stone 1");
+    receive_until(&mut client, play::clientbound::CONTAINER_SET_SLOT);
     // Rise 27 blocks in steps the movement checks accept, then land.
     for step in 1..=3 {
         move_to(
@@ -979,8 +981,20 @@ fn a_long_fall_kills_and_the_player_respawns_with_full_health() {
     assert_eq!(next_message(&mut client), "Faller fell from a high place");
     let mut respawn = Vec::new();
     put_varint(0, &mut respawn); // perform respawn
+    // Long enough for the dropped stone to become collectable.
+    thread::sleep(Duration::from_secs(1));
     client.send(play::serverbound::CLIENT_COMMAND, &respawn);
-    receive_until(&mut client, play::clientbound::RESPAWN);
+    loop {
+        let packet = client.receive();
+        assert_ne!(
+            packet.id,
+            play::clientbound::TAKE_ITEM_ENTITY,
+            "the dead do not pick up what they dropped"
+        );
+        if packet.id == play::clientbound::RESPAWN {
+            break;
+        }
+    }
     let health = receive_until(&mut client, play::clientbound::SET_HEALTH);
     assert_eq!(
         health.body[..4],

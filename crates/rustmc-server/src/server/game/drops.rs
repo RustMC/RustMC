@@ -209,6 +209,7 @@ impl Game {
             }
             let collector = self.players.iter().find(|(_, player)| {
                 player.game_mode != GameMode::Spectator
+                    && !player.health.dead
                     && in_pickup_box(player.position, item.position)
             });
             if let Some((id, _)) = collector {
