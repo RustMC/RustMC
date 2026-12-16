@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Blocks are placed the way you face and click: logs, stairs, slabs, trapdoors, buttons, signs, torches on walls and the rest. Doors, beds and tall plants get both halves, and breaking one removes the other. Grass and similar plants are replaced.
+- Doors, trapdoors and fence gates open and close, levers switch, and buttons press and release, with the sounds of the official server. Sneaking with something in the hand places it instead.
+- Crafting works in the 2x2 grid of the inventory. All 26.3 crafting recipes are loaded from the official data, also the 3x3 ones for the crafting table that comes next.
+- Items on the ground show their enchantments, names and other components, and items thrown from the creative inventory appear.
+
 ## 0.1.0 for Minecraft Java 26.3 (16 December 2026)
 
 The first version people can download and play on.
@@ -22,7 +29,6 @@ The first version people can download and play on.
 - The whole view is requested at once and chunk packets are compressed at the fast zlib level, so a view distance of 12 loads in about 0.6 s over loopback on the test laptop.
 - Fixed saved files becoming unreadable when they hold an empty list, as most player files and many chunks of the official server do.
 - Fixed names and signs with emoji being treated as damaged data.
-- Placed single blocks now get their vanilla state: `axis` on logs/pillars/chains, 4/5/6-way `facing`, `orientation`, stair and trapdoor `half`, slabs (including double-slab merges from either the slab or a neighbour), `face` on buttons/levers/grindstones, 16-way `rotation` on signs/banners/heads, `waterlogged` in water sources, wall and alternate-name items (wall torches/signs/banners/heads/corals, redstone, string, crops, cocoa, bamboo), and replacing `#minecraft:replaceable` blocks (with snow replaceable only at layer 1). 8,545 live placement cases matched the official 26.3 server with 0 differences.
 
 ## Before 0.1.0: preview runtime hardening
 

@@ -77,6 +77,7 @@ fn tags_two_part() -> BlockTags {
     let tag_dir = dir.join("data/minecraft/tags/block");
     std::fs::create_dir_all(&tag_dir).expect("tag dir");
     for (name, body) in [
+        ("causes_suffocation", r#"{"values":["minecraft:stone"]}"#),
         (
             "replaceable",
             r#"{"values":["minecraft:air","minecraft:short_grass","minecraft:tall_grass"]}"#,

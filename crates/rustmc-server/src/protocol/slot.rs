@@ -116,9 +116,10 @@ use std::error::Error;
 use std::fmt;
 
 use crate::item::{
-    ArmorTrim, ItemComponents, ItemStack, ItemStackError, MAX_OMINOUS_BOTTLE_AMPLIFIER,
-    MAX_STACK_LIMIT, MIN_ENCHANTMENT_LEVEL, MIN_OMINOUS_BOTTLE_AMPLIFIER, SuspiciousStewEffect,
-    TextComponent, default_max_stack,
+    ArmorTrim, FireworkExplosion, FireworkShape, Fireworks, ItemComponents, ItemStack,
+    ItemStackError, MAX_BOOK_GENERATION, MAX_OMINOUS_BOTTLE_AMPLIFIER, MAX_STACK_LIMIT,
+    MIN_ENCHANTMENT_LEVEL, MIN_OMINOUS_BOTTLE_AMPLIFIER, SuspiciousStewEffect, TextComponent,
+    WrittenBookContent, WrittenBookPage, default_max_stack,
 };
 use crate::java_wire::{self, MAX_NBT_STRING_BYTES, NBT_TAG_STRING, WireError, put_varint};
 use crate::protocol::ids::{DynamicRegistryIds, ProtocolIds};
@@ -158,6 +159,16 @@ const COMPONENT_SUSPICIOUS_STEW_EFFECTS: &str = "minecraft:suspicious_stew_effec
 const COMPONENT_TRIM: &str = "minecraft:trim";
 const COMPONENT_INSTRUMENT: &str = "minecraft:instrument";
 const COMPONENT_OMINOUS_BOTTLE_AMPLIFIER: &str = "minecraft:ominous_bottle_amplifier";
+const COMPONENT_DYED_COLOR: &str = "minecraft:dyed_color";
+const COMPONENT_MAP_ID: &str = "minecraft:map_id";
+const COMPONENT_FIREWORK_EXPLOSION: &str = "minecraft:firework_explosion";
+const COMPONENT_FIREWORKS: &str = "minecraft:fireworks";
+const COMPONENT_WRITTEN_BOOK_CONTENT: &str = "minecraft:written_book_content";
+
+/// Bounded limit on colors or explosions inside a firework component.
+pub const MAX_FIREWORK_ENTRIES: usize = 256;
+/// Bounded limit on pages inside a written book component.
+pub const MAX_WRITTEN_BOOK_PAGES: usize = 100;
 
 const NBT_TAG_END: u8 = 0;
 const NBT_TAG_COMPOUND: u8 = 10;

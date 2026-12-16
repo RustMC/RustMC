@@ -17,6 +17,7 @@
 //!   grass, large fern, pitcher plant, small dripleaf), refusing placement
 //!   when the second part has no room, removing the partner half when breaking
 //!   either half, and dropping once in Survival.
+//!
 //! Not done: neighbour connections (fences, walls, panes, bars, stair corners,
 //! double chests — Part 3); snow layer stacking, candle/pickle/petal stacking,
 //! hanging-sign `attached` under narrow supports, redstone wire neighbour

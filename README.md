@@ -3,11 +3,12 @@
 [![Build and tests](https://github.com/RustMC/RustMC/actions/workflows/ci.yml/badge.svg)](https://github.com/RustMC/RustMC/actions/workflows/ci.yml)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 ![Minecraft Java 26.3](https://img.shields.io/badge/Minecraft%20Java-26.3-3c8527)
+[![Discord](https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white)](https://discord.gg/8h6gsAFHTP)
 
 A Minecraft server written from scratch in Rust. Join it with the normal
 Minecraft Java 26.3 client, no mods needed.
 
-**[Website](https://rustmc.github.io/rustmc.docs.io/)** | **[Where it is now](docs/STAGE.md)** | **[Quick start](docs/QUICK_START.md)** | **[Contribute](CONTRIBUTING.md)**
+**[Website](https://rustmc.github.io/rustmc.docs.io/)** | **[Where it is now](docs/STAGE.md)** | **[Quick start](docs/QUICK_START.md)** | **[Contribute](CONTRIBUTING.md)** | **[Discord](https://discord.gg/8h6gsAFHTP)**
 
 [![Joining RustMC, flying at 20 times the normal speed and teleporting](assets/demos/rustmc-0.1.0-2026-12-16.webp)](assets/demos/rustmc-0.1.0-2026-12-16.mp4)
 
@@ -35,12 +36,12 @@ next.
 
 ## Quick start
 
-There is no download yet; 0.1.0 will be the first. Until then, build it with
-[Rust](https://rustup.rs). The very first start also needs Java 25.
+Download the [latest release](https://github.com/RustMC/RustMC/releases) for Linux
+or Windows, unpack it into a folder of its own and run it there. The very first
+start also needs Java 25.
 
 ```sh
-cargo build --release --locked
-./target/release/rustmc-server nogui
+./rustmc-server nogui
 ```
 
 It works like the official server: the first start writes `eula.txt` and
@@ -48,7 +49,8 @@ It works like the official server: the first start writes `eula.txt` and
 Minecraft 26.3. RustMC contains none of Mojang's files; it prepares what it
 needs from Mojang's own download.
 
-The [quick start](docs/QUICK_START.md) explains the settings, what to do if
+To build it yourself, see [CONTRIBUTING.md](CONTRIBUTING.md). The
+[quick start](docs/QUICK_START.md) explains the settings, what to do if
 joining fails, and how to use it with Pterodactyl.
 
 ## Speed
@@ -79,7 +81,8 @@ mobs and redstone. Without structures and mobs it took 7.2 s.
 Bug reports, testing, documentation and code are all welcome.
 [CONTRIBUTING.md](CONTRIBUTING.md) shows how to start, and the
 [open issues](https://github.com/RustMC/RustMC/issues) show what is needed.
-Everyone follows the [code of conduct](CODE_OF_CONDUCT.md). Please report
+Questions and ideas are welcome on [Discord](https://discord.gg/8h6gsAFHTP). Everyone follows the
+[code of conduct](CODE_OF_CONDUCT.md). Please report
 security problems [privately](SECURITY.md).
 
 ## License

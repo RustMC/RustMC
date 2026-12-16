@@ -83,9 +83,7 @@ fn agreed(folder: &Path) -> Result<bool, String> {
         return Ok(false);
     }
     let text = fs::read_to_string(&path).map_err(|error| format!("{EULA_FILE}: {error}"))?;
-    Ok(properties::parse(&text)
-        .iter()
-        .any(|(key, value)| key == "eula" && value.eq_ignore_ascii_case("true")))
+    Ok(properties::value(&properties::parse(&text), "eula").eq_ignore_ascii_case("true"))
 }
 
 /// Gets `folder` ready and returns what to run.

@@ -16,13 +16,16 @@ mod clicks;
 mod command_run;
 mod command_tree;
 mod commands;
+mod crafting;
 mod drops;
 mod health;
 mod inventory;
+mod later;
 mod movement;
 mod players;
 mod speed;
 mod stats;
+mod use_block;
 
 pub use players::PLAYER_ENTITY_TYPE;
 pub use speed::NORMAL_SPEED;
@@ -56,6 +59,7 @@ use crate::net::login::JoinRequest;
 use crate::preview_data::RegistryManifest;
 use crate::protocol::ids::{DynamicRegistryIds, ProtocolIds};
 use crate::protocol::movement::AcceptTeleportation;
+use crate::recipes::Recipes;
 use crate::storage::journal::Journal;
 use crate::storage::players::{KeptStack, PlayerData};
 use crate::storage::world_files::LevelData;
@@ -102,6 +106,8 @@ struct Player {
     game_mode: GameMode,
     /// Flying now, as the client last reported.
     flying: bool,
+    /// Sneaking now, as the client last reported via `Player Input`.
+    sneaking: bool,
     /// Walking and flying speed, as a multiple of the normal one.
     speed: f32,
     inventory: PlayerInventory,
@@ -113,12 +119,13 @@ struct Player {
     view: View,
     entity_id: i32,
     on_ground: bool,
-    sneaking: bool,
     /// Moved since other players were last told.
     moved: bool,
     /// Entity ids of the other players spawned on this client.
     seen: HashSet<i32>,
     health: health::Health,
+    /// Creative-mode drop spam counter (decreases by 1 per tick).
+    creative_drop_spam: u32,
 }
 
 /// The world-owning game loop.
@@ -141,7 +148,9 @@ pub struct Game {
     recent_ticks: about::RecentTicks,
     started: Instant,
     loot: Option<LootTables>,
+    recipes: Option<Recipes>,
     drops: HashMap<i32, drops::Dropped>,
+    later: later::Later,
     item_entity_type: Option<u32>,
     random: RandomSource,
     players: HashMap<ConnectionId, Player>,
@@ -162,12 +171,13 @@ pub struct World {
     pub level: LevelData,
 }
 
-/// Who may do what, and the item and loot facts play needs.
+/// Who may do what, and the item, loot and recipe facts play needs.
 pub struct Rules {
     pub ops: Ops,
     pub items: ItemTable,
     pub loot: Option<LootTables>,
     pub block_tags: crate::vanilla::feature::BlockTags,
+    pub recipes: Option<Recipes>,
 }
 
 /// The spawn point on the simple terrain, whose height is a formula.
@@ -212,7 +222,9 @@ impl Game {
             recent_ticks: about::RecentTicks::default(),
             started: Instant::now(),
             loot: rules.loot,
+            recipes: rules.recipes,
             drops: HashMap::new(),
+            later: later::Later::default(),
             item_entity_type: ids.entity_type_id(drops::ITEM_ENTITY_TYPE),
             random: RandomSource::from_world_seed(level.seed as u64),
             ids,
@@ -260,6 +272,10 @@ impl Game {
                 shutdown.store(true, Ordering::SeqCst);
             }
         }
+        let ids: Vec<ConnectionId> = self.players.keys().copied().collect();
+        for id in ids {
+            self.put_held_back(id);
+        }
         for player in self.players.values() {
             disconnect(&player.handle, reason::SHUTDOWN);
         }
@@ -299,6 +315,7 @@ impl Game {
             .map(|(id, _)| *id)
             .collect();
         for id in duplicates {
+            self.put_held_back(id);
             if let Some(old) = self.players.remove(&id) {
                 disconnect(&old.handle, reason::DUPLICATE);
                 self.save_player(&old);
@@ -371,6 +388,7 @@ impl Game {
                 pitch: data.pitch,
                 game_mode: data.game_mode,
                 flying: data.flying,
+                sneaking: false,
                 speed: NORMAL_SPEED,
                 health: health::Health::restored(&data, position[1]),
                 inventory: data.inventory,
@@ -380,9 +398,9 @@ impl Game {
                 view: View::new(chunk_of(position[0], position[2]), view_distance),
                 entity_id,
                 on_ground: false,
-                sneaking: false,
                 moved: false,
                 seen: HashSet::new(),
+                creative_drop_spam: 0,
             },
         );
         self.online.store(self.players.len(), Ordering::Relaxed);
@@ -390,6 +408,7 @@ impl Game {
         self.send_permission_level(id);
         self.send_inventory(id);
         self.send_health(id);
+        self.send_recipe_book(id);
     }
 
     fn packet(&mut self, id: ConnectionId, packet: Packet) {
@@ -398,6 +417,7 @@ impl Game {
             serverbound::SET_CREATIVE_MODE_SLOT => Some(self.creative_slot(id, body)),
             serverbound::SET_CARRIED_ITEM => Some(self.carried_item(id, body)),
             serverbound::PLAYER_ACTION => Some(self.player_action(id, body)),
+            serverbound::PLAYER_INPUT => Some(self.player_input(id, body)),
             serverbound::USE_ITEM_ON => Some(self.use_item_on(id, body)),
             serverbound::MOVE_PLAYER_POS
             | serverbound::MOVE_PLAYER_POS_ROT
@@ -446,13 +466,6 @@ impl Game {
                 [flags] => {
                     let allowed = player.game_mode.ability_flags() & ability::ALLOW_FLYING != 0;
                     player.flying = allowed && flags & ability::FLYING != 0;
-                    Ok(())
-                }
-                _ => Err(reason::BAD_PACKET),
-            },
-            serverbound::PLAYER_INPUT => match body {
-                [flags] if flags & !0x7f == 0 => {
-                    player.sneaking = flags & 0x20 != 0;
                     Ok(())
                 }
                 _ => Err(reason::BAD_PACKET),
@@ -513,6 +526,7 @@ impl Game {
         }
         self.track_players();
         self.tick_drops();
+        self.tick_later();
         self.tick_health();
         if tick.is_multiple_of(self.config.autosave_interval_seconds * TICKS_PER_SECOND) {
             self.save_all();
@@ -531,6 +545,7 @@ impl Game {
 
     /// Disconnects a player with `text`, saving their state first.
     fn remove_player(&mut self, id: ConnectionId, text: &str) {
+        self.put_held_back(id);
         if let Some(player) = self.players.remove(&id) {
             disconnect(&player.handle, text);
             self.save_player(&player);

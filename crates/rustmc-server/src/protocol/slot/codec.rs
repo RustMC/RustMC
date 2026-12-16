@@ -123,6 +123,39 @@ pub fn encode_slot(
         encoded_components.push((type_id, data));
     }
 
+    if let Some(rgb) = components.dyed_color() {
+        let type_id = require_component_id(ids, COMPONENT_DYED_COLOR)?;
+        encoded_components.push((type_id, rgb.to_be_bytes().to_vec()));
+    }
+
+    if let Some(map_id) = components.map_id() {
+        let type_id = require_component_id(ids, COMPONENT_MAP_ID)?;
+        let mut data = Vec::new();
+        put_varint(map_id as u32, &mut data);
+        encoded_components.push((type_id, data));
+    }
+
+    if let Some(explosion) = components.firework_explosion() {
+        let type_id = require_component_id(ids, COMPONENT_FIREWORK_EXPLOSION)?;
+        let mut data = Vec::new();
+        encode_firework_explosion(explosion, &mut data)?;
+        encoded_components.push((type_id, data));
+    }
+
+    if let Some(fireworks) = components.fireworks() {
+        let type_id = require_component_id(ids, COMPONENT_FIREWORKS)?;
+        let mut data = Vec::new();
+        encode_fireworks(fireworks, &mut data)?;
+        encoded_components.push((type_id, data));
+    }
+
+    if let Some(book) = components.written_book_content() {
+        let type_id = require_component_id(ids, COMPONENT_WRITTEN_BOOK_CONTENT)?;
+        let mut data = Vec::new();
+        encode_written_book_content(book, &mut data)?;
+        encoded_components.push((type_id, data));
+    }
+
     encoded_components.sort_by_key(|&(type_id, _)| type_id);
 
     put_varint(count, out);
@@ -278,6 +311,31 @@ pub fn decode_slot(
                 components
                     .set_ominous_bottle_amplifier(Some(amp))
                     .map_err(|_| SlotError::InvalidOminousBottleAmplifier(raw_amp))?;
+            }
+            COMPONENT_DYED_COLOR => {
+                let (bytes, rest) = input.split_first_chunk::<4>().ok_or(SlotError::Truncated)?;
+                input = rest;
+                components.set_dyed_color(Some(i32::from_be_bytes(*bytes)));
+            }
+            COMPONENT_MAP_ID => {
+                let (raw_id, n) = read_slot_varint(input)?;
+                input = &input[n..];
+                components.set_map_id(Some(raw_id as i32));
+            }
+            COMPONENT_FIREWORK_EXPLOSION => {
+                let (explosion, n) = decode_firework_explosion(input)?;
+                input = &input[n..];
+                components.set_firework_explosion(Some(explosion));
+            }
+            COMPONENT_FIREWORKS => {
+                let (fireworks, n) = decode_fireworks(input)?;
+                input = &input[n..];
+                components.set_fireworks(Some(fireworks));
+            }
+            COMPONENT_WRITTEN_BOOK_CONTENT => {
+                let (book, n) = decode_written_book_content(input)?;
+                input = &input[n..];
+                components.set_written_book_content(Some(book));
             }
             _ => return Err(SlotError::UnsupportedComponent(type_id)),
         }

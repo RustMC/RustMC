@@ -1,5 +1,8 @@
 blank_issues_enabled: true
 contact_links:
+  - name: Question or chat
+    url: https://discord.gg/8h6gsAFHTP
+    about: Ask on Discord.
   - name: Security problem
     url: https://github.com/RustMC/RustMC/security/advisories/new
     about: Report it privately, not as an issue.
