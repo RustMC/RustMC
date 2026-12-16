@@ -1,6 +1,7 @@
 //! Small repository tools; never linked into the RustMC server.
 
 pub mod oracle;
+pub mod prepare;
 /// NBT and region readers live in the server crate, which also writes saves.
 pub use rustmc_server::storage::{nbt, region};
 pub mod save;

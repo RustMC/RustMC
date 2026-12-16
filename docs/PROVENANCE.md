@@ -1580,3 +1580,12 @@ Measured on the official 26.3 server with bots, as a black box.
   side.
 - **Velocities** in Spawn Entity use the compact vector described in
   `protocol/entity_spawn/velocity.rs`.
+
+## Biome placement from the official report (16 December 2026)
+
+The official 26.3 data generator writes
+`reports/biome_parameters/minecraft/overworld.json`. Its 7,594 entries were
+compared with the table captured in session 6: same order, same biomes, and every
+parameter equal after multiplying by 10,000 and rounding. The server now reads the
+report, so operators need no captured table; the captured format is still read when
+present.

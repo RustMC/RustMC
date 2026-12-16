@@ -8,6 +8,10 @@ What it does and does not do yet is tracked in [STATUS.md](STATUS.md) and
 
 ## Inputs prepared from the official server
 
+`rustmc-setup` prepares all of this and writes a configuration; see
+[QUICK_START.md](QUICK_START.md). The rest of this section is for doing it by
+hand.
+
 The server reads ids and item facts from files generated locally from the
 official Java 26.3 server, never from the repository. Follow the preparation
 steps in [DEVELOPMENT.md](DEVELOPMENT.md) (the preview section) to produce:
@@ -76,10 +80,9 @@ underscores (`online-mode` becomes `online_mode`).
 `terrain = "vanilla"` generates the 26.3 Overworld with biomes, caves, water
 and lava, ores, trees, plants and light. It needs the official data
 generator's `data/` and `reports/` output (with `blocks.json`) side by side in
-`worldgen_data`, and the biome placement table
-`rustmc/biome_placement/overworld.psv` described in
-[PROVENANCE.md](PROVENANCE.md), session 6. None of these files are in the
-repository. Structures (villages, mineshafts, strongholds) are not generated.
+`worldgen_data`. Biomes are placed by the generator's report
+`reports/biome_parameters/minecraft/overworld.json`. None of these files are in
+the repository. Structures (villages, mineshafts, strongholds) are not generated.
 
 Use a new `world_dir` when switching `terrain`: saved chunks keep the terrain
 they were made with.

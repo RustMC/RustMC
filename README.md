@@ -6,6 +6,14 @@ RustMC is an independently developed Minecraft-compatible server project written
 
 The proposed shared-world baseline is Java-style gameplay with Bedrock client translation. That choice still needs owner approval; Bedrock support would not mean identical edition rules. Initial discovery targets are Java 26.3 and Bedrock 1.26.51. See the [compatibility matrix](docs/COMPATIBILITY.md).
 
+## Play on it
+
+1. Download the latest version for Linux or Windows from [Releases](https://github.com/RustMC/RustMC/releases).
+2. Follow the [quick start](docs/QUICK_START.md): one command prepares the server, one starts it.
+3. Join with Minecraft Java Edition 26.3.
+
+`main` holds the latest released version. Work happens on `dev/26.3`, named after the Minecraft version; see [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Contents
 
 - [Current status and quick start](#current-status-and-quick-start)
