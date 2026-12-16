@@ -154,6 +154,21 @@ pub fn run(
         );
         None
     };
+    let recipes = if config.loot_data.join("minecraft").join("recipe").is_dir() {
+        Some(
+            crate::recipes::Recipes::load(&config.loot_data)
+                .map_err(|error| ServerError::Registry(error.to_string()))?,
+        )
+    } else {
+        log::event(
+            "recipes_missing",
+            &[
+                ("path", &config.loot_data.display()),
+                ("effect", &"crafting disabled"),
+            ],
+        );
+        None
+    };
     let ops =
         ops::Ops::load(&config.ops_file).map_err(|error| ServerError::Ops(error.to_string()))?;
     let key = Arc::new(ServerKey::generate().map_err(ServerError::Key)?);

@@ -3,19 +3,22 @@
 //! Why: the client shows a move at once and asks; the server repeats it on
 //! its own state and corrects whatever the client got wrong.
 //! Done: Click Container for the player inventory with every click mode,
-//! returning the grid and the cursor when the window closes, the drop keys,
-//! the off-hand key, and putting armor on by using it.
-//! Not done: crafting results, other windows, equip sounds.
+//! 2x2 crafting output and ingredient consumption, returning the grid and the
+//! cursor when the window closes, the drop keys, the off-hand key, and putting
+//! armor on by using it.
+//! Not done: other windows, equip sounds.
 //!
 //! Sources: minecraft.wiki `Java Edition protocol/Packets` (Click Container,
 //! Close Container, Use Item, Player Action) and `Java Edition protocol/Slot
 //! data` (hashed slots). The official server was used to check the results of
 //! clicks and the speed of thrown items (docs/PROVENANCE.md).
 
+use super::crafting::{CraftingGrid, OUTPUT_SLOT, apply_crafting_click};
 use super::inventory::PLAYER_WINDOW;
 use super::{Game, Player, reason};
 use crate::item::ItemStack;
 use crate::java_wire::{read_i16_be, read_varint};
+use crate::recipes::Recipes;
 use crate::server::connection::ConnectionId;
 use crate::server::items::ItemTable;
 use crate::server::join::GameMode;
@@ -36,6 +39,7 @@ const MAX_COMPONENTS: u32 = 256;
 #[derive(Debug, Default)]
 pub(super) struct Held {
     pub cursor: Option<ItemStack>,
+    pub output: Option<ItemStack>,
     pub grid: [Option<ItemStack>; GRID.end - GRID.start],
     pub drag: Drag,
 }
@@ -124,7 +128,9 @@ impl Player {
     pub(super) fn window_slots(&self) -> Vec<Option<ItemStack>> {
         (0..Layout::Player.len())
             .map(|slot| {
-                if GRID.contains(&slot) {
+                if slot == OUTPUT_SLOT {
+                    self.held.output.clone()
+                } else if GRID.contains(&slot) {
                     self.held.grid[slot - GRID.start].clone()
                 } else {
                     self.inventory.get_window_slot(slot as i16).cloned()
@@ -134,7 +140,9 @@ impl Player {
     }
 
     fn store_window_slot(&mut self, slot: usize, stack: Option<ItemStack>) {
-        if GRID.contains(&slot) {
+        if slot == OUTPUT_SLOT {
+            self.held.output = stack;
+        } else if GRID.contains(&slot) {
             self.held.grid[slot - GRID.start] = stack;
         } else if let Some(index) = PlayerInventory::window_slot_to_index(slot as i16) {
             // The index comes from the window, so it always exists.
@@ -144,7 +152,12 @@ impl Player {
 
     /// Applies a click and returns the slots before and after it, with the
     /// stacks it threw.
-    fn apply_click(&mut self, click: Click, items: &ItemTable) -> Clicked {
+    fn apply_click(
+        &mut self,
+        click: Click,
+        recipes: Option<&Recipes>,
+        items: &ItemTable,
+    ) -> Clicked {
         let before = self.window_slots();
         let worn = |item: &str| items.worn(item).map(|worn| worn.slot);
         let mut window = Window {
@@ -158,7 +171,14 @@ impl Player {
             },
             thrown: Vec::new(),
         };
-        window.click(click, &mut self.held.drag);
+        apply_crafting_click(
+            &mut window,
+            click,
+            &mut self.held.drag,
+            CraftingGrid::PLAYER_2X2,
+            recipes,
+            items,
+        );
         let Window {
             slots,
             cursor,
@@ -203,7 +223,7 @@ impl Game {
             self.send_inventory(id);
             return Ok(());
         }
-        let clicked = player.apply_click(packet.click, &self.items);
+        let clicked = player.apply_click(packet.click, self.recipes.as_ref(), &self.items);
         let ids = &self.ids;
         let agrees = |claim: Claim, stack: &Option<ItemStack>| match (claim, stack) {
             (None, None) => true,

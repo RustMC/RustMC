@@ -16,6 +16,7 @@ mod clicks;
 mod command_run;
 mod command_tree;
 mod commands;
+mod crafting;
 mod drops;
 mod health;
 mod inventory;
@@ -56,6 +57,7 @@ use crate::net::login::JoinRequest;
 use crate::preview_data::RegistryManifest;
 use crate::protocol::ids::{DynamicRegistryIds, ProtocolIds};
 use crate::protocol::movement::AcceptTeleportation;
+use crate::recipes::Recipes;
 use crate::storage::journal::Journal;
 use crate::storage::players::{KeptStack, PlayerData};
 use crate::storage::world_files::LevelData;
@@ -141,6 +143,7 @@ pub struct Game {
     recent_ticks: about::RecentTicks,
     started: Instant,
     loot: Option<LootTables>,
+    recipes: Option<Recipes>,
     drops: HashMap<i32, drops::Dropped>,
     item_entity_type: Option<u32>,
     random: RandomSource,
@@ -162,11 +165,12 @@ pub struct World {
     pub level: LevelData,
 }
 
-/// Who may do what, and the item and loot facts play needs.
+/// Who may do what, and the item, loot and recipe facts play needs.
 pub struct Rules {
     pub ops: Ops,
     pub items: ItemTable,
     pub loot: Option<LootTables>,
+    pub recipes: Option<Recipes>,
 }
 
 /// The spawn point on the simple terrain, whose height is a formula.
@@ -210,6 +214,7 @@ impl Game {
             recent_ticks: about::RecentTicks::default(),
             started: Instant::now(),
             loot: rules.loot,
+            recipes: rules.recipes,
             drops: HashMap::new(),
             item_entity_type: ids.entity_type_id(drops::ITEM_ENTITY_TYPE),
             random: RandomSource::from_world_seed(level.seed as u64),
@@ -258,6 +263,10 @@ impl Game {
                 shutdown.store(true, Ordering::SeqCst);
             }
         }
+        let ids: Vec<ConnectionId> = self.players.keys().copied().collect();
+        for id in ids {
+            self.put_held_back(id);
+        }
         for player in self.players.values() {
             disconnect(&player.handle, reason::SHUTDOWN);
         }
@@ -297,6 +306,7 @@ impl Game {
             .map(|(id, _)| *id)
             .collect();
         for id in duplicates {
+            self.put_held_back(id);
             if let Some(old) = self.players.remove(&id) {
                 disconnect(&old.handle, reason::DUPLICATE);
                 self.save_player(&old);
@@ -388,6 +398,7 @@ impl Game {
         self.send_permission_level(id);
         self.send_inventory(id);
         self.send_health(id);
+        self.send_recipe_book(id);
     }
 
     fn packet(&mut self, id: ConnectionId, packet: Packet) {
@@ -522,6 +533,7 @@ impl Game {
 
     /// Disconnects a player with `text`, saving their state first.
     fn remove_player(&mut self, id: ConnectionId, text: &str) {
+        self.put_held_back(id);
         if let Some(player) = self.players.remove(&id) {
             disconnect(&player.handle, text);
             self.save_player(&player);
