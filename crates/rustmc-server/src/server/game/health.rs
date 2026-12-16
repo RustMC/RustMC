@@ -201,10 +201,10 @@ impl Game {
         let held = std::mem::take(&mut player.held);
         let carried: Vec<_> = before
             .iter()
-            .flatten()
             .cloned()
-            .chain(held.cursor)
-            .chain(held.grid.into_iter().flatten())
+            .chain(held.grid)
+            .chain([held.cursor])
+            .flatten()
             .collect();
         player.inventory = crate::world::inventory::PlayerInventory::new();
         player.sync_changed_slots(&before, &self.ids, &self.dynamic_ids);

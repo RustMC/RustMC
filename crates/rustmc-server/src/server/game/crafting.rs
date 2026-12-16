@@ -399,6 +399,37 @@ impl Game {
         }
     }
 
+    /// Puts a stack into the 2x2 grid, as a player in Creative may, and shows
+    /// the new result.
+    pub(super) fn set_grid_slot(
+        &mut self,
+        id: ConnectionId,
+        slot: usize,
+        stack: Option<ItemStack>,
+    ) {
+        let Some(player) = self.players.get_mut(&id) else {
+            return;
+        };
+        let Some(place) = player.held.grid.get_mut(slot) else {
+            return;
+        };
+        *place = stack;
+        let output = self
+            .recipes
+            .as_ref()
+            .and_then(|recipes| recipes.craft_2x2(&player.held.grid, &self.items))
+            .map(|matched| matched.result);
+        if player.held.output != output {
+            player.held.output.clone_from(&output);
+            player.send_window_slot(
+                OUTPUT_SLOT as i16,
+                output.as_ref(),
+                &self.ids,
+                &self.dynamic_ids,
+            );
+        }
+    }
+
     /// Evaluates a 3x3 crafting table grid against the server's loaded recipes
     /// and item table. Provided as the single entry point for the crafting
     /// table window.

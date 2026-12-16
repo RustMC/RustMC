@@ -237,7 +237,12 @@ pub fn run(
             journal,
             level,
         },
-        game::Rules { ops, items, loot },
+        game::Rules {
+            ops,
+            items,
+            loot,
+            recipes,
+        },
         ids,
     );
     game.recover(&replay, &queue)

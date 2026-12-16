@@ -1637,3 +1637,21 @@ pot — skipped; 497 non-crafting workstation recipes skipped).
     `sugar_from_honey_bottle` leaves 1 `glass_bottle`, `tipped_arrow` leaves no
     remainder for `lingering_potion`.
   - Transmute rejects same-color dyeing (`black_bundle + black_dye -> empty`).
+
+## Items held at death (16 December 2026)
+
+Measured with a bot on the official 26.3 server: a player with 5 sand in the
+hotbar, 10 stone in the 2x2 grid and 7 dirt on the cursor was killed. After the
+respawn three item entities lay within 50 blocks, and two with
+`keep_inventory` on, when the sand stayed with the player. The grid and the
+cursor therefore always drop. The client was sent only the sand at the moment
+of death; the other two appeared by the respawn. RustMC drops all of them at
+the moment of death.
+
+## Clicks in the 2x2 crafting grid (16 December 2026)
+
+A script sent the same random clicks to the official 26.3 server and to RustMC:
+30 rounds with a grid filled from nine pairs of ingredients, a random inventory
+and 60 clicks, a third of them on the result. After every click both servers
+sent the whole window. All 47 slots were equal after each of 1,870 clicks
+(seed 7). Creative players may also put items straight into the grid.

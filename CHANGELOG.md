@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Crafting works in the 2x2 grid of the inventory. All 26.3 crafting recipes are loaded from the official data, also the 3x3 ones for the crafting table that comes next.
+- Items on the ground show their enchantments, names and other components, and items thrown from the creative inventory appear.
+
 ## 0.1.0 for Minecraft Java 26.3 (16 December 2026)
 
 The first version people can download and play on.
@@ -14,9 +19,6 @@ The first version people can download and play on.
 - Players keep their inventory, armor, off hand, selected slot, health and food when they leave, in the official player file format. Items RustMC cannot read yet stay in the file unchanged.
 - Items can be moved in the inventory window, thrown, swapped with the off hand and worn. 1,837 random clicks gave the same result as on the official server.
 - Items from the creative menu no longer stack beyond their stack size.
-- Dropped items now carry their full item components (such as enchantments, custom names, and damage) in entity metadata (#177).
-- Clicking outside the inventory in Creative mode (`Set Creative Mode Slot` with slot `-1`) now throws the item, rate-limited to match the official server (#178).
-- Added a pure, indexed crafting recipe loader and matcher (`recipes`) covering all 26.3 shaped, shapeless, transmute, leather-dye, tipped-arrow, tool-repair, firework, and book/map-cloning recipes, plus crafting remainders; all 1,242 data recipes matched the official 26.3 server with 0 differences.
 - New players appear on grass near the origin, and chunks changed by players are lit again before they are sent.
 - Commands are suggested and coloured while typing; before, the client showed every command in red.
 - Documentation: a short README, a page on where RustMC is now, an index of all pages, a contributor guide and a code of conduct. Older plans moved to `docs/history`.

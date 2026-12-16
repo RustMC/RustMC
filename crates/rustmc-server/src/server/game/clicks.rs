@@ -25,10 +25,9 @@ use crate::server::join::GameMode;
 use crate::world::container::{Click, Drag, EquipmentSlot, Facts, Layout, Window};
 use crate::world::inventory::{
     CHEST_SLOT, FEET_SLOT, HEAD_SLOT, LEGS_SLOT, OFF_HAND_SLOT, PlayerInventory,
+    WINDOW_GRID as GRID,
 };
 
-/// Slots of the crafting grid in the player inventory window.
-const GRID: std::ops::Range<usize> = 1..5;
 /// Most changed slots a click may list (the protocol's limit).
 const MAX_CHANGED_SLOTS: u32 = 128;
 /// Most components a hashed slot may list; RustMC policy, far above the
