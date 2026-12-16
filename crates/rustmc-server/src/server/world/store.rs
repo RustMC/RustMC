@@ -13,7 +13,16 @@ use std::sync::Arc;
 use super::column::Column;
 use super::workers::{ChunkWorkers, encode};
 use crate::chunk_adapter::RegistryTables;
+use crate::java_packets::play::clientbound::LEVEL_CHUNK_WITH_LIGHT;
 use crate::net::framing::Packet;
+use crate::worldgen::BlockTable;
+use crate::worldgen::chunk::CELLS;
+use crate::worldgen::encode::{EncodeScratch, encode as encode_lit};
+use crate::worldgen::light::{LightScratch, Shade, light_shades};
+
+/// Columns that may wait to be made at once, for all players together: the
+/// largest view of one player. The rest is asked for as these arrive.
+const MAX_REQUESTED: usize = 65 * 65;
 
 /// A column a worker finished.
 #[derive(Debug)]
@@ -33,6 +42,17 @@ struct Stored {
     /// Edited while damaged: never saved, so those edits live only in the
     /// journal, which must be kept and the column kept loaded.
     journal_only: bool,
+    /// Differs from what the generator made or read.
+    edited: bool,
+    /// The packet's light is from before an edit in a chunk next to it.
+    light_outdated: bool,
+}
+
+/// The eight positions around a chunk.
+fn around((x, z): (i32, i32)) -> impl Iterator<Item = (i32, i32)> {
+    (-1..=1)
+        .flat_map(move |dz| (-1..=1).map(move |dx| (x + dx, z + dz)))
+        .filter(move |near| *near != (x, z))
 }
 
 /// Loaded columns and pending requests.
@@ -41,11 +61,73 @@ pub struct ChunkStore {
     requested: HashSet<(i32, i32)>,
     workers: ChunkWorkers,
     tables: Arc<RegistryTables>,
+    /// Present with the vanilla engine, whose packets carry real light.
+    relight: Option<Relight>,
+}
+
+/// What it takes to light and encode a chunk again after an edit.
+struct Relight {
+    blocks: Arc<BlockTable>,
+    light: LightScratch,
+    packets: EncodeScratch,
+    /// Stands in for neighbours that are not loaded: lets no light through.
+    solid: Shade,
+}
+
+impl Relight {
+    fn new(blocks: &Arc<BlockTable>, biome_count: usize) -> Option<Self> {
+        let stone = blocks.default_state("minecraft:stone")?;
+        Some(Self {
+            light: LightScratch::default(),
+            packets: EncodeScratch::new(blocks, biome_count),
+            solid: Shade::of(blocks, &vec![stone; CELLS]),
+            blocks: Arc::clone(blocks),
+        })
+    }
+
+    fn packet(
+        &mut self,
+        columns: &HashMap<(i32, i32), Stored>,
+        (x, z): (i32, i32),
+    ) -> Option<Arc<Packet>> {
+        let shades: [Option<Shade>; 9] = std::array::from_fn(|i| {
+            let position = (x + i as i32 % 3 - 1, z + i as i32 / 3 - 1);
+            let stored = columns.get(&position)?;
+            Some(Shade::of(&self.blocks, &stored.column.cells()))
+        });
+        let around = std::array::from_fn(|i| shades[i].as_ref().unwrap_or(&self.solid));
+        let light = light_shades(around, &mut self.light);
+        let column = &columns.get(&(x, z))?.column;
+        let biomes: Vec<u16> = column
+            .biomes()
+            .iter()
+            .map(|id| u16::try_from(*id).unwrap_or(0))
+            .collect();
+        let mut body = Vec::new();
+        encode_lit(
+            &self.blocks,
+            x,
+            z,
+            &column.cells(),
+            &biomes,
+            &light,
+            &mut self.packets,
+            &mut body,
+        );
+        Some(Arc::new(Packet {
+            id: LEVEL_CHUNK_WITH_LIGHT,
+            body,
+        }))
+    }
 }
 
 impl ChunkStore {
     pub fn new(workers: ChunkWorkers, tables: Arc<RegistryTables>) -> Self {
+        let relight = workers
+            .vanilla_blocks()
+            .and_then(|blocks| Relight::new(blocks, tables.biome_count() as usize));
         Self {
+            relight,
             columns: HashMap::new(),
             requested: HashSet::new(),
             workers,
@@ -53,9 +135,13 @@ impl ChunkStore {
         }
     }
 
-    /// Asks for a column unless it is loaded or already requested.
+    /// Asks for a column unless it is loaded, already requested, or too many
+    /// are; callers ask again until it is there.
     pub fn request(&mut self, position: (i32, i32)) {
-        if self.columns.contains_key(&position) || self.requested.contains(&position) {
+        if self.requested.len() >= MAX_REQUESTED
+            || self.columns.contains_key(&position)
+            || self.requested.contains(&position)
+        {
             return;
         }
         if self.workers.request(position) {
@@ -63,26 +149,71 @@ impl ChunkStore {
         }
     }
 
+    /// A column near the origin to spawn in, unless a formula knows.
+    pub fn spawn_chunk(&self) -> Option<(i32, i32)> {
+        self.workers.spawn_chunk()
+    }
+
+    /// Gives up on requested columns for which `viewed` is false, so that a
+    /// player who travels faster than chunks are made leaves no work behind.
+    pub fn cancel_unviewed(&mut self, viewed: impl Fn((i32, i32)) -> bool) {
+        let unwanted: Vec<(i32, i32)> = self
+            .requested
+            .iter()
+            .copied()
+            .filter(|position| !viewed(*position))
+            .collect();
+        if !unwanted.is_empty() && self.workers.cancel(&unwanted) {
+            for position in unwanted {
+                self.requested.remove(&position);
+            }
+        }
+    }
+
     /// Stores a finished column.
     pub fn insert(&mut self, ready: ReadyChunk) {
         let position = (ready.column.x, ready.column.z);
         self.requested.remove(&position);
+        let beside_edit = self.relight.is_some()
+            && around(position)
+                .any(|near| self.columns.get(&near).is_some_and(|stored| stored.edited));
         self.columns.entry(position).or_insert(Stored {
             column: ready.column,
             packet: ready.packet,
             dirty: false,
             damaged: ready.damaged,
             journal_only: false,
+            edited: false,
+            light_outdated: beside_edit,
         });
     }
 
-    /// The shared chunk packet, re-encoding after an edit.
+    /// The shared chunk packet, encoded again after an edit in it or beside
+    /// it. Lighting it needs all chunks around: while one is missing, it is
+    /// asked for and there is no packet yet.
     pub fn packet(&mut self, position: (i32, i32)) -> Option<Arc<Packet>> {
-        let stored = self.columns.get_mut(&position)?;
-        if stored.packet.is_none() {
-            stored.packet = encode(&stored.column, &self.tables);
+        let stored = self.columns.get(&position)?;
+        if stored.packet.is_some() && !stored.light_outdated {
+            return stored.packet.clone();
         }
-        stored.packet.clone()
+        let packet = if self.relight.is_some() {
+            let missing: Vec<_> = around(position)
+                .filter(|near| !self.columns.contains_key(near))
+                .collect();
+            if !missing.is_empty() {
+                for near in missing {
+                    self.request(near);
+                }
+                return None;
+            }
+            self.relight.as_mut()?.packet(&self.columns, position)
+        } else {
+            encode(&stored.column, &self.tables)
+        };
+        let stored = self.columns.get_mut(&position)?;
+        stored.packet.clone_from(&packet);
+        stored.light_outdated = false;
+        packet
     }
 
     pub fn column(&self, position: (i32, i32)) -> Option<&Column> {
@@ -103,10 +234,18 @@ impl ChunkStore {
         )?;
         if previous != state {
             stored.packet = None;
+            stored.edited = true;
             if stored.damaged {
                 stored.journal_only = true;
             } else {
                 stored.dirty = true;
+            }
+            if self.relight.is_some() {
+                for near in around((x.div_euclid(16), z.div_euclid(16))) {
+                    if let Some(stored) = self.columns.get_mut(&near) {
+                        stored.light_outdated = true;
+                    }
+                }
             }
         }
         Some(previous)
@@ -149,6 +288,7 @@ impl ChunkStore {
         for position in positions {
             if let Some(stored) = self.columns.get_mut(position) {
                 stored.dirty = false;
+                self.workers.saved(&stored.column);
             }
         }
     }
@@ -159,3 +299,6 @@ impl ChunkStore {
         (self.columns.len(), bytes)
     }
 }
+
+#[cfg(test)]
+mod tests;

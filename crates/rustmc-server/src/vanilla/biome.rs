@@ -622,6 +622,11 @@ impl BiomePlacement {
         names
     }
 
+    /// Every row of the table, in table order.
+    pub fn entries(&self) -> &[(String, ParameterPoint)] {
+        &self.entries
+    }
+
     pub fn len(&self) -> usize {
         self.entries.len()
     }

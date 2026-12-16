@@ -20,9 +20,9 @@
 
 use std::sync::Arc;
 
+use super::Game;
 use super::chat::system_message;
 use super::command_run::sync_changed_slots;
-use super::{Game, SPAWN_XZ};
 use crate::chunk_adapter::OVERWORLD_MIN_Y as MIN_Y;
 use crate::java_packets::play::clientbound;
 use crate::java_wire::{put_nbt_text, put_varint, read_varint};
@@ -32,7 +32,6 @@ use crate::server::connection::{ConnectionId, Outgoing};
 use crate::server::join::{
     GameMode, abilities, chunk_cache_center, respawn, set_time, teleport, wait_for_chunks,
 };
-use crate::server::world::terrain::surface_y;
 use crate::server::world::view::{View, chunk_of};
 
 /// Full health, in half-hearts.
@@ -246,7 +245,7 @@ impl Game {
 
     /// Brings a dead player back at the world spawn.
     fn respawn_player(&mut self, id: ConnectionId) {
-        let spawn = self.spawn_point();
+        let spawn = self.spawn;
         let tick = self.tick;
         let day_time = self.day_time;
         let Some(player) = self.players.get_mut(&id) else {
@@ -279,19 +278,6 @@ impl Game {
         for packet in packets {
             player.handle.send(Outgoing::Packet(packet));
         }
-    }
-
-    /// Where players spawn: on the terrain at the world spawn column.
-    pub(super) fn spawn_point(&self) -> [f64; 3] {
-        [
-            SPAWN_XZ[0],
-            f64::from(surface_y(
-                self.source.generator,
-                SPAWN_XZ[0].floor() as i64,
-                SPAWN_XZ[1].floor() as i64,
-            )),
-            SPAWN_XZ[1],
-        ]
     }
 
     /// Per-tick health: regeneration and the void.

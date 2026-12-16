@@ -2,7 +2,7 @@
 
 RustMC is an independently developed Minecraft-compatible server project written in Rust. The goal is a vanilla-style multiplayer world for Java and Bedrock clients, with compatibility and performance claims backed by tests and measurements.
 
-> **Local preview / pre-alpha:** RustMC answers bounded Java status and Bedrock discovery on loopback. An opt-in Java 26.3 Creative client can inspect generated terrain, but identity is unauthenticated, actions have no world effect, and there is no persistent or shared gameplay world. Do not use it for production worlds.
+> **Local preview / pre-alpha:** RustMC answers bounded Java status and Bedrock discovery on loopback. The playable Java 26.3 server has a shared world that players can build in and that survives restarts, with an optional data-driven Overworld close to vanilla's; it has no structures, mobs, Nether or End. Do not use it for production worlds. [STATUS.md](docs/STATUS.md) lists what works and [SERVER.md](docs/SERVER.md) explains how to run it.
 
 The proposed shared-world baseline is Java-style gameplay with Bedrock client translation. That choice still needs owner approval; Bedrock support would not mean identical edition rules. Initial discovery targets are Java 26.3 and Bedrock 1.26.51. See the [compatibility matrix](docs/COMPATIBILITY.md).
 
@@ -37,14 +37,16 @@ The proposed shared-world baseline is Java-style gameplay with Bedrock client tr
 | `--run` local discovery listener | Bounded loopback TCP and UDP; process tests pass on Linux |
 | Java 26.3 status | Tested with a real client on 29 September 2026; server-list entry displayed |
 | Bedrock 1.26.51 discovery | Partial: synthetic UDP socket tests pass; real client not yet checked |
-| Java login and play | Partial opt-in Creative terrain preview: one real 26.3 client joined, rendered chunks, moved across chunk boundaries, disconnected, and rejoined; no authentication, authoritative actions, persistence, or shared multiplayer |
+| Playable Java server (`[server]`) | Partial: offline and online login, a shared saved world, block placing and breaking, chat, commands, item drops, health and respawning; joined with a real 26.3 client in offline mode. See [SERVER.md](docs/SERVER.md) |
+| Vanilla terrain of the playable server | Partial: `terrain = "vanilla"` generates biomes, caves, ores, trees, plants and light from operator-provided official data; 98.0 to 98.5% of blocks equal two worlds made by the official server ([PARITY.md](docs/PARITY.md)). No structures |
+| Java preview session | Partial opt-in Creative terrain preview: one real 26.3 client joined, rendered chunks, moved across chunk boundaries, disconnected, and rejoined; no authentication, authoritative actions, persistence, or shared multiplayer |
 | Bedrock login and play | Planned; no session or playable endpoint exists |
 | Original terrain preview | Seeded coordinate-derived terrain with eight labelled surface regions and trees; real 26.3 client rendered it at a configured 32-chunk view. An optional `preview_terrain = "experimental"` octave-noise height field exists as vanilla-generation groundwork. Neither option is vanilla generation parity |
 | Data-driven Overworld probe | Opt-in Java 26.3 loopback terrain path using operator-provisioned registry/worldgen data; the original preview stays the default. On one strided seed-2026 sample it met the [feasibility spike](docs/research/vanilla-worldgen-feasibility.md)'s height, biome, top-block, and 3D substance gates (T1–T3); ore and blob stone placement is measured only as per-family block counts, vegetation, trees, and structures are not generated, and exact per-position vanilla parity is unverified. A real-client view of this path is not yet recorded. A bounded packet cache can prepare nearby chunks before joining; cold chunks can still take time to generate. No block edits or world saves. |
-| Players, inventory, and survival | Planned; no gameplay exists |
+| Players, inventory, and survival | Partial, in the playable server: Creative building, drops, fall and void damage; no hunger, crafting or mobs |
 | Pulse–Parcel parallel execution | Experimental design only |
 | Plugins | Deferred |
-| Server performance or player capacity | No results |
+| Server performance or player capacity | Chunk generation and bot load measured on one laptop ([BENCHMARKS.md](docs/BENCHMARKS.md)); no capacity claim |
 
 The tested Rust toolchain is pinned in `rust-toolchain.toml`; Linux is the initially tested platform. From a clone:
 

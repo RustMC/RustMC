@@ -8,6 +8,7 @@
 //! generated terrain and never saved), results delivered to the game loop's
 //! inbox. Not done: nothing known.
 
+use std::path::Path;
 use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
@@ -22,6 +23,8 @@ use crate::server::connection::Event;
 use crate::server::log;
 use crate::storage::world_files::{StorageError, WorldFiles};
 use crate::world::Generator;
+use crate::worldgen::BlockTable;
+use crate::worldgen::engine::{Engine, Lookup, Made, Saved, Settings};
 
 /// Requests that may wait for a worker before `request` reports the queue
 /// full; the store retries those positions on a later tick.
@@ -50,9 +53,11 @@ impl ColumnSource {
     }
 }
 
-/// Handle to the worker pool.
-pub struct ChunkWorkers {
-    requests: SyncSender<(i32, i32)>,
+/// Handle to whatever makes columns: the simple generator's worker pool or
+/// the vanilla chunk engine.
+pub enum ChunkWorkers {
+    Simple(SyncSender<(i32, i32)>),
+    Vanilla(Engine),
 }
 
 impl ChunkWorkers {
@@ -72,15 +77,118 @@ impl ChunkWorkers {
                 .name(format!("chunk-worker-{index}"))
                 .spawn(move || work(&queue, &source, &results))?;
         }
-        Ok(Self { requests })
+        Ok(Self::Simple(requests))
     }
 
     /// Queues a column; `false` when the queue is full.
     pub fn request(&self, position: (i32, i32)) -> bool {
-        !matches!(
-            self.requests.try_send(position),
-            Err(TrySendError::Full(_) | TrySendError::Disconnected(_))
-        )
+        match self {
+            Self::Simple(requests) => !matches!(
+                requests.try_send(position),
+                Err(TrySendError::Full(_) | TrySendError::Disconnected(_))
+            ),
+            Self::Vanilla(engine) => {
+                engine.ask(&[position]);
+                true
+            }
+        }
+    }
+
+    /// Starts the vanilla engine on the official data below `data`.
+    pub fn spawn_vanilla(
+        count: usize,
+        data: &Path,
+        seed: i64,
+        source: Arc<ColumnSource>,
+        results: SyncSender<Event>,
+    ) -> Result<Self, String> {
+        let tables = Arc::clone(&source.tables);
+        let settings = Settings {
+            data,
+            seed,
+            workers: count,
+            biome_id: &|name| {
+                tables
+                    .biome(name)
+                    .ok()
+                    .and_then(|id| u16::try_from(id).ok())
+            },
+            biome_count: tables.biome_count() as usize,
+        };
+        let files = Arc::clone(&source);
+        let lookup = move |x, z| match files.files.load_column(x, z, &files.tables) {
+            Ok(Some(column)) => Lookup::Saved(saved(&column)),
+            Ok(None) => Lookup::New,
+            Err(error) => {
+                log::event(
+                    "chunk_load_failed",
+                    &[("x", &x), ("z", &z), ("error", &error)],
+                );
+                Lookup::Damaged
+            }
+        };
+        let deliver = move |made: Made| {
+            let finished = &made.finished;
+            let ready = ReadyChunk {
+                column: Column::from_cells(made.x, made.z, &finished.cells, &finished.biomes),
+                packet: Some(Arc::new(Packet {
+                    id: LEVEL_CHUNK_WITH_LIGHT,
+                    body: made.packet,
+                })),
+                damaged: finished.damaged,
+            };
+            // Fails only while the server shuts down.
+            let _ = results.send(Event::ChunkReady(Box::new(ready)));
+        };
+        Engine::start(&settings, lookup, deliver).map(Self::Vanilla)
+    }
+
+    /// The block table of the vanilla engine, if that is what runs.
+    pub fn vanilla_blocks(&self) -> Option<&Arc<BlockTable>> {
+        match self {
+            Self::Simple(_) => None,
+            Self::Vanilla(engine) => Some(engine.blocks()),
+        }
+    }
+
+    /// A column near the origin to spawn in, where the terrain has to be
+    /// looked at to know.
+    pub fn spawn_chunk(&self) -> Option<(i32, i32)> {
+        match self {
+            Self::Simple(_) => None,
+            Self::Vanilla(engine) => Some(engine.spawn_chunk()),
+        }
+    }
+
+    /// Passes on that an edited column was saved.
+    pub fn saved(&self, column: &Column) {
+        if let Self::Vanilla(engine) = self {
+            engine.saved((column.x, column.z), || saved(column));
+        }
+    }
+
+    /// Gives up on requested columns; `false` if this generator cannot, whose
+    /// queue is short instead.
+    pub fn cancel(&self, positions: &[(i32, i32)]) -> bool {
+        match self {
+            Self::Simple(_) => false,
+            Self::Vanilla(engine) => {
+                engine.cancel(positions);
+                true
+            }
+        }
+    }
+}
+
+/// A column in the engine's form.
+fn saved(column: &Column) -> Saved {
+    Saved {
+        cells: column.cells(),
+        biomes: column
+            .biomes()
+            .iter()
+            .map(|id| u16::try_from(*id).unwrap_or(0))
+            .collect(),
     }
 }
 

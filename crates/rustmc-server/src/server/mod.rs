@@ -24,6 +24,7 @@ use std::sync::mpsc::sync_channel;
 use std::thread;
 
 use config::ServerConfig;
+use config::TerrainKind;
 use game::Game;
 use world::store::ChunkStore;
 use world::terrain::TerrainPalette;
@@ -46,6 +47,8 @@ pub const EVENTS_PER_PLAYER: usize = 64;
 /// Why the server could not start or stopped with an error.
 #[derive(Debug)]
 pub enum ServerError {
+    /// The vanilla generator could not load its data.
+    Worldgen(String),
     Manifest(String),
     /// The registry table is missing, invalid or lacks a default-terrain name.
     Registry(String),
@@ -65,6 +68,7 @@ impl fmt::Display for ServerError {
             Self::Manifest(error) => write!(f, "registry manifest: {error}"),
             Self::Registry(error) => write!(f, "registry table: {error}"),
             Self::Storage(error) => write!(f, "world storage: {error}"),
+            Self::Worldgen(error) => write!(f, "world generation data: {error}"),
             Self::Key(error) => write!(f, "server key: {error}"),
             Self::Bind(error) => write!(f, "cannot listen: {error}"),
             Self::Accept(error) => write!(f, "accept failed: {error}"),
@@ -166,6 +170,24 @@ pub fn run(
         key,
         verifier,
     });
+    let (events, queue) = sync_channel(config.max_players * EVENTS_PER_PLAYER);
+    let results = events.clone();
+    // Loaded before the port opens: nobody can connect to a server that then
+    // fails to start, and an error leaves no thread behind that listens.
+    let workers = match config.terrain {
+        TerrainKind::Simple => {
+            ChunkWorkers::spawn(config.generation_workers, Arc::clone(&source), results)
+                .map_err(ServerError::Bind)?
+        }
+        TerrainKind::Vanilla => ChunkWorkers::spawn_vanilla(
+            config.generation_workers,
+            &config.worldgen_data,
+            level.seed,
+            Arc::clone(&source),
+            results,
+        )
+        .map_err(ServerError::Worldgen)?,
+    };
     let listener = TcpListener::bind(config.address).map_err(ServerError::Bind)?;
     let address = listener.local_addr().map_err(ServerError::Bind)?;
     log::event(
@@ -177,9 +199,9 @@ pub fn run(
         ],
     );
     on_bound(address);
-    let (events, queue) = sync_channel(config.max_players * EVENTS_PER_PLAYER);
-    let results = events.clone();
-    let console_events = events.clone();
+    if config.console {
+        console::spawn(events.clone()).map_err(ServerError::Bind)?;
+    }
     let accept = {
         let config = Arc::clone(&config);
         let shutdown = Arc::clone(&shutdown);
@@ -188,11 +210,6 @@ pub fn run(
             .spawn(move || listener::accept_loop(listener, config, context, events, shutdown))
             .map_err(ServerError::Bind)?
     };
-    if config.console {
-        console::spawn(console_events).map_err(ServerError::Bind)?;
-    }
-    let workers = ChunkWorkers::spawn(config.generation_workers, Arc::clone(&source), results)
-        .map_err(ServerError::Bind)?;
     let store = ChunkStore::new(workers, tables);
     let mut game = Game::new(
         Arc::clone(&config),
@@ -207,7 +224,8 @@ pub fn run(
         game::Rules { ops, items, loot },
         ids,
     );
-    game.recover(&replay).map_err(ServerError::Storage)?;
+    game.recover(&replay, &queue)
+        .map_err(ServerError::Storage)?;
     game.run(&queue, &shutdown);
     let result = accept
         .join()

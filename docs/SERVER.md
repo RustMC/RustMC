@@ -58,6 +58,8 @@ underscores (`online-mode` becomes `online_mode`).
 | `network_compression_threshold` | `256` | Packet size from which packets are compressed; a negative value disables compression. |
 | `view_distance` | `10` | Chunks around each player, 2 to 32; a client asking for less gets less. |
 | `game_mode` | `survival` | Game mode of new players: `survival`, `creative`, `adventure` or `spectator`. |
+| `terrain` | `simple` | Generator of new chunks: `simple` (built-in hills, no extra data) or `vanilla` (the 26.3 Overworld, see below). |
+| `worldgen_data` | the directory above `registries_report`'s | Where `vanilla` finds `data/`, `reports/blocks.json` and the biome table. |
 | `seed` | `0` | Seed of a new world; a saved world keeps its own. |
 | `world_dir` | `world` | Directory of the saved world, in the 26.3 Anvil layout. |
 | `ops_file` | `ops.json` | Operator list in vanilla's `ops.json` format. |
@@ -68,6 +70,23 @@ underscores (`online-mode` becomes `online_mode`).
 | `read_bytes_per_second` | `1048576` | Read rate allowed per connection, 4,096 to 16,777,216. |
 | `login_timeout_ms` | `30000` | Time from first byte to joining, 1,000 to 120,000. |
 | `outbound_queue_packets` | `4096` | Packets queued for one slow client before it is disconnected, 64 to 65,536. |
+
+## Vanilla terrain
+
+`terrain = "vanilla"` generates the 26.3 Overworld with biomes, caves, water
+and lava, ores, trees, plants and light. It needs the official data
+generator's `data/` and `reports/` output (with `blocks.json`) side by side in
+`worldgen_data`, and the biome placement table
+`rustmc/biome_placement/overworld.psv` described in
+[PROVENANCE.md](PROVENANCE.md), session 6. None of these files are in the
+repository. Structures (villages, mineshafts, strongholds) are not generated.
+
+Use a new `world_dir` when switching `terrain`: saved chunks keep the terrain
+they were made with.
+
+Building with `RUSTFLAGS="-C target-cpu=x86-64-v3"` lets the noise loops use
+AVX2 on processors that have it (Intel since 2013, AMD since 2015); the binary
+then does not start on older ones.
 
 ## Operators
 

@@ -5,7 +5,7 @@
 //! air, solid rock) keep one value instead of 4,096.
 //! Done: reads, writes with section promotion, conversion to the chunk
 //! adapter's column for encoding. Not done: palette compression of mixed
-//! sections in memory (a full section costs 16 KiB).
+//! sections in memory (a full section costs 8 KiB).
 
 use crate::chunk_adapter::{
     CHUNK_BIOMES, CHUNK_SIDE, EncodeError, OVERWORLD_HEIGHT, OVERWORLD_MIN_Y, SECTION_CELLS,
@@ -19,13 +19,13 @@ pub const MAX_Y: i32 = OVERWORLD_MIN_Y + OVERWORLD_HEIGHT as i32;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SectionCells<'a> {
     Uniform(u32),
-    Mixed(&'a [u32]),
+    Mixed(&'a [u16]),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Section {
     Uniform(u32),
-    Mixed(Box<[u32]>),
+    Mixed(Box<[u16]>),
 }
 
 /// One 16x384x16 column.
@@ -52,6 +52,36 @@ impl Column {
         }
     }
 
+    /// A column from all its states, bottom to top in section order, and its
+    /// biome cells.
+    pub fn from_cells(x: i32, z: i32, cells: &[u16], biomes: &[u16]) -> Self {
+        let mut column = Self::filled(x, z, 0, 0);
+        for (section, cells) in cells.chunks(SECTION_CELLS).enumerate() {
+            column.set_cells(section, cells);
+        }
+        column.set_biomes(biomes.iter().copied().map(u32::from).collect());
+        column
+    }
+
+    /// Every state, bottom to top in section order.
+    pub fn cells(&self) -> Vec<u16> {
+        let mut states = Vec::with_capacity(SECTIONS * SECTION_CELLS);
+        for section in &self.sections {
+            match section {
+                // Uniform sections hold ids that came from 16-bit cells or
+                // from the registry table, which is smaller than that.
+                Section::Uniform(state) => {
+                    states.extend(std::iter::repeat_n(
+                        u16::try_from(*state).unwrap_or(0),
+                        SECTION_CELLS,
+                    ));
+                }
+                Section::Mixed(cells) => states.extend_from_slice(cells),
+            }
+        }
+        states
+    }
+
     /// Splits an absolute Y into section and local row, if in range.
     fn locate(y: i32) -> Option<(usize, usize)> {
         if !(OVERWORLD_MIN_Y..MAX_Y).contains(&y) {
@@ -69,7 +99,7 @@ impl Column {
         }
         Some(match &self.sections[section] {
             Section::Uniform(state) => *state,
-            Section::Mixed(cells) => cells[cell(x, row, z)],
+            Section::Mixed(cells) => u32::from(cells[cell(x, row, z)]),
         })
     }
 
@@ -80,15 +110,20 @@ impl Column {
         if x >= CHUNK_SIDE || z >= CHUNK_SIDE {
             return None;
         }
+        let narrow = u16::try_from(state).ok()?;
         let slot = &mut self.sections[section];
         if let Section::Uniform(current) = *slot {
             if current == state {
                 return Some(current);
             }
+            let current = u16::try_from(current).ok()?;
             *slot = Section::Mixed(vec![current; SECTION_CELLS].into_boxed_slice());
         }
         match slot {
-            Section::Mixed(cells) => Some(std::mem::replace(&mut cells[cell(x, row, z)], state)),
+            Section::Mixed(cells) => {
+                let previous = std::mem::replace(&mut cells[cell(x, row, z)], narrow);
+                Some(u32::from(previous))
+            }
             Section::Uniform(_) => None,
         }
     }
@@ -104,12 +139,19 @@ impl Column {
     /// Replaces one section; `cells` must hold 4,096 states in section order.
     /// A section of one repeated state is stored as a single value.
     pub fn set_section(&mut self, section: usize, cells: Vec<u32>) -> bool {
+        let narrow: Result<Vec<u16>, _> = cells.into_iter().map(u16::try_from).collect();
+        narrow.is_ok_and(|cells| self.set_cells(section, &cells))
+    }
+
+    fn set_cells(&mut self, section: usize, cells: &[u16]) -> bool {
         if cells.len() != SECTION_CELLS || section >= self.sections.len() {
             return false;
         }
         self.sections[section] = match cells.first() {
-            Some(first) if cells.iter().all(|state| state == first) => Section::Uniform(*first),
-            _ => Section::Mixed(cells.into_boxed_slice()),
+            Some(first) if cells.iter().all(|state| state == first) => {
+                Section::Uniform(u32::from(*first))
+            }
+            _ => Section::Mixed(cells.into()),
         };
         true
     }
@@ -150,7 +192,7 @@ impl Column {
             .iter()
             .filter(|s| matches!(s, Section::Mixed(_)))
             .count();
-        mixed * SECTION_CELLS * 4 + self.biomes.len() * 4
+        mixed * SECTION_CELLS * size_of::<u16>() + self.biomes.len() * 4
     }
 
     /// The full column in the chunk adapter's layout, for encoding.
@@ -161,7 +203,7 @@ impl Column {
                 Section::Uniform(state) => {
                     states.extend(std::iter::repeat_n(*state, SECTION_CELLS))
                 }
-                Section::Mixed(cells) => states.extend_from_slice(cells),
+                Section::Mixed(cells) => states.extend(cells.iter().copied().map(u32::from)),
             }
         }
         VanillaChunk::new(self.x, self.z, states, self.biomes.clone())

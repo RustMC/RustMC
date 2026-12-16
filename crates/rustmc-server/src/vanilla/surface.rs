@@ -95,13 +95,13 @@ pub enum Rule {
 /// A dimension's compiled surface-rule program plus every raw noise the
 /// evaluation needs, instantiated once from the world seed.
 pub struct SurfaceRules {
-    root: Rule,
-    noise: HashMap<String, Rc<NoiseStack>>,
-    surface_noise: Rc<NoiseStack>,
-    surface_secondary_noise: Rc<NoiseStack>,
-    clay_bands_offset_noise: Rc<NoiseStack>,
-    positional: PositionalRandomFactory,
-    clay_bands: Vec<&'static str>,
+    pub(crate) root: Rule,
+    pub(crate) noise: HashMap<String, Rc<NoiseStack>>,
+    pub(crate) surface_noise: Rc<NoiseStack>,
+    pub(crate) surface_secondary_noise: Rc<NoiseStack>,
+    pub(crate) clay_bands_offset_noise: Rc<NoiseStack>,
+    pub(crate) positional: PositionalRandomFactory,
+    pub(crate) clay_bands: Vec<&'static str>,
 }
 
 // The rule tree holds opaque compiled densities; the debug view shows the

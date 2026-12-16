@@ -71,6 +71,16 @@ pub const GENERATION_WORKERS: RangeInclusive<usize> = 1..=64;
 /// Longest MOTD accepted, in bytes.
 pub const MAX_MOTD_BYTES: usize = 256;
 
+/// Which generator makes new chunks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TerrainKind {
+    /// Built-in hills that need no operator data.
+    #[default]
+    Simple,
+    /// The official Overworld from the operator's own data files.
+    Vanilla,
+}
+
 /// Settings of the playable server.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServerConfig {
@@ -97,8 +107,12 @@ pub struct ServerConfig {
     pub ops_file: PathBuf,
     /// Read commands from standard input; set by the binary, not the file.
     pub console: bool,
-    /// World seed for the default terrain.
+    /// World seed.
     pub seed: i64,
+    pub terrain: TerrainKind,
+    /// The official data-generator output used by vanilla terrain: holds
+    /// `data`, `reports` and the biome placement table.
+    pub worldgen_data: PathBuf,
     /// Chunk generation threads.
     pub generation_workers: usize,
     /// Directory holding the saved world.
@@ -136,6 +150,10 @@ impl ServerConfig {
             loot_data: registries_report
                 .parent()
                 .map_or_else(PathBuf::new, |reports| reports.join(DATA_BESIDE_REPORTS)),
+            worldgen_data: registries_report
+                .parent()
+                .map_or_else(PathBuf::new, |reports| reports.join("..")),
+            terrain: TerrainKind::default(),
             registries_report,
             ops_file: PathBuf::from(DEFAULT_OPS_FILE),
             console: false,
@@ -160,7 +178,9 @@ pub fn default_workers() -> usize {
         .clamp(*GENERATION_WORKERS.start(), *GENERATION_WORKERS.end())
 }
 
-const KEYS: [&str; 23] = [
+const KEYS: [&str; 25] = [
+    "terrain",
+    "worldgen_data",
     "bind_address",
     "port",
     "online_mode",
@@ -257,6 +277,16 @@ pub fn parse_server(value: &toml::Value) -> Result<ServerConfig, String> {
             return Err("`server.world_dir` must not be empty".to_owned());
         }
         config.world_dir = PathBuf::from(dir);
+    }
+    if let Some(kind) = text(table, "terrain")? {
+        config.terrain = match kind {
+            "simple" => TerrainKind::Simple,
+            "vanilla" => TerrainKind::Vanilla,
+            _ => return Err("`server.terrain` must be simple or vanilla".to_owned()),
+        };
+    }
+    if let Some(dir) = text(table, "worldgen_data")? {
+        config.worldgen_data = PathBuf::from(dir);
     }
     if let Some(dir) = text(table, "item_components")? {
         config.item_components = PathBuf::from(dir);
