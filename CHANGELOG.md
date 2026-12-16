@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — saves
+
+- Fixed saved files becoming unreadable when they hold an empty list, as most player files and many chunks of the official server do.
+- Fixed names and signs with emoji being treated as damaged data.
+
 ## Unreleased — preview runtime hardening
 
 - Fixed the preview chunk cache serving packets built by an older generator: its key now includes a build-time fingerprint of the generator and encoder sources.
