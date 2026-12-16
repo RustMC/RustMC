@@ -1601,6 +1601,31 @@ parameter equal after multiplying by 10,000 and rounding. The server now reads t
 report, so operators need no captured table; the captured format is still read when
 present.
 
+## Switchable blocks (16 December 2026)
+
+Measured on the official 26.3 server with two bots (`Actor` and `Obs`) as a black
+box, then compared side-by-side against RustMC on identical worlds copied from the
+official server.
+
+- **Sneak bypass.** `Player Input` bit 5 (`0x20`) sets sneaking; sneaking skips
+  block interaction only when at least one hand holds an item. Sneaking with both
+  hands empty still toggles the block.
+- **Actor sound exclusion.** Doors, trapdoors, fence gates and button presses send
+  `Sound Effect` (source `4`, Blocks, range 16 blocks) only to nearby players other
+  than the actor (the client plays its own sound). Levers (volume `0.3`, pitch
+  `0.6` on / `0.5` off) and scheduled button releases send `Sound Effect` to
+  everyone in range, the actor included.
+- **Fence gate direction.** Opening a closed gate flips `facing` to the player's
+  horizontal facing (`floor(yaw / 90 + 0.5) mod 4`: 0 south, 1 west, 2 north,
+  3 east) only when the gate currently faces the opposite direction.
+- **Button timing.** Stone and polished blackstone buttons release after 20 ticks;
+  all wooden buttons (including cherry, bamboo, crimson, warped, pale oak and
+  poplar) release after 30 ticks. Clicking an already-powered button consumes the
+  click without placing a held block or replaying the sound.
+- **Side-by-side check.** 610 cases covering all 22 doors (both halves, iron left
+  closed), 22 trapdoors, 13 fence gates (both sides), levers (floor/wall/ceiling),
+  15 buttons, sounds, timing and sneaking: 0 of 610 differed.
+
 ## Crafting recipes (16 December 2026)
 
 All 1,763 official 26.3 recipe files under `data/minecraft/recipe/` were loaded

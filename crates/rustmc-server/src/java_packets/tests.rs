@@ -495,6 +495,12 @@ fn every_packet_id_matches_the_official_report() {
         (
             "play",
             "clientbound",
+            "minecraft:sound",
+            play::clientbound::SOUND,
+        ),
+        (
+            "play",
+            "clientbound",
             "minecraft:system_chat",
             play::clientbound::SYSTEM_CHAT,
         ),
