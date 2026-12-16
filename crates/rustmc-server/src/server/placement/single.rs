@@ -50,33 +50,25 @@ fn quantized_sin_cos(radians: f32) -> (f32, f32) {
     (sin_val, cos_val)
 }
 
-/// Dominant 3D direction the player is looking towards (away from the player),
-/// comparing the three components of the player's view vector.
+/// The axis direction closest to where the player looks: the longest part of
+/// the view vector. Between equally long ones north and south win, then east
+/// and west, as measured at the diagonals.
 pub fn nearest_looking_direction(yaw: f32, pitch: f32) -> Face {
-    let (sin_p, cos_p) = quantized_sin_cos(pitch.to_radians());
-    let (sin_y, cos_y) = quantized_sin_cos((-yaw).to_radians());
-
-    let x_dir = if sin_y > 0.0 { Face::East } else { Face::West };
-    let y_dir = if sin_p < 0.0 { Face::Up } else { Face::Down };
-    let z_dir = if cos_y > 0.0 {
-        Face::South
-    } else {
-        Face::North
-    };
-
-    let ax = sin_y.abs();
-    let ay = sin_p.abs();
-    let az = cos_y.abs();
-    let xm = ax * cos_p;
-    let zm = az * cos_p;
-
-    if ax > az {
-        if ay > xm { y_dir } else { x_dir }
-    } else if ay > zm {
-        y_dir
-    } else {
-        z_dir
+    let (sin_yaw, cos_yaw) = quantized_sin_cos((-yaw).to_radians());
+    let (sin_pitch, cos_pitch) = quantized_sin_cos(pitch.to_radians());
+    let parts = [
+        (cos_yaw * cos_pitch, Face::South, Face::North),
+        (sin_yaw * cos_pitch, Face::East, Face::West),
+        (-sin_pitch, Face::Up, Face::Down),
+    ];
+    let mut longest = parts[0];
+    for part in &parts[1..] {
+        if part.0.abs() > longest.0.abs() {
+            longest = *part;
+        }
     }
+    let (length, forwards, backwards) = longest;
+    if length > 0.0 { forwards } else { backwards }
 }
 
 /// 16-direction standing rotation (`0..=15`) from player yaw.
