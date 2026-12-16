@@ -41,6 +41,7 @@ impl Game {
     pub(super) fn execute(&mut self, sender: Sender, command: Command) -> Outcome {
         match command {
             Command::Help => Ok(self.help(sender)),
+            Command::Version => Ok(crate::version()),
             Command::List => Ok(self.list()),
             Command::Say(text) => {
                 let line = format!("[{}] {text}", self.name_of(sender));

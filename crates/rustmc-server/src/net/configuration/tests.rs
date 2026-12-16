@@ -43,3 +43,13 @@ fn configuration_without_a_manifest_still_finishes() {
     );
     assert_eq!(packets[1].body, [0]);
 }
+
+#[test]
+fn the_debug_screen_gets_the_servers_name() {
+    let packet = server_name();
+    assert_eq!(packet.id, clientbound::CUSTOM_PAYLOAD);
+    let (channel, rest) = read_string(&packet.body, MAX_PACK_STRING).expect("channel");
+    let (name, rest) = read_string(rest, MAX_PACK_STRING).expect("name");
+    assert_eq!((channel, name), ("minecraft:brand", SERVER_NAME));
+    assert!(rest.is_empty());
+}

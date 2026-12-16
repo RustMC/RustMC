@@ -50,8 +50,7 @@ effort.
   the `[server]` configuration documented in [SERVER.md](SERVER.md); structured
   `event=` logging of joins, leaves, saves, chat and commands. An end-to-end
   test covers an operator and a guest running commands, chat, a kick and
-  `/stop`. Not done: the command tree for client suggestions, a literal
-  `server.properties` file.
+  `/stop`. Not done: a literal `server.properties` file.
 
 - **Phase 2, proof**. A bot load test (`load_test` in
   `rustmc-tools`) and server-side tick timing; 50 clustered, walking bots on

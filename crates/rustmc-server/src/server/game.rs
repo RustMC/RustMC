@@ -13,6 +13,7 @@ mod blocks;
 mod chat;
 mod clicks;
 mod command_run;
+mod command_tree;
 mod commands;
 mod drops;
 mod health;

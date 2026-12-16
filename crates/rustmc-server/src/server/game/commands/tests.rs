@@ -122,6 +122,7 @@ fn levels_follow_the_vanilla_command_pages() {
 fn every_command_has_the_level_listed_for_its_name() {
     let lines = [
         "help",
+        "ver",
         "list",
         "say hi",
         "gamemode creative",

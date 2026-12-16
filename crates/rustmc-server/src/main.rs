@@ -94,10 +94,7 @@ fn main() {
             0
         }
         [flag] if flag == "--version" => {
-            println!(
-                "RustMC {} (discovery runtime; no playable world)",
-                env!("CARGO_PKG_VERSION")
-            );
+            println!("{}", rustmc_server::version());
             0
         }
         [flag, path] if flag == "--check-config" => {

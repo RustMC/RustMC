@@ -193,8 +193,8 @@ impl Game {
         }
     }
 
-    /// Tells a player's client its permission level, which it uses to
-    /// decide what it offers (vanilla sends this on join and on op/deop).
+    /// Tells a player's client its permission level and the commands that come
+    /// with it, which it uses to decide what it offers (vanilla sends this on join and on op/deop).
     pub(super) fn send_permission_level(&self, id: ConnectionId) {
         let Some(player) = self.players.get(&id) else {
             return;
@@ -206,6 +206,11 @@ impl Game {
             id: clientbound::ENTITY_EVENT,
             body,
         }));
+        player
+            .handle
+            .send(Outgoing::Packet(super::command_tree::commands_packet(
+                level,
+            )));
     }
 }
 

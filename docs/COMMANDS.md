@@ -36,6 +36,7 @@ on minecraft.wiki.
 | Command | Level | Arguments | Effect |
 | --- | --- | --- | --- |
 | `help` | 0 | none | Lists the commands the sender may use |
+| `version`, `ver` | 0 | none | RustMC's version, the commit it was built from and the Minecraft version |
 | `list` | 0 | none | Players online and the limit |
 | `say` | 2 | a message | Sends `[sender] message` to everyone |
 | `gamemode` | 2 | a mode (name, abbreviation or 0 to 3), optionally a target | Changes the game mode; abilities and the tab list follow |
@@ -48,7 +49,6 @@ on minecraft.wiki.
 | `stop` | 4 | none | Saves and shuts the server down |
 
 Selectors: `@a`, `@s`, `@p`, `@r` and player names; selector arguments such
-as `@a[distance=..5]` are not supported yet. The client receives no command
-tree yet, so it offers no suggestions and colours commands as unknown, but
-sends them all the same.
+as `@a[distance=..5]` are not supported yet. The client is told which commands the player
+may use, so it suggests and colours them while they are typed.
 

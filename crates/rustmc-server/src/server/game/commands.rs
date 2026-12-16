@@ -4,9 +4,8 @@
 //! the world and players, which only the game loop owns.
 //! Done: `help`, `list`, `say`, `gamemode`, `tp`/`teleport`, `give`,
 //! `time`, `kick`, `op`, `deop`, `stop`, each with vanilla's permission level,
-//! and RustMC's own `speed`.
-//! Not done: the Commands packet (client-side suggestions and syntax
-//! colouring), selector arguments such as `@a[distance=..5]`, the other
+//! and RustMC's own `version` and `speed`.
+//! Not done: selector arguments such as `@a[distance=..5]`, the other
 //! vanilla commands.
 //!
 //! Sources: minecraft.wiki `Commands` and the page of each command (syntax
@@ -46,6 +45,7 @@ pub enum TimeAction {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
     Help,
+    Version,
     List,
     Say(String),
     GameMode {
@@ -81,6 +81,7 @@ impl Command {
     pub fn name(&self) -> &'static str {
         match self {
             Self::Help => "help",
+            Self::Version => "version",
             Self::List => "list",
             Self::Say(_) => "say",
             Self::GameMode { .. } => "gamemode",
@@ -98,8 +99,9 @@ impl Command {
 
 /// Every command name with its required permission level and usage, in the
 /// order `help` lists them. Levels follow the vanilla command pages.
-pub const COMMANDS: [(&str, u8, &str); 12] = [
+pub const COMMANDS: [(&str, u8, &str); 13] = [
     ("help", 0, "/help"),
+    ("version", 0, "/version"),
     ("list", 0, "/list"),
     ("say", 2, "/say <message>"),
     ("gamemode", 2, "/gamemode <mode> [<target>]"),
@@ -117,9 +119,18 @@ pub const COMMANDS: [(&str, u8, &str); 12] = [
     ("stop", 4, "/stop"),
 ];
 
+/// The listed name for a command's other names.
+fn listed_name(name: &str) -> &str {
+    match name {
+        "teleport" => "tp",
+        "ver" => "version",
+        _ => name,
+    }
+}
+
 /// The permission level `name` requires, after aliases.
 pub fn required_level(name: &str) -> Option<u8> {
-    let name = if name == "teleport" { "tp" } else { name };
+    let name = listed_name(name);
     COMMANDS
         .iter()
         .find(|(command, _, _)| *command == name)
@@ -134,7 +145,7 @@ pub fn parse(input: &str) -> Result<Command, String> {
     let args = tokenize_command(rest).map_err(|error| error.to_string())?;
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let usage = || {
-        let name = if name == "teleport" { "tp" } else { name };
+        let name = listed_name(name);
         COMMANDS
             .iter()
             .find(|(command, _, _)| *command == name)
@@ -146,6 +157,7 @@ pub fn parse(input: &str) -> Result<Command, String> {
     let selector = |text: &str| TargetSelector::parse(text).map_err(|error| error.to_string());
     Ok(match (name, args.as_slice()) {
         ("help", []) => Command::Help,
+        ("version" | "ver", []) => Command::Version,
         ("list", []) => Command::List,
         ("stop", []) => Command::Stop,
         ("say", [_, ..]) => Command::Say(rest.to_owned()),

@@ -98,6 +98,12 @@ fn every_packet_id_matches_the_official_report() {
         ),
         (
             "configuration",
+            "clientbound",
+            "minecraft:custom_payload",
+            configuration::clientbound::CUSTOM_PAYLOAD,
+        ),
+        (
+            "configuration",
             "serverbound",
             "minecraft:finish_configuration",
             configuration::serverbound::FINISH_CONFIGURATION,
@@ -503,6 +509,12 @@ fn every_packet_id_matches_the_official_report() {
             "clientbound",
             "minecraft:update_attributes",
             play::clientbound::UPDATE_ATTRIBUTES,
+        ),
+        (
+            "play",
+            "clientbound",
+            "minecraft:commands",
+            play::clientbound::COMMANDS,
         ),
         (
             "play",
