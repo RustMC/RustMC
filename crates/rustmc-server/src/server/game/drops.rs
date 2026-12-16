@@ -306,13 +306,14 @@ impl Game {
             if item.pickup_delay > 0 {
                 continue;
             }
-            let collector = self.players.iter().find(|(_, player)| {
-                player.game_mode != GameMode::Spectator
+            // Everyone in reach, in case the first has no room.
+            for (id, player) in &self.players {
+                if player.game_mode != GameMode::Spectator
                     && !player.health.dead
                     && in_pickup_box(player.position, item.position)
-            });
-            if let Some((id, _)) = collector {
-                gone.push((*entity_id, Some(*id)));
+                {
+                    gone.push((*entity_id, Some(*id)));
+                }
             }
         }
         for (entity_id, collector) in gone {
@@ -355,7 +356,7 @@ impl Game {
         if left == 0 {
             self.remove_drop(entity_id);
         } else if let Some(item) = self.drops.get_mut(&entity_id)
-            && let Ok(rest) = ItemStack::try_new(item.stack.item(), left, item.stack.max_stack())
+            && let Ok((rest, _)) = item.stack.clone().split(left)
         {
             item.stack = rest;
         }
