@@ -26,7 +26,7 @@ fn test_inventory_slot_bounds_and_held_selection() {
     }
 
     // Out-of-bounds slot access returns None
-    for invalid_slot in [36u8, 37, 45, 100, 255] {
+    for invalid_slot in [41u8, 45, 100, 255] {
         assert!(
             inv.get_slot(invalid_slot).is_none(),
             "slot {invalid_slot} out of bounds must return None"
@@ -73,8 +73,8 @@ fn test_inventory_slot_bounds_and_held_selection() {
 
     // Attempt set_slot out of bounds
     assert_eq!(
-        inv.set_slot(36, Some(valid_stack.clone())),
-        Err(InventoryError::InvalidSlot(36))
+        inv.set_slot(41, Some(valid_stack.clone())),
+        Err(InventoryError::InvalidSlot(41))
     );
     assert_eq!(inv.revision(), expected_revision);
 }

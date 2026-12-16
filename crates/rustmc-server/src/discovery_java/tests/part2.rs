@@ -379,13 +379,13 @@ fn creative_slot_stores_and_clears_stacks_and_tracks_carried_item() {
 }
 
 #[test]
-fn creative_slot_accepts_drop_crafting_armor_and_offhand_slots_without_storing() {
+fn creative_slot_accepts_drops_and_crafting_slots_without_storing_them() {
     use crate::item::{DEFAULT_MAX_STACK, ItemStack};
 
     let (mut s, ids, dynamic_ids) = enter_play_session_with_protocol_ids();
     let stone = ItemStack::try_new("minecraft:stone", 1, DEFAULT_MAX_STACK).unwrap();
-    // -1 drops the item; 0..=8 are crafting output/input and armor; 45 is the offhand.
-    for slot in [-1, 0, 1, 4, 5, 8, 45] {
+    // -1 drops the item; 0..=4 are the crafting output and input.
+    for slot in [-1, 0, 1, 4] {
         let packet = creative_slot_frame(slot, &Some(stone.clone()), &ids, &dynamic_ids);
         assert!(
             s.receive(&packet, 4096).is_ok(),

@@ -3,9 +3,9 @@
 //!
 //! Why: one place decides where every file lives and how it is written, so
 //! the game loop only says "load", "save" and "remember".
-//! Done: column load and save grouped by region; per-player position,
-//! rotation and game mode by UUID; the seed and clocks in `level.dat`.
-//! Not done: inventories (added with inventory play), other dimensions.
+//! Done: column load and save grouped by region; the seed and clocks in
+//! `level.dat`. Player files are in `players`.
+//! Not done: other dimensions.
 //!
 //! Layout (observed in a 26.3 save, see docs/PROVENANCE.md):
 //! `dimensions/minecraft/overworld/region/r.X.Z.mca` and
@@ -30,7 +30,6 @@ use super::nbt::{Tag, compound, parse_root, write_root};
 use super::region_file::{REGION_SIDE, compress, read_chunk, replace_atomically, save_chunks};
 use crate::chunk_adapter::RegistryTables;
 use crate::net::identity::uuid_text;
-use crate::server::join::GameMode;
 use crate::server::world::column::Column;
 
 /// Largest player or level file accepted, so a damaged file cannot exhaust
@@ -60,15 +59,6 @@ impl fmt::Display for StorageError {
 
 impl std::error::Error for StorageError {}
 
-/// What is kept for a player between sessions.
-#[derive(Debug, Clone, PartialEq)]
-pub struct PlayerData {
-    pub position: [f64; 3],
-    pub yaw: f32,
-    pub pitch: f32,
-    pub game_mode: GameMode,
-}
-
 /// World-wide state kept in `level.dat`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LevelData {
@@ -83,11 +73,7 @@ pub struct WorldFiles {
     root: PathBuf,
 }
 
-/// Largest coordinate a saved player position may have: the world border's
-/// maximum distance from the origin (minecraft.wiki `World border`).
-pub const MAX_SAVED_COORDINATE: f64 = 30_000_000.0;
-
-fn read_gzip_nbt(path: &Path) -> Result<Option<Tag>, StorageError> {
+pub(super) fn read_gzip_nbt(path: &Path) -> Result<Option<Tag>, StorageError> {
     let file = match std::fs::File::open(path) {
         Ok(file) => file,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -103,7 +89,7 @@ fn read_gzip_nbt(path: &Path) -> Result<Option<Tag>, StorageError> {
         .map_err(|_| StorageError::Malformed(path.to_path_buf(), "NBT"))
 }
 
-fn write_gzip_nbt(path: &Path, tag: &Tag) -> Result<(), StorageError> {
+pub(super) fn write_gzip_nbt(path: &Path, tag: &Tag) -> Result<(), StorageError> {
     let mut nbt = Vec::new();
     write_root(tag, &mut nbt);
     let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
@@ -112,17 +98,6 @@ fn write_gzip_nbt(path: &Path, tag: &Tag) -> Result<(), StorageError> {
         .and_then(|()| encoder.finish())
         .map_err(|error| StorageError::Io(path.to_path_buf(), error))?;
     replace_atomically(path, &[&bytes]).map_err(|error| StorageError::Io(path.to_path_buf(), error))
-}
-
-fn mode_from(id: i32) -> Option<GameMode> {
-    [
-        GameMode::Survival,
-        GameMode::Creative,
-        GameMode::Adventure,
-        GameMode::Spectator,
-    ]
-    .into_iter()
-    .find(|mode| *mode as i32 == id)
 }
 
 impl WorldFiles {
@@ -148,7 +123,7 @@ impl WorldFiles {
         self.root.join("rustmc").join("journal.bin")
     }
 
-    fn player_path(&self, uuid: &[u8; 16]) -> PathBuf {
+    pub(super) fn player_path(&self, uuid: &[u8; 16]) -> PathBuf {
         self.root
             .join("players/data")
             .join(format!("{}.dat", uuid_text(uuid)))
@@ -278,81 +253,6 @@ impl WorldFiles {
             Ok(Tag::Compound(tags)) => Ok(tags),
             _ => Err(StorageError::Malformed(path.to_path_buf(), "chunk")),
         }
-    }
-
-    /// A player's saved state, if they played here before. A position
-    /// beyond the world border is malformed: no player can stand there, and
-    /// chunk arithmetic around it would overflow.
-    pub fn load_player(&self, uuid: &[u8; 16]) -> Result<Option<PlayerData>, StorageError> {
-        let path = self.player_path(uuid);
-        let Some(tag) = read_gzip_nbt(&path)? else {
-            return Ok(None);
-        };
-        let malformed = |what| StorageError::Malformed(path.clone(), what);
-        let doubles: Vec<f64> = match tag.get("Pos").and_then(Tag::as_list) {
-            Some(list) => list
-                .iter()
-                .map(|v| match v {
-                    Tag::Double(d) if d.is_finite() && d.abs() <= MAX_SAVED_COORDINATE => Ok(*d),
-                    _ => Err(malformed("Pos")),
-                })
-                .collect::<Result<_, _>>()?,
-            None => return Err(malformed("Pos")),
-        };
-        let floats: Vec<f32> = match tag.get("Rotation").and_then(Tag::as_list) {
-            Some(list) => list
-                .iter()
-                .map(|v| match v {
-                    Tag::Float(f) if f.is_finite() => Ok(*f),
-                    _ => Err(malformed("Rotation")),
-                })
-                .collect::<Result<_, _>>()?,
-            None => return Err(malformed("Rotation")),
-        };
-        let ([x, y, z], [yaw, pitch]) = (
-            <[f64; 3]>::try_from(doubles).map_err(|_| malformed("Pos"))?,
-            <[f32; 2]>::try_from(floats).map_err(|_| malformed("Rotation"))?,
-        );
-        let game_mode = tag
-            .get("playerGameType")
-            .and_then(Tag::as_i32)
-            .and_then(mode_from)
-            .ok_or_else(|| malformed("playerGameType"))?;
-        Ok(Some(PlayerData {
-            position: [x, y, z],
-            yaw,
-            pitch,
-            game_mode,
-        }))
-    }
-
-    /// Saves a player's state into their file. Tags RustMC does not model
-    /// (a vanilla save's `Inventory`, health, experience and so on) are kept;
-    /// a damaged existing file is an error rather than being overwritten.
-    pub fn save_player(&self, uuid: &[u8; 16], player: &PlayerData) -> Result<(), StorageError> {
-        let path = self.player_path(uuid);
-        let mut tags = match read_gzip_nbt(&path)? {
-            Some(Tag::Compound(tags)) => tags,
-            Some(_) => return Err(StorageError::Malformed(path, "player")),
-            None => BTreeMap::new(),
-        };
-        let Tag::Compound(modelled) = compound(&[
-            ("DataVersion", Tag::Int(DATA_VERSION)),
-            (
-                "Pos",
-                Tag::List(player.position.iter().map(|v| Tag::Double(*v)).collect()),
-            ),
-            (
-                "Rotation",
-                Tag::List(vec![Tag::Float(player.yaw), Tag::Float(player.pitch)]),
-            ),
-            ("playerGameType", Tag::Int(player.game_mode as i32)),
-            ("Dimension", Tag::String("minecraft:overworld".to_owned())),
-        ]) else {
-            return Err(StorageError::Malformed(path, "player"));
-        };
-        tags.extend(modelled);
-        write_gzip_nbt(&path, &Tag::Compound(tags))
     }
 
     /// The world's saved seed and clocks: RustMC's own level data, else a

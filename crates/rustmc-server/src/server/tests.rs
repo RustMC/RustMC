@@ -1,6 +1,7 @@
 //! End-to-end tests of the playable server over real loopback sockets, with
 //! a minimal client written from the same protocol facts.
 
+mod inventory;
 mod speed;
 
 use std::io::{Read, Write};
@@ -560,7 +561,7 @@ fn players_and_journaled_edits_survive_a_restart() {
     }
     let files = WorldFiles::new(&world);
     let saved = files
-        .load_player(&offline_uuid("Saver"))
+        .load_player(&offline_uuid("Saver"), |_| None)
         .expect("load")
         .expect("saved");
     assert_eq!(
@@ -699,7 +700,7 @@ fn placed_and_broken_blocks_reach_other_players_and_survive_a_restart() {
         builder.send(play::serverbound::PLAYER_ACTION, &dig);
         let broken = receive_until(&mut watcher, play::clientbound::BLOCK_UPDATE);
         assert_eq!(block_update_of(&broken), ((2, top, 0), Block::Air as u32));
-        // A block in the off hand is refused: the main hand's is not used.
+        // An empty off hand places nothing: the main hand's block is not used.
         let mut off_hand = use_item_on(ground, 1, 11);
         off_hand[0] = 1;
         builder.send(play::serverbound::USE_ITEM_ON, &off_hand);

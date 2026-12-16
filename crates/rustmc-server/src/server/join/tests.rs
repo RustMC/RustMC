@@ -23,6 +23,7 @@ fn spawn() -> Spawn {
     Spawn {
         entity_id: 7,
         game_mode: GameMode::Creative,
+        flying: false,
         position: [0.5, 70.0, -15.5],
         yaw: 90.0,
         pitch: 0.0,

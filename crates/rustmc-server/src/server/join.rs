@@ -75,6 +75,8 @@ impl GameMode {
 pub struct Spawn {
     pub entity_id: i32,
     pub game_mode: GameMode,
+    /// Whether a returning player was flying.
+    pub flying: bool,
     pub position: [f64; 3],
     pub yaw: f32,
     pub pitch: f32,
@@ -277,7 +279,7 @@ pub fn join_packets(spawn: &Spawn, manifest: &RegistryManifest) -> Result<Vec<Pa
     let chunk_z = (spawn.position[2].floor() as i32).div_euclid(16);
     Ok(vec![
         login(spawn, manifest)?,
-        abilities(spawn.game_mode, false, NORMAL_SPEED),
+        abilities(spawn.game_mode, spawn.flying, NORMAL_SPEED),
         time(spawn, manifest)?,
         chunk_cache_center(chunk_x, chunk_z),
         wait_for_chunks(),

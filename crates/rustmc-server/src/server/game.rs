@@ -15,6 +15,7 @@ mod command_run;
 mod commands;
 mod drops;
 mod health;
+mod inventory;
 mod movement;
 mod players;
 mod speed;
@@ -53,6 +54,7 @@ use crate::preview_data::RegistryManifest;
 use crate::protocol::ids::{DynamicRegistryIds, ProtocolIds};
 use crate::protocol::movement::AcceptTeleportation;
 use crate::storage::journal::Journal;
+use crate::storage::players::{KeptStack, PlayerData};
 use crate::storage::world_files::LevelData;
 use crate::vanilla::random::RandomSource;
 use crate::world::inventory::PlayerInventory;
@@ -100,6 +102,8 @@ struct Player {
     /// Walking and flying speed, as a multiple of the normal one.
     speed: f32,
     inventory: PlayerInventory,
+    /// Saved stacks RustMC cannot read, written back unchanged.
+    kept: Vec<KeptStack>,
     view: View,
     entity_id: i32,
     on_ground: bool,
@@ -290,10 +294,8 @@ impl Game {
         self.next_entity_id = self.next_entity_id.wrapping_add(1).max(1);
         let teleport_id = 1;
         let saved = self.load_player(&profile);
-        let (position, yaw, pitch, game_mode) = match saved {
-            Some(saved) => (saved.position, saved.yaw, saved.pitch, saved.game_mode),
-            None => (self.spawn, 0.0, 0.0, self.config.game_mode),
-        };
+        let data = saved.unwrap_or_else(|| PlayerData::new(self.spawn, self.config.game_mode));
+        let position = data.position;
         // Vanilla uses the smaller of the server's and the client's distance.
         let view_distance = match join.settings.view_distance {
             0 => self.config.view_distance,
@@ -301,10 +303,11 @@ impl Game {
         };
         let spawn = Spawn {
             entity_id,
-            game_mode,
+            game_mode: data.game_mode,
+            flying: data.flying,
             position,
-            yaw,
-            pitch,
+            yaw: data.yaw,
+            pitch: data.pitch,
             teleport_id,
             view_distance,
             max_players: self.config.max_players as u32,
@@ -347,23 +350,25 @@ impl Game {
                 awaiting_teleport: Some(teleport_id),
                 next_teleport_id: teleport_id,
                 position,
-                yaw,
-                pitch,
-                game_mode,
-                flying: game_mode == GameMode::Spectator,
+                yaw: data.yaw,
+                pitch: data.pitch,
+                game_mode: data.game_mode,
+                flying: data.flying,
                 speed: NORMAL_SPEED,
-                inventory: PlayerInventory::new(),
+                health: health::Health::restored(&data, position[1]),
+                inventory: data.inventory,
+                kept: data.kept,
                 view: View::new(chunk_of(position[0], position[2]), view_distance),
                 entity_id,
                 on_ground: false,
                 moved: false,
                 seen: HashSet::new(),
-                health: health::Health::default(),
             },
         );
         self.online.store(self.players.len(), Ordering::Relaxed);
         self.announce(id);
         self.send_permission_level(id);
+        self.send_inventory(id);
         self.send_health(id);
     }
 

@@ -19,22 +19,15 @@ use super::movement::in_world;
 use crate::commands::TargetSelector;
 use crate::item::ItemStack;
 use crate::java_packets::play::clientbound;
-use crate::java_wire::put_varint;
 use crate::net::crypto::random_bytes;
 use crate::net::framing::Packet;
 use crate::net::identity::offline_uuid;
-use crate::protocol::slot::encode_slot;
 use crate::server::connection::{ConnectionId, Outgoing};
 use crate::server::join::{GameMode, abilities, ability, set_time, teleport};
 use crate::server::world::view::chunk_of;
-use crate::world::inventory::{
-    HOTBAR_SLOT_COUNT, PlayerInventory, TOTAL_SLOTS, WINDOW_HOTBAR_SLOTS,
-};
 
 /// Game Event 3: the player's game mode changed.
 pub const GAME_EVENT_CHANGE_GAME_MODE: u8 = 3;
-/// Player inventory window id.
-pub const PLAYER_WINDOW: u32 = 0;
 /// Reason given to a kicked player when the operator names none (vanilla's
 /// default).
 pub const DEFAULT_KICK_REASON: &str = "Kicked by an operator";
@@ -330,7 +323,7 @@ impl Game {
             let Some(player) = self.players.get_mut(&id) else {
                 continue;
             };
-            let before: Vec<Option<ItemStack>> = player.inventory.slots().to_vec();
+            let before = player.slots();
             let mut remaining = count;
             while remaining > 0 {
                 let size = remaining.min(u32::from(max_stack)) as u16;
@@ -348,13 +341,7 @@ impl Game {
                 }
             }
             let given = count - remaining;
-            sync_changed_slots(
-                &player.inventory,
-                &player.handle,
-                &before,
-                &self.ids,
-                &self.dynamic_ids,
-            );
+            player.sync_changed_slots(&before, &self.ids, &self.dynamic_ids);
             let name = player.profile.name.clone();
             lines.push(if remaining == 0 {
                 format!("Gave {given} [{item}] to {name}")
@@ -427,39 +414,5 @@ fn mode_name(mode: GameMode) -> &'static str {
         GameMode::Creative => "Creative Mode",
         GameMode::Adventure => "Adventure Mode",
         GameMode::Spectator => "Spectator Mode",
-    }
-}
-
-/// Sends Set Container Slot for every inventory slot that changed.
-pub(super) fn sync_changed_slots(
-    inventory: &PlayerInventory,
-    handle: &crate::server::connection::ConnectionHandle,
-    before: &[Option<ItemStack>],
-    ids: &crate::protocol::ids::ProtocolIds,
-    dynamic: &crate::protocol::ids::DynamicRegistryIds,
-) {
-    let state_id = inventory.revision() as u32;
-    for index in TOTAL_SLOTS {
-        let now = inventory.get_slot(index).cloned();
-        if before.get(usize::from(index)).cloned().flatten() == now {
-            continue;
-        }
-        // Hotbar slots 0..=8 are window slots 36..=44; the main inventory
-        // keeps its numbers.
-        let window_slot = if usize::from(index) < HOTBAR_SLOT_COUNT {
-            *WINDOW_HOTBAR_SLOTS.start() + i16::from(index)
-        } else {
-            i16::from(index)
-        };
-        let mut body = Vec::new();
-        put_varint(PLAYER_WINDOW, &mut body);
-        put_varint(state_id, &mut body);
-        body.extend(window_slot.to_be_bytes());
-        if encode_slot(&now, ids, dynamic, &mut body).is_ok() {
-            handle.send(Outgoing::Packet(Packet {
-                id: clientbound::CONTAINER_SET_SLOT,
-                body,
-            }));
-        }
     }
 }

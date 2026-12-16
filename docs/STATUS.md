@@ -63,9 +63,10 @@ effort.
 
 - **Phase 3, survival basics.** Blocks mined in Survival drop what the official
   loot tables give, players pick items up, and health, fall and void damage,
-  death and respawning work. Not done: saving inventories and health (both
-  start afresh when a player joins), hunger, dig times, crafting and other
-  sources of damage.
+  death and respawning work. Inventories with armor and
+  off hand, the selected slot, health and food are saved in the official player
+  file format. Not done: putting armor on by hand, moving items in the inventory
+  window, experience, hunger, dig times, crafting and other sources of damage.
 
 - **Phase 5, vanilla-accurate terrain.** A new chunk engine generates the 26.3
   Overworld with caves, ores, trees, plants and light for the playable server

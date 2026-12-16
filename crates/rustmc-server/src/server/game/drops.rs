@@ -21,7 +21,6 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use super::Game;
-use super::command_run::sync_changed_slots;
 use crate::chunk_adapter::StateKind;
 use crate::item::ItemStack;
 use crate::java_packets::play::clientbound;
@@ -232,18 +231,12 @@ impl Game {
         else {
             return;
         };
-        let before = player.inventory.slots().to_vec();
+        let before = player.slots();
         let count = item.stack.count();
         let Ok(left) = player.inventory.grant_item(item.stack.clone()) else {
             return;
         };
-        sync_changed_slots(
-            &player.inventory,
-            &player.handle,
-            &before,
-            &self.ids,
-            &self.dynamic_ids,
-        );
+        player.sync_changed_slots(&before, &self.ids, &self.dynamic_ids);
         let taken = count - left;
         let collector_entity = player.entity_id;
         let mut collect = Vec::new();
