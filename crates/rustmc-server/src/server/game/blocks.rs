@@ -131,12 +131,16 @@ impl Game {
         if player.game_mode != GameMode::Creative {
             return Ok(());
         }
-        player
+        let dropped = player
             .inventory
             .apply_creative_slot(body, &self.ids, &self.dynamic_ids, |item| {
                 self.items.max_stack(item)
             })
-            .map_err(|_| MALFORMED)
+            .map_err(|_| MALFORMED)?;
+        if let Some(stack) = dropped {
+            self.creative_throw(id, stack);
+        }
+        Ok(())
     }
 
     /// Set Held Item: the selected hotbar slot.

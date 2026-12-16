@@ -1580,6 +1580,17 @@ Measured on the official 26.3 server with bots, as a black box.
   side.
 - **Velocities** in Spawn Entity use the compact vector described in
   `protocol/entity_spawn/velocity.rs`.
+- **Item entity metadata and creative drops.** Dropping a diamond sword with
+  Sharpness V, custom name `"Blade"`, and damage 12 sent `set_entity_data` with
+  index 8, type 7 (`Slot`), the full component-carrying `Slot` payload, and
+  `0xFF`. Sending `set_creative_mode_slot` with slot `-1` in Creative throws
+  the stack (40-tick pickup delay, empty and over-stacked items ignored,
+  ignored in Survival) subject to a per-player spam throttle: each accepted
+  drop adds 20 to a counter that decays by 1 per tick and permits a drop while
+  `counter + 20 < 1500` (measured: bursts of 100, 200, and 300 in one tick each
+  spawn 74 items without disconnecting; waiting 1 tick permits 1 more, then
+  steady-state 1 every 20 ticks; waiting 23, 43, and 103 ticks permits 2, 3,
+  and 6 drops; normal `Q`-drops do not affect this counter).
 
 ## Biome placement from the official report (16 December 2026)
 

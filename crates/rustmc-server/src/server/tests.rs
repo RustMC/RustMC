@@ -27,6 +27,7 @@ const MANIFEST: &str = r#"version = "26.3"
 "minecraft:worldgen/biome" = ["minecraft:plains"]
 "minecraft:damage_type" = ["minecraft:generic"]
 "minecraft:world_clock" = ["minecraft:overworld"]
+"minecraft:enchantment" = ["minecraft:sharpness"]
 "#;
 
 /// A provisioned-format registry table with exactly the default-terrain
@@ -60,10 +61,14 @@ const REGISTRIES_REPORT: &str = r#"{
         "minecraft:air": { "protocol_id": 0 },
         "minecraft:stone": { "protocol_id": 1 },
         "minecraft:dirt": { "protocol_id": 28 },
-        "minecraft:cobblestone": { "protocol_id": 35 }
+        "minecraft:cobblestone": { "protocol_id": 35 },
+        "minecraft:diamond_sword": { "protocol_id": 1050 }
     } },
     "minecraft:data_component_type": { "entries": {
-        "minecraft:max_stack_size": { "protocol_id": 1 }
+        "minecraft:max_stack_size": { "protocol_id": 1 },
+        "minecraft:damage": { "protocol_id": 3 },
+        "minecraft:custom_name": { "protocol_id": 6 },
+        "minecraft:enchantments": { "protocol_id": 13 }
     } },
     "minecraft:potion": { "entries": { "minecraft:water": { "protocol_id": 0 } } },
     "minecraft:mob_effect": { "entries": { "minecraft:speed": { "protocol_id": 0 } } },

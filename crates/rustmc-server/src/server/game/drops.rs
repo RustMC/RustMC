@@ -3,10 +3,12 @@
 //!
 //! Why: survival play depends on collecting what you mine.
 //! Done: loot rolled from the block's vanilla loot table with the held tool;
-//! item entities spawned for every viewer who has their chunk, flying, falling
-//! and sliding until they rest on a block; items thrown by players; pickup by Survival, Adventure and
-//! Creative players after a short delay into the first slots with room,
-//! with the Collect Item animation; despawn after five minutes.
+//! item entities spawned for every viewer who has their chunk, carrying the
+//! full item stack with its data components, flying, falling and sliding until
+//! they rest on a block; items thrown by players (including Creative mode drops
+//! outside the inventory, rate-limited as on the official server); pickup by
+//! Survival, Adventure and Creative players after a short delay into the first
+//! slots with room, with the Collect Item animation; despawn after five minutes.
 //! Not done: merging nearby stacks, block shapes other than the full cube,
 //! slippery ground, floating in water, hoppers.
 //!
@@ -14,10 +16,11 @@
 //! squared, drag 0.98, pickup delay 10 ticks for block drops, despawn after
 //! 6,000 ticks, the pickup box is the player's hitbox grown by 1 block
 //! horizontally and 0.5 vertically), `Entity metadata` (Item Entity index 8
-//! is the stack), `Java Edition protocol/Packets` (Spawn Entity, Set Entity
-//! Metadata, Pickup Item, Remove Entities, Teleport Entity). Starting speeds
-//! and places were measured on the official 26.3 server (docs/PROVENANCE.md,
-//! thrown items).
+//! is the stack, type 7 Slot), `Java Edition protocol/Packets` (Spawn Entity,
+//! Set Entity Metadata, Pickup Item, Remove Entities, Teleport Entity, Set
+//! Creative Mode Slot). Starting speeds, places, item metadata bytes and the
+//! creative drop throttle were measured on the official 26.3 server
+//! (docs/PROVENANCE.md).
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -31,9 +34,10 @@ use crate::loot::Context;
 use crate::net::crypto::random_bytes;
 use crate::net::framing::Packet;
 use crate::protocol::entity_spawn::{
-    EntityMetadataEntry, EntitySpawnFields, MetadataValue, RemoveEntitiesPacket,
-    SetEntityDataPacket, SlotData, SpawnEntityPacket,
+    EntitySpawnFields, METADATA_TERMINATOR, RemoveEntitiesPacket, SpawnEntityPacket,
 };
+use crate::protocol::ids::{DynamicRegistryIds, ProtocolIds};
+use crate::protocol::slot::encode_slot;
 use crate::server::connection::{ConnectionId, Outgoing};
 use crate::server::join::GameMode;
 use crate::server::world::view::chunk_of;
@@ -77,6 +81,27 @@ pub const PICKUP_REACH_VERTICAL: f64 = 0.5;
 pub const ITEM_HALF_SIZE: f64 = 0.125;
 /// Item Entity metadata index holding the stack.
 pub const METADATA_ITEM: u8 = 8;
+/// Entity metadata type ID for a `Slot` (minecraft.wiki `Entity metadata`, 26.3).
+const METADATA_TYPE_SLOT: u32 = 7;
+/// Per-drop cost added to the creative drop spam counter; the counter drops by
+/// 1 each tick and allows a drop while `counter + CREATIVE_DROP_COST <
+/// CREATIVE_DROP_LIMIT` (measured on official 26.3: 74 drops in one tick, then
+/// 1 every 20 ticks).
+pub const CREATIVE_DROP_COST: u32 = 20;
+/// Upper bound of the creative drop spam counter (measured on official 26.3).
+pub const CREATIVE_DROP_LIMIT: u32 = 1500;
+
+/// Checks and updates the creative drop throttle; returns `true` when the drop
+/// is allowed. Rejected drops leave the counter unchanged, matching official 26.3.
+pub(super) fn allow_creative_drop(counter: &mut u32) -> bool {
+    let next = counter.saturating_add(CREATIVE_DROP_COST);
+    if next < CREATIVE_DROP_LIMIT {
+        *counter = next;
+        true
+    } else {
+        false
+    }
+}
 
 /// One item entity.
 pub struct Dropped {
@@ -225,6 +250,18 @@ impl Game {
         self.add_item(stack, position, velocity, PICKUP_DELAY_TICKS);
     }
 
+    /// Throws a stack from Creative mode (Set Creative Mode Slot with slot -1),
+    /// subject to the official drop spam throttle.
+    pub(super) fn creative_throw(&mut self, id: ConnectionId, stack: ItemStack) {
+        let Some(player) = self.players.get_mut(&id) else {
+            return;
+        };
+        if player.health.dead || !allow_creative_drop(&mut player.creative_drop_spam) {
+            return;
+        }
+        self.throw(id, stack);
+    }
+
     /// Throws a stack the way a player looks.
     pub(super) fn throw(&mut self, id: ConnectionId, stack: ItemStack) {
         let Some(player) = self.players.get(&id) else {
@@ -278,6 +315,9 @@ impl Game {
 
     /// One tick of every item: falling, pickup, despawn and what viewers see.
     pub(super) fn tick_drops(&mut self) {
+        for player in self.players.values_mut() {
+            player.creative_drop_spam = player.creative_drop_spam.saturating_sub(1);
+        }
         let tables = Arc::clone(&self.source.tables);
         let mut gone = Vec::new();
         for item in self.drops.values_mut() {
@@ -359,6 +399,16 @@ impl Game {
             && let Ok((rest, _)) = item.stack.clone().split(left)
         {
             item.stack = rest;
+            if let Some(meta) =
+                item_metadata_packet(item.entity_id, &item.stack, &self.ids, &self.dynamic_ids)
+            {
+                let meta = Arc::new(meta);
+                for viewer in self.players.values() {
+                    if viewer.seen.contains(&entity_id) {
+                        viewer.handle.send(Outgoing::Shared(Arc::clone(&meta)));
+                    }
+                }
+            }
         }
     }
 
@@ -386,7 +436,7 @@ impl Game {
         };
         for item in self.drops.values_mut() {
             let chunk = chunk_of(item.position[0], item.position[2]);
-            let spawn = spawn_packets(item, entity_type, &self.ids);
+            let spawn = spawn_packets(item, entity_type, &self.ids, &self.dynamic_ids);
             let movement = item.moved.then(|| Arc::new(position_packet(item)));
             item.moved = false;
             for viewer in self.players.values_mut() {
@@ -423,11 +473,32 @@ fn in_pickup_box(player: [f64; 3], item: [f64; 3]) -> bool {
         && (bottom..=top).contains(&item[1])
 }
 
+/// Set Entity Data carrying an item entity's full stack (including data
+/// components) at metadata index 8 (`Slot`, type 7).
+fn item_metadata_packet(
+    entity_id: i32,
+    stack: &ItemStack,
+    ids: &ProtocolIds,
+    dynamic: &DynamicRegistryIds,
+) -> Option<Packet> {
+    let mut metadata_body = Vec::new();
+    put_varint(entity_id as u32, &mut metadata_body);
+    metadata_body.push(METADATA_ITEM);
+    put_varint(METADATA_TYPE_SLOT, &mut metadata_body);
+    encode_slot(&Some(stack.clone()), ids, dynamic, &mut metadata_body).ok()?;
+    metadata_body.push(METADATA_TERMINATOR);
+    Some(Packet {
+        id: clientbound::SET_ENTITY_DATA,
+        body: metadata_body,
+    })
+}
+
 /// Spawn Entity and the metadata carrying the stack.
 fn spawn_packets(
     item: &Dropped,
     entity_type: i32,
-    ids: &crate::protocol::ids::ProtocolIds,
+    ids: &ProtocolIds,
+    dynamic: &DynamicRegistryIds,
 ) -> Option<[Packet; 2]> {
     let spawn = SpawnEntityPacket::new(EntitySpawnFields {
         entity_id: item.entity_id,
@@ -443,27 +514,13 @@ fn spawn_packets(
     .with_velocity(item.velocity);
     let mut spawn_body = Vec::new();
     spawn.encode_payload(&mut spawn_body);
-    let metadata = SetEntityDataPacket {
-        entity_id: item.entity_id,
-        metadata: vec![EntityMetadataEntry::new(
-            METADATA_ITEM,
-            MetadataValue::Slot(SlotData {
-                item_id: i32::try_from(ids.item_id(item.stack.item())?).ok()?,
-                count: i32::from(item.stack.count()),
-            }),
-        )],
-    };
-    let mut metadata_body = Vec::new();
-    metadata.encode_payload(&mut metadata_body).ok()?;
+    let metadata = item_metadata_packet(item.entity_id, &item.stack, ids, dynamic)?;
     Some([
         Packet {
             id: clientbound::ADD_ENTITY,
             body: spawn_body,
         },
-        Packet {
-            id: clientbound::SET_ENTITY_DATA,
-            body: metadata_body,
-        },
+        metadata,
     ])
 }
 
@@ -504,5 +561,104 @@ mod tests {
         assert!(in_pickup_box(feet, [0.5, 63.5, 0.5]));
         assert!(!in_pickup_box(feet, [0.5, 62.9, 0.5]));
         assert!(in_pickup_box(feet, [0.5, 66.3, 0.5]));
+    }
+
+    #[test]
+    fn item_metadata_encodes_components_matching_official_26_3() {
+        use crate::item::ItemComponents;
+        use crate::java_wire::read_varint;
+        use crate::protocol::slot::decode_slot;
+
+        let report = r#"{
+            "minecraft:item": { "entries": {
+                "minecraft:diamond_sword": { "protocol_id": 1050 }
+            } },
+            "minecraft:data_component_type": { "entries": {
+                "minecraft:damage": { "protocol_id": 3 },
+                "minecraft:custom_name": { "protocol_id": 6 },
+                "minecraft:enchantments": { "protocol_id": 13 }
+            } },
+            "minecraft:potion": { "entries": {} },
+            "minecraft:mob_effect": { "entries": {} },
+            "minecraft:entity_type": { "entries": { "minecraft:item": { "protocol_id": 72 } } },
+            "minecraft:attribute": { "entries": {} }
+        }"#;
+        let ids = ProtocolIds::from_json_str(std::path::Path::new("r.json"), report).unwrap();
+        // Match the official 26.3 sharpness network id (33) by placing 33 placeholders before it.
+        let mut names: Vec<String> = (0..33).map(|i| format!("\"minecraft:e{i}\"")).collect();
+        names.push("\"minecraft:sharpness\"".to_owned());
+        let manifest_toml = format!(
+            "version = \"26.3\"\n[registries]\n\
+             \"minecraft:dimension_type\" = [\"minecraft:overworld\"]\n\
+             \"minecraft:worldgen/biome\" = [\"minecraft:plains\"]\n\
+             \"minecraft:damage_type\" = [\"minecraft:generic\"]\n\
+             \"minecraft:world_clock\" = [\"minecraft:overworld\"]\n\
+             \"minecraft:enchantment\" = [{}]\n",
+            names.join(", ")
+        );
+        let manifest = crate::preview_data::parse(&manifest_toml).unwrap();
+        let dynamic = DynamicRegistryIds::from_manifest(&manifest);
+
+        let components = ItemComponents::new()
+            .with_damage(12)
+            .with_custom_name("Blade")
+            .with_enchantment("minecraft:sharpness", 5)
+            .unwrap();
+        let stack = ItemStack::try_new("minecraft:diamond_sword", 1, 1)
+            .unwrap()
+            .with_components(components)
+            .unwrap();
+        let packet = item_metadata_packet(76, &stack, &ids, &dynamic).expect("metadata");
+        assert_eq!(packet.id, clientbound::SET_ENTITY_DATA);
+
+        let mut rest = packet.body.as_slice();
+        let (entity_id, n) = read_varint(rest).unwrap().unwrap();
+        assert_eq!(entity_id, 76);
+        rest = &rest[n..];
+        assert_eq!(rest[0], METADATA_ITEM);
+        assert_eq!(rest[1], METADATA_TYPE_SLOT as u8);
+        rest = &rest[2..];
+        let (decoded, consumed) = decode_slot(rest, &ids, &dynamic).unwrap();
+        let decoded = decoded.expect("non-empty stack");
+        assert_eq!(decoded.item(), "minecraft:diamond_sword");
+        assert_eq!(decoded.count(), 1);
+        assert_eq!(decoded.components().damage(), Some(12));
+        assert_eq!(decoded.components().custom_name(), Some("Blade"));
+        assert_eq!(
+            decoded
+                .components()
+                .enchantments()
+                .get("minecraft:sharpness"),
+            Some(&5)
+        );
+        assert_eq!(&rest[consumed..], &[METADATA_TERMINATOR]);
+    }
+
+    #[test]
+    fn creative_drop_throttle_matches_official_26_3_measurements() {
+        let mut spam = 0u32;
+        // Official 26.3 allows 74 drops in a single tick (74 * 20 = 1480 < 1500).
+        let burst: usize = (0..200).filter(|_| allow_creative_drop(&mut spam)).count();
+        assert_eq!(burst, 74);
+        assert_eq!(spam, 1480);
+
+        // Waiting 1 tick lets 1 drop through (1479 + 20 = 1499 < 1500), then steady state is 1 per 20 ticks.
+        spam = spam.saturating_sub(1);
+        assert_eq!((0..5).filter(|_| allow_creative_drop(&mut spam)).count(), 1);
+        assert_eq!(spam, 1499);
+        for _ in 0..19 {
+            spam = spam.saturating_sub(1);
+            assert!(!allow_creative_drop(&mut spam));
+        }
+        spam = spam.saturating_sub(1);
+        assert!(allow_creative_drop(&mut spam));
+
+        // Matches official measurements after a full burst (spam = 1480):
+        // 23 ticks -> 2 drops, 43 ticks -> 3 drops, 103 ticks -> 6 drops.
+        for (ticks, expected) in [(23u32, 2usize), (43, 3), (103, 6)] {
+            let mut s = 1480u32.saturating_sub(ticks);
+            let allowed = (0..20).filter(|_| allow_creative_drop(&mut s)).count();
+            assert_eq!(allowed, expected, "after {ticks} ticks");
+        }
     }
 }

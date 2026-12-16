@@ -118,6 +118,8 @@ struct Player {
     /// Entity ids of the other players spawned on this client.
     seen: HashSet<i32>,
     health: health::Health,
+    /// Creative-mode drop spam counter (decreases by 1 per tick).
+    creative_drop_spam: u32,
 }
 
 /// The world-owning game loop.
@@ -378,6 +380,7 @@ impl Game {
                 on_ground: false,
                 moved: false,
                 seen: HashSet::new(),
+                creative_drop_spam: 0,
             },
         );
         self.online.store(self.players.len(), Ordering::Relaxed);

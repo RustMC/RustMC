@@ -15,7 +15,7 @@
 
 use std::fmt;
 
-use crate::item::ItemStack;
+use crate::item::{ItemStack, ItemStackError};
 use crate::java_wire::read_i16_be;
 use crate::protocol::ids::{DynamicRegistryIds, ProtocolIds};
 use crate::protocol::slot::{SlotError, decode_slot};
@@ -247,8 +247,9 @@ impl PlayerInventory {
 
     /// Applies Set Creative Mode Slot: `Slot` (Short) then `Clicked Item`
     /// (Slot). Armor (`5..=8`), main inventory (`9..=35`), hotbar (`36..=44`) and
-    /// off-hand (`45`) window slots are stored; drops (`-1`) and crafting slots
-    /// are accepted and not stored. An item carrying a component RustMC does not model yet is
+    /// off-hand (`45`) window slots are stored; crafting slots are accepted and
+    /// not stored; a drop (`-1`) returns the decoded stack so the caller can
+    /// throw it. An item carrying a component RustMC does not model yet is
     /// valid creative input: the slot is cleared rather than the player kicked.
     ///
     /// Sources: minecraft.wiki `Java Edition protocol/Packets` (Set Creative
@@ -260,7 +261,7 @@ impl PlayerInventory {
         ids: &ProtocolIds,
         dynamic: &DynamicRegistryIds,
         max_stack: impl Fn(&str) -> Option<u16>,
-    ) -> Result<(), CreativeSlotError> {
+    ) -> Result<Option<ItemStack>, CreativeSlotError> {
         let (window_slot, rest) = read_i16_be(body).map_err(|_| CreativeSlotError::Malformed)?;
         if window_slot != WINDOW_CREATIVE_DROP_SLOT && !WINDOW_PLAYER_SLOTS.contains(&window_slot) {
             return Err(CreativeSlotError::Malformed);
@@ -268,6 +269,7 @@ impl PlayerInventory {
         let decoded = match decode_slot(rest, ids, dynamic) {
             Ok((stack, consumed)) if consumed == rest.len() => stack,
             Err(SlotError::UnsupportedComponent(_)) => None,
+            Err(SlotError::InvalidStack(ItemStackError::InvalidCount(_))) => return Ok(None),
             _ => return Err(CreativeSlotError::Malformed),
         };
         // The packet does not say how many fit in a stack; more than that is
@@ -275,20 +277,23 @@ impl PlayerInventory {
         let stack = match decoded {
             Some(stack) => {
                 let Some(max_stack) = max_stack(stack.item()) else {
-                    return Ok(());
+                    return Ok(None);
                 };
                 match stack.with_max_stack(max_stack) {
                     Ok(stack) => Some(stack),
-                    Err(_) => return Ok(()),
+                    Err(_) => return Ok(None),
                 }
             }
             None => None,
         };
+        if window_slot == WINDOW_CREATIVE_DROP_SLOT {
+            return Ok(stack);
+        }
         if let Some(index) = Self::window_slot_to_index(window_slot) {
             self.set_slot(index, stack)
                 .map_err(|_| CreativeSlotError::Malformed)?;
         }
-        Ok(())
+        Ok(None)
     }
 
     /// Gets a reference to the item stack at a protocol player inventory window
