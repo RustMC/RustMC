@@ -159,7 +159,8 @@ impl Engine {
             work: Condvar::new(),
         });
         let engine = Self { shared };
-        for index in 0..settings.workers {
+        // Without a worker, requests would wait for ever.
+        for index in 0..settings.workers.max(1) {
             let shared = Arc::clone(&engine.shared);
             thread::Builder::new()
                 .name(format!("worldgen-{index}"))
