@@ -859,6 +859,15 @@ fn operators_run_commands_others_are_refused_and_chat_reaches_everyone() {
         next_message(&mut guest),
         "You do not have permission to use /stop"
     );
+    // No way of writing it gets around the permission.
+    for hidden in [" stop", "/stop", " /stop", "//stop", "/ stop", "/ /stop"] {
+        run_command(&mut guest, hidden);
+        let reply = next_message(&mut guest);
+        assert!(
+            reply.starts_with("You do not have permission") || reply.starts_with("Unknown command"),
+            "{hidden:?}: {reply}"
+        );
+    }
     run_command(&mut guest, "list");
     assert_eq!(
         next_message(&mut guest),
@@ -875,6 +884,24 @@ fn operators_run_commands_others_are_refused_and_chat_reaches_everyone() {
     chat.push(0); // checksum
     op.send(play::serverbound::CHAT, &chat);
     assert!(next_message(&mut guest).contains("hello there"));
+
+    // Teleporting to a player takes their rotation as well.
+    let mut turned = 135.0f32.to_be_bytes().to_vec();
+    turned.extend(5.0f32.to_be_bytes());
+    turned.push(1);
+    guest.send(play::serverbound::MOVE_PLAYER_ROT, &turned);
+    run_command(&mut guest, "list");
+    expect_message(
+        &mut guest,
+        "There are 2 of a max of 2 players online: Admin, Guest",
+    );
+    run_command(&mut op, "tp Guest");
+    let teleport = receive_until(&mut op, play::clientbound::PLAYER_POSITION);
+    let (_, n) = read_varint(&teleport.body).unwrap().unwrap();
+    // The position and the velocity come first, three doubles each.
+    let rotation = &teleport.body[n + 48..n + 56];
+    assert_eq!(rotation[..4], 135.0f32.to_be_bytes());
+    assert_eq!(rotation[4..], 5.0f32.to_be_bytes());
 
     run_command(&mut op, "say building now");
     assert_eq!(next_message(&mut guest), "[Admin] building now");
@@ -894,6 +921,32 @@ fn operators_run_commands_others_are_refused_and_chat_reaches_everyone() {
         thread::sleep(Duration::from_millis(20));
     }
     assert!(thread.join().expect("join").is_ok());
+}
+
+#[test]
+fn names_that_differ_only_in_case_need_the_exact_spelling() {
+    let dir = temp_dir();
+    std::fs::create_dir_all(&dir).expect("dir");
+    let uuid = crate::net::identity::uuid_text(&offline_uuid("Alex"));
+    std::fs::write(
+        dir.join("ops.json"),
+        format!(r#"[{{"uuid":"{uuid}","name":"Alex","level":4,"bypassesPlayerLimit":false}}]"#),
+    )
+    .expect("ops");
+    let server = start_in(&dir, false, None);
+    let mut upper = join_playing(server.address, "Alex");
+    receive_until(&mut upper, play::clientbound::CHUNK_BATCH_FINISHED);
+    run_command(&mut upper, "gamemode creative ALEX");
+    expect_message(&mut upper, "Set game mode to Creative Mode for Alex");
+    let _lower = join_playing(server.address, "alex");
+    wait_for_online(server.address, 2);
+    run_command(&mut upper, "gamemode creative ALEX");
+    expect_message(
+        &mut upper,
+        "Several players are called ALEX; use the exact spelling",
+    );
+    run_command(&mut upper, "gamemode creative alex");
+    expect_message(&mut upper, "Set game mode to Creative Mode for alex");
 }
 
 #[test]

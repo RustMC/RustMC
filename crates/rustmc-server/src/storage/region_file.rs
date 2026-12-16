@@ -255,12 +255,20 @@ pub fn save_chunks(
     replace_atomically(path, &parts)
 }
 
+/// The directory that holds `path`; a bare file name is in the working
+/// directory.
+fn directory_of(path: &Path) -> io::Result<&Path> {
+    match path.parent() {
+        Some(parent) if parent.as_os_str().is_empty() => Ok(Path::new(".")),
+        Some(parent) => Ok(parent),
+        None => Err(invalid("path has no directory")),
+    }
+}
+
 /// Writes `parts` to `path` so that a crash leaves either the old file or the
 /// new one, never a mix.
 pub fn replace_atomically(path: &Path, parts: &[&[u8]]) -> io::Result<()> {
-    let directory = path
-        .parent()
-        .ok_or_else(|| invalid("path has no directory"))?;
+    let directory = directory_of(path)?;
     create_dir_durably(directory)?;
     let temporary = path.with_extension("tmp");
     {

@@ -134,6 +134,27 @@ impl Game {
         }
     }
 
+    /// The online player called `name`. Offline mode allows names that differ
+    /// only in case, so the exact spelling wins and a guess is refused.
+    fn named(&self, name: &str) -> Result<Option<ConnectionId>, String> {
+        let mut similar = Vec::new();
+        for (id, player) in &self.players {
+            if player.profile.name == name {
+                return Ok(Some(*id));
+            }
+            if player.profile.name.eq_ignore_ascii_case(name) {
+                similar.push(*id);
+            }
+        }
+        match similar.as_slice() {
+            [] => Ok(None),
+            [only] => Ok(Some(*only)),
+            _ => Err(format!(
+                "Several players are called {name}; use the exact spelling"
+            )),
+        }
+    }
+
     /// The players a selector names.
     fn resolve_targets(
         &self,
@@ -149,11 +170,7 @@ impl Game {
         let found = match selector {
             TargetSelector::AllPlayers => by_name.iter().map(|(_, id)| *id).collect(),
             TargetSelector::Self_ => vec![self.sender_player(sender)?],
-            TargetSelector::Named(name) => by_name
-                .iter()
-                .filter(|(other, _)| other.eq_ignore_ascii_case(name))
-                .map(|(_, id)| *id)
-                .collect(),
+            TargetSelector::Named(name) => self.named(name)?.into_iter().collect(),
             TargetSelector::NearestPlayer => {
                 let origin = self
                     .players
@@ -207,6 +224,7 @@ impl Game {
             Some(selector) => self.resolve_targets(sender, selector)?,
             None => vec![self.sender_player(sender)?],
         };
+        let mut rotation = None;
         let position = match destination {
             Destination::Player(selector) => {
                 let to = self.resolve_targets(sender, selector)?;
@@ -215,10 +233,9 @@ impl Game {
                         "Only one player is allowed, but the selector allows more".to_owned()
                     );
                 };
-                self.players
-                    .get(only)
-                    .map(|p| p.position)
-                    .ok_or("No player was found")?
+                let to = self.players.get(only).ok_or("No player was found")?;
+                rotation = Some((to.yaw, to.pitch));
+                to.position
             }
             Destination::Position(coordinates) => {
                 let origin = match sender {
@@ -238,6 +255,12 @@ impl Game {
         }
         let mut names = Vec::new();
         for id in targets {
+            // Going to a player also means looking the way they do.
+            if let Some((yaw, pitch)) = rotation
+                && let Some(player) = self.players.get_mut(&id)
+            {
+                (player.yaw, player.pitch) = (yaw, pitch);
+            }
             self.teleport_player(id, position);
             names.push(self.name_of(Sender::Player(id)));
         }
@@ -350,10 +373,9 @@ impl Game {
 
     fn op(&mut self, name: &str, grant: bool) -> Outcome {
         let online = self
-            .players
-            .iter()
-            .find(|(_, player)| player.profile.name.eq_ignore_ascii_case(name))
-            .map(|(id, player)| (*id, player.profile.uuid, player.profile.name.clone()));
+            .named(name)?
+            .and_then(|id| Some((id, self.players.get(&id)?)))
+            .map(|(id, player)| (id, player.profile.uuid, player.profile.name.clone()));
         let (id, uuid, name) = match online {
             Some((id, uuid, name)) => (Some(id), uuid, name),
             None if !self.config.online_mode => (None, offline_uuid(name), name.to_owned()),

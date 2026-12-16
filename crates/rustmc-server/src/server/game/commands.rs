@@ -69,6 +69,25 @@ pub enum Command {
     Stop,
 }
 
+impl Command {
+    /// The command's name in [`COMMANDS`], which decides who may run it.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Help => "help",
+            Self::List => "list",
+            Self::Say(_) => "say",
+            Self::GameMode { .. } => "gamemode",
+            Self::Teleport { .. } => "tp",
+            Self::Give { .. } => "give",
+            Self::Time(_) => "time",
+            Self::Kick { .. } => "kick",
+            Self::Op(_) => "op",
+            Self::Deop(_) => "deop",
+            Self::Stop => "stop",
+        }
+    }
+}
+
 /// Every command name with its required permission level and usage, in the
 /// order `help` lists them. Levels follow the vanilla command pages.
 pub const COMMANDS: [(&str, u8, &str); 11] = [

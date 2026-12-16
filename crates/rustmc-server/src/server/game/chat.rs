@@ -143,11 +143,18 @@ impl Game {
             "command",
             &[("sender", &self.name_of(sender)), ("command", &line)],
         );
+        let parsed = commands::parse(line);
+        // What was parsed decides, not the text: any difference between how
+        // the two are read would be a way around the check.
+        let name = match &parsed {
+            Ok(command) => command.name(),
+            Err(_) => name,
+        };
         let allowed = required_level(name).is_none_or(|level| self.level_of(sender) >= level);
         let reply = if !allowed {
             format!("You do not have permission to use /{name}")
         } else {
-            match commands::parse(line) {
+            match parsed {
                 Ok(command) => match self.execute(sender, command) {
                     Ok(text) | Err(text) => text,
                 },

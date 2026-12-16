@@ -168,3 +168,11 @@ fn external_gzip_and_uncompressed_chunks_are_read() {
         "a missing .mcc is an error"
     );
 }
+
+#[test]
+fn a_bare_file_name_is_in_the_working_directory() {
+    let directory = |path: &str| directory_of(Path::new(path)).ok().map(Path::to_path_buf);
+    assert_eq!(directory("ops.json"), Some(".".into()));
+    assert_eq!(directory("world/ops.json"), Some("world".into()));
+    assert_eq!(directory("/"), None);
+}

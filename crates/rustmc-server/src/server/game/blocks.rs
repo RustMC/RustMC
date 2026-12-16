@@ -223,7 +223,8 @@ impl Game {
             .store
             .block(target.0, target.1, target.2)
             .is_some_and(|current| self.source.tables.kind(current) == Some(StateKind::Air));
-        let allowed = state.is_some()
+        let allowed = matches!(player.game_mode, GameMode::Survival | GameMode::Creative)
+            && state.is_some()
             && clicked
             && free
             && within_reach(player.position, player.game_mode, action.pos)
