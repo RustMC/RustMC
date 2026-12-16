@@ -12,6 +12,7 @@
 use std::io::{self, Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpStream};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -51,22 +52,54 @@ pub struct ConnectionHandle {
     pub id: ConnectionId,
     pub peer: SocketAddr,
     outbound: SyncSender<Outgoing>,
+    /// Set once a packet did not fit into the queue.
+    behind: Arc<AtomicBool>,
+    /// Set when the queue had no room for the request to close.
+    abandoned: Arc<AtomicBool>,
 }
 
 impl ConnectionHandle {
-    /// Queues a packet without waiting. `false` means the client is not
-    /// keeping up or is gone; the caller should drop it.
-    pub fn send(&self, outgoing: Outgoing) -> bool {
-        match self.outbound.try_send(outgoing) {
-            Ok(()) => true,
-            Err(TrySendError::Full(_) | TrySendError::Disconnected(_)) => false,
+    fn new(id: ConnectionId, peer: SocketAddr, outbound: SyncSender<Outgoing>) -> Self {
+        Self {
+            id,
+            peer,
+            outbound,
+            behind: Arc::new(AtomicBool::new(false)),
+            abandoned: Arc::new(AtomicBool::new(false)),
         }
     }
 
-    /// Asks the writer to close the connection. A full queue means the
-    /// writer is stuck; dropping the last sender then ends it instead.
+    /// Queues a packet without waiting. `false` means the client is not
+    /// keeping up or is gone. Callers may ignore it: the game loop drops
+    /// every player whose connection `is_behind` on its next tick.
+    pub fn send(&self, outgoing: Outgoing) -> bool {
+        match self.outbound.try_send(outgoing) {
+            Ok(()) => true,
+            Err(TrySendError::Full(_)) => {
+                self.behind.store(true, Ordering::Relaxed);
+                false
+            }
+            // The reader reports a connection that is gone.
+            Err(TrySendError::Disconnected(_)) => false,
+        }
+    }
+
+    /// Whether a packet was lost, after which the client's view of the world
+    /// can no longer be trusted.
+    pub fn is_behind(&self) -> bool {
+        self.behind.load(Ordering::Relaxed)
+    }
+
+    /// Asks the writer to close the connection after what is queued. When
+    /// the queue is full, the reader shuts the socket down instead.
     pub fn close(&self) {
-        let _ = self.outbound.try_send(Outgoing::Close);
+        if let Err(TrySendError::Full(_)) = self.outbound.try_send(Outgoing::Close) {
+            self.abandoned.store(true, Ordering::Relaxed);
+        }
+    }
+
+    fn is_abandoned(&self) -> bool {
+        self.abandoned.load(Ordering::Relaxed)
     }
 }
 
@@ -108,7 +141,7 @@ pub fn spawn<G: Send + 'static>(
     stream.set_write_timeout(Some(WRITE_TIMEOUT))?;
     let write_stream = stream.try_clone()?;
     let (outbound, queue) = sync_channel(config.outbound_queue_packets);
-    let handle = ConnectionHandle { id, peer, outbound };
+    let handle = ConnectionHandle::new(id, peer, outbound);
     thread::Builder::new()
         .name(format!("conn-{id}-write"))
         .spawn(move || write_loop(write_stream, queue))?;
@@ -196,6 +229,10 @@ fn read_loop(
     let mut rate = RateLimit::new(config.read_bytes_per_second);
     let mut buffer = [0u8; READ_CHUNK];
     loop {
+        if handle.is_abandoned() {
+            let _ = stream.shutdown(Shutdown::Both);
+            return Err("client is not reading".to_owned());
+        }
         if login.is_some() && Instant::now() > deadline {
             return Err("login timed out".to_owned());
         }
@@ -264,5 +301,34 @@ fn queue(handle: &ConnectionHandle, outgoing: Outgoing) -> Result<(), String> {
         Ok(())
     } else {
         Err("client is not reading".to_owned())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_packet_lost_to_a_full_queue_marks_the_connection_for_good() {
+        let (outbound, queue) = sync_channel(1);
+        let handle = ConnectionHandle::new(1, SocketAddr::from(([127, 0, 0, 1], 1)), outbound);
+        assert!(handle.send(Outgoing::EnableCompression(0)));
+        assert!(!handle.is_behind());
+        assert!(!handle.send(Outgoing::EnableCompression(0)));
+        assert!(queue.try_recv().is_ok());
+        assert!(handle.send(Outgoing::EnableCompression(0)), "room again");
+        assert!(handle.clone().is_behind(), "but a packet is missing");
+    }
+
+    #[test]
+    fn closing_with_a_full_queue_leaves_the_socket_to_the_reader() {
+        let (outbound, queue) = sync_channel(1);
+        let handle = ConnectionHandle::new(1, SocketAddr::from(([127, 0, 0, 1], 1)), outbound);
+        handle.close();
+        assert!(matches!(queue.try_recv(), Ok(Outgoing::Close)));
+        assert!(!handle.is_abandoned(), "the writer closes it");
+        assert!(handle.send(Outgoing::EnableCompression(0)));
+        handle.close();
+        assert!(handle.clone().is_abandoned());
     }
 }
