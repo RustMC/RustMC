@@ -2,6 +2,7 @@
 //! a minimal client written from the same protocol facts.
 
 mod inventory;
+mod placement;
 mod speed;
 
 use std::io::{Read, Write};

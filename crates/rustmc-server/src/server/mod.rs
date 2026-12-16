@@ -15,6 +15,7 @@ pub mod launch;
 pub mod listener;
 pub mod log;
 pub mod ops;
+pub mod placement;
 pub mod world;
 
 use std::fmt;
@@ -156,6 +157,11 @@ pub fn run(
     };
     let ops =
         ops::Ops::load(&config.ops_file).map_err(|error| ServerError::Ops(error.to_string()))?;
+    let tags_root = config.loot_data.parent().unwrap_or(&config.worldgen_data);
+    let block_tags = match crate::vanilla::feature::BlockTags::load(tags_root) {
+        Ok(tags) if !tags.is_empty() => tags,
+        _ => crate::vanilla::feature::BlockTags::load(&config.worldgen_data).unwrap_or_default(),
+    };
     let key = Arc::new(ServerKey::generate().map_err(ServerError::Key)?);
     let verifier =
         verifier.unwrap_or_else(|| Arc::new(HttpSessionServer::new(&config.session_server)));
@@ -222,7 +228,12 @@ pub fn run(
             journal,
             level,
         },
-        game::Rules { ops, items, loot },
+        game::Rules {
+            ops,
+            items,
+            loot,
+            block_tags,
+        },
         ids,
     );
     game.recover(&replay, &queue)

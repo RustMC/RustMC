@@ -22,6 +22,7 @@ The first version people can download and play on.
 - The whole view is requested at once and chunk packets are compressed at the fast zlib level, so a view distance of 12 loads in about 0.6 s over loopback on the test laptop.
 - Fixed saved files becoming unreadable when they hold an empty list, as most player files and many chunks of the official server do.
 - Fixed names and signs with emoji being treated as damaged data.
+- Placed single blocks now get their vanilla state: `axis` on logs/pillars/chains, 4/5/6-way `facing`, `orientation`, stair and trapdoor `half`, slabs (including double-slab merges from either the slab or a neighbour), `face` on buttons/levers/grindstones, 16-way `rotation` on signs/banners/heads, `waterlogged` in water sources, wall and alternate-name items (wall torches/signs/banners/heads/corals, redstone, string, crops, cocoa, bamboo), and replacing `#minecraft:replaceable` blocks (with snow replaceable only at layer 1). 8,545 live placement cases matched the official 26.3 server with 0 differences.
 
 ## Before 0.1.0: preview runtime hardening
 

@@ -113,6 +113,7 @@ struct Player {
     view: View,
     entity_id: i32,
     on_ground: bool,
+    sneaking: bool,
     /// Moved since other players were last told.
     moved: bool,
     /// Entity ids of the other players spawned on this client.
@@ -133,6 +134,7 @@ pub struct Game {
     player_entity_type: Option<u32>,
     ops: Ops,
     items: ItemTable,
+    block_tags: crate::vanilla::feature::BlockTags,
     /// Set by `/stop`; the loop then shuts the server down.
     stop_requested: bool,
     tick_stats: stats::TickStats,
@@ -165,6 +167,7 @@ pub struct Rules {
     pub ops: Ops,
     pub items: ItemTable,
     pub loot: Option<LootTables>,
+    pub block_tags: crate::vanilla::feature::BlockTags,
 }
 
 /// The spawn point on the simple terrain, whose height is a formula.
@@ -203,6 +206,7 @@ impl Game {
             player_entity_type,
             ops: rules.ops,
             items: rules.items,
+            block_tags: rules.block_tags,
             stop_requested: false,
             tick_stats: stats::TickStats::default(),
             recent_ticks: about::RecentTicks::default(),
@@ -376,6 +380,7 @@ impl Game {
                 view: View::new(chunk_of(position[0], position[2]), view_distance),
                 entity_id,
                 on_ground: false,
+                sneaking: false,
                 moved: false,
                 seen: HashSet::new(),
             },
@@ -441,6 +446,13 @@ impl Game {
                 [flags] => {
                     let allowed = player.game_mode.ability_flags() & ability::ALLOW_FLYING != 0;
                     player.flying = allowed && flags & ability::FLYING != 0;
+                    Ok(())
+                }
+                _ => Err(reason::BAD_PACKET),
+            },
+            serverbound::PLAYER_INPUT => match body {
+                [flags] if flags & !0x7f == 0 => {
+                    player.sneaking = flags & 0x20 != 0;
                     Ok(())
                 }
                 _ => Err(reason::BAD_PACKET),
