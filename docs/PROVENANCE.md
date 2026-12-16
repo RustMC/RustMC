@@ -1589,3 +1589,13 @@ compared with the table captured in session 6: same order, same biomes, and ever
 parameter equal after multiplying by 10,000 and rounding. The server now reads the
 report, so operators need no captured table; the captured format is still read when
 present.
+
+## Items held at death (16 December 2026)
+
+Measured with a bot on the official 26.3 server: a player with 5 sand in the
+hotbar, 10 stone in the 2x2 grid and 7 dirt on the cursor was killed. After the
+respawn three item entities lay within 50 blocks, and two with
+`keep_inventory` on, when the sand stayed with the player. The grid and the
+cursor therefore always drop. The client was sent only the sand at the moment
+of death; the other two appeared by the respawn. RustMC drops all of them at
+the moment of death.

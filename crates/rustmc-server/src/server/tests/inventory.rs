@@ -101,3 +101,47 @@ fn items_the_selected_slot_and_health_survive_a_restart() {
     let left = f32::from_be_bytes(health.body[..4].try_into().expect("health"));
     assert!((15.0..20.0).contains(&left), "still hurt: {left}");
 }
+
+#[test]
+fn what_the_cursor_holds_drops_at_death() {
+    let dir = temp_dir();
+    std::fs::create_dir_all(&dir).expect("dir");
+    let uuid = crate::net::identity::uuid_text(&offline_uuid("Holder"));
+    std::fs::write(
+        dir.join("ops.json"),
+        format!(r#"[{{"uuid":"{uuid}","name":"Holder","level":4,"bypassesPlayerLimit":false}}]"#),
+    )
+    .expect("ops");
+    let server = start_in(&dir, false, None);
+    let mut client = join_playing(server.address, "Holder");
+    receive_until(&mut client, play::clientbound::CONTAINER_SET_CONTENT);
+    run_command(&mut client, "give @s stone 5");
+    receive_until(&mut client, play::clientbound::CONTAINER_SET_SLOT);
+    run_command(&mut client, "gamemode survival");
+    // A left click on the first hotbar slot, with no claims about the result.
+    let mut click = vec![0, 0];
+    click.extend(36i16.to_be_bytes());
+    click.extend([0, 0, 0, 0]);
+    client.send(play::serverbound::CONTAINER_CLICK, &click);
+    let content = receive_until(&mut client, play::clientbound::CONTAINER_SET_CONTENT);
+    let cursor = slots(&content)[46].clone().expect("on the cursor");
+    assert_eq!((cursor.item(), cursor.count()), ("minecraft:stone", 5));
+
+    run_command(&mut client, "tp @s 0.5 130 0.5");
+    receive_until(&mut client, play::clientbound::PLAYER_POSITION);
+    let mut confirmation = vec![2];
+    for value in [0.5f64, 130.0, 0.5] {
+        confirmation.extend(value.to_be_bytes());
+    }
+    confirmation.extend([0u8; 8]);
+    client.send(play::serverbound::ACCEPT_TELEPORTATION, &confirmation);
+    for step in 0..4 {
+        let y = 130.0 - 9.0 * f64::from(step);
+        move_to(&mut client, [0.5, y, 0.5], step == 3);
+    }
+    receive_until(&mut client, play::clientbound::PLAYER_COMBAT_KILL);
+    receive_until(&mut client, play::clientbound::ADD_ENTITY);
+    client.send(play::serverbound::CLIENT_COMMAND, &[0]);
+    let content = receive_until(&mut client, play::clientbound::CONTAINER_SET_CONTENT);
+    assert!(slots(&content).iter().all(Option::is_none));
+}

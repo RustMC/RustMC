@@ -124,7 +124,7 @@ pub fn load(path: &Path) -> Result<Properties, String> {
 }
 
 /// The last value of a key, as Java reads repeated ones.
-fn value<'a>(properties: &'a Properties, key: &str) -> &'a str {
+pub fn value<'a>(properties: &'a Properties, key: &str) -> &'a str {
     properties
         .iter()
         .rev()
