@@ -1,0 +1,333 @@
+//! The chunk engine: worker threads turning requests into finished chunks.
+//!
+//! Why: the game loop asks for positions and must never wait. The engine
+//! spreads the stages of all requested chunks over every core and hands back
+//! blocks and ready-to-send packets.
+//! Done: terrain, decoration, saved chunks in place of generated ones,
+//! light, encoding and delivery. Not done: nothing known.
+
+use std::path::Path;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::thread;
+
+use super::blocks::{BlockTable, State};
+use super::chunk::{MIN_Y, TerrainChunk, column};
+use super::decorate::Decorator;
+use super::encode::{EncodeScratch, encode};
+use super::light::{LightScratch, Shade, light_shades};
+use super::region::{Decoration, REGION_CHUNKS, Region, merge};
+use super::schedule::{Schedule, Stage, Task};
+use super::terrain::{Terrain, TerrainWorker};
+use crate::vanilla::feature::BlockTags;
+
+/// Finished pieces kept for chunks that may be asked for next to them.
+const KEPT_PIECES: usize = 1_024;
+
+/// Rings of chunks around the origin searched for a place to spawn.
+const SPAWN_SEARCH: i32 = 24;
+
+/// What an engine is built from.
+pub struct Settings<'a> {
+    /// Directory holding `data/` and `reports/` of the official generator.
+    pub data: &'a Path,
+    pub seed: i64,
+    pub workers: usize,
+    /// Network numbers of biomes by name, and how many the client knows.
+    pub biome_id: &'a dyn Fn(&str) -> Option<u16>,
+    pub biome_count: usize,
+}
+
+/// A chunk that was saved earlier.
+pub struct Saved {
+    /// Blocks in chunk cell order and network biome numbers.
+    pub cells: Vec<State>,
+    pub biomes: Vec<u16>,
+}
+
+/// What the save file says about a chunk.
+pub enum Lookup {
+    New,
+    Saved(Saved),
+    /// Unreadable: generated instead, and never to be written over.
+    Damaged,
+}
+
+/// A chunk ready to play in.
+pub struct Made {
+    pub x: i32,
+    pub z: i32,
+    pub finished: Arc<Finished>,
+    /// Body of the Level Chunk With Light packet.
+    pub packet: Vec<u8>,
+}
+
+/// The final blocks of a chunk.
+pub struct Finished {
+    pub cells: Vec<State>,
+    /// Network biome numbers.
+    pub biomes: Vec<u16>,
+    pub damaged: bool,
+    shade: Shade,
+}
+
+#[derive(Clone)]
+enum Piece {
+    Terrain(Arc<TerrainChunk>),
+    Decoration(Arc<Decoration>),
+    Finished(Arc<Finished>),
+}
+
+struct Progress {
+    schedule: Schedule<Piece>,
+    stopping: bool,
+}
+
+struct Shared {
+    terrain: Terrain,
+    decorator: Decorator,
+    seed: i64,
+    biome_ids: Vec<u16>,
+    biome_count: usize,
+    lookup: Box<dyn Fn(i32, i32) -> Lookup + Send + Sync>,
+    deliver: Box<dyn Fn(Made) + Send + Sync>,
+    state: Mutex<Progress>,
+    work: Condvar,
+}
+
+impl Shared {
+    fn state(&self) -> MutexGuard<'_, Progress> {
+        // Every change to the schedule completes before its lock is released.
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// Handle to the engine's workers; dropping it stops them.
+pub struct Engine {
+    shared: Arc<Shared>,
+}
+
+impl Engine {
+    /// Loads the data and starts the workers. `lookup` finds saved chunks and
+    /// `deliver` receives finished ones; both run on worker threads.
+    pub fn start(
+        settings: &Settings<'_>,
+        lookup: impl Fn(i32, i32) -> Lookup + Send + Sync + 'static,
+        deliver: impl Fn(Made) + Send + Sync + 'static,
+    ) -> Result<Self, String> {
+        let tags = BlockTags::load(settings.data).map_err(|error| error.to_string())?;
+        let report = settings.data.join("reports").join("blocks.json");
+        let blocks = Arc::new(BlockTable::load(&report, tags).map_err(|error| error.to_string())?);
+        let terrain = Terrain::load(settings.data, blocks, settings.seed)?;
+        let biome_ids = terrain
+            .biomes
+            .names
+            .iter()
+            .map(|name| {
+                (settings.biome_id)(name).ok_or_else(|| format!("the client has no biome {name}"))
+            })
+            .collect::<Result<_, _>>()?;
+        let decorator = Decorator::load(settings.data, &terrain.blocks, &terrain.biomes.names)?;
+        let shared = Arc::new(Shared {
+            terrain,
+            decorator,
+            seed: settings.seed,
+            biome_ids,
+            biome_count: settings.biome_count,
+            lookup: Box::new(lookup),
+            deliver: Box::new(deliver),
+            state: Mutex::new(Progress {
+                schedule: Schedule::new(KEPT_PIECES),
+                stopping: false,
+            }),
+            work: Condvar::new(),
+        });
+        let engine = Self { shared };
+        for index in 0..settings.workers {
+            let shared = Arc::clone(&engine.shared);
+            thread::Builder::new()
+                .name(format!("worldgen-{index}"))
+                .spawn(move || run(&shared))
+                .map_err(|error| error.to_string())?;
+        }
+        Ok(engine)
+    }
+
+    pub fn blocks(&self) -> &Arc<BlockTable> {
+        &self.shared.terrain.blocks
+    }
+
+    /// The chunk nearest to the origin whose middle is dry land.
+    pub fn dry_chunk(&self) -> Option<(i32, i32)> {
+        let terrain = &self.shared.terrain;
+        let mut worker = TerrainWorker::new(terrain);
+        (0..SPAWN_SEARCH).find_map(|ring: i32| {
+            let edge = (-ring..=ring).flat_map(|z| (-ring..=ring).map(move |x| (x, z)));
+            edge.filter(|(x, z)| x.abs().max(z.abs()) == ring)
+                .find(|(x, z)| {
+                    let chunk = worker.generate(*x, *z);
+                    let top = i32::from(chunk.surface[column(8, 8)]) - 1;
+                    top >= MIN_Y
+                        && terrain.blocks.name(chunk.get(8, top, 8)) == "minecraft:grass_block"
+                })
+        })
+    }
+
+    /// Asks for chunks, most wanted first. Never blocks on generation.
+    pub fn ask(&self, positions: &[(i32, i32)]) {
+        let mut state = self.shared.state();
+        for position in positions {
+            state.schedule.ask(*position);
+        }
+        drop(state);
+        self.shared.work.notify_all();
+    }
+}
+
+impl Drop for Engine {
+    fn drop(&mut self) {
+        // Workers are not waited for: one may be blocked delivering to a
+        // receiver that only goes away after this.
+        self.shared.state().stopping = true;
+        self.shared.work.notify_all();
+    }
+}
+
+/// One worker: takes ready tasks until the engine stops.
+fn run(shared: &Shared) {
+    let mut terrain = TerrainWorker::new(&shared.terrain);
+    let mut light = LightScratch::default();
+    let mut packets = EncodeScratch::new(&shared.terrain.blocks, shared.biome_count);
+    loop {
+        let task = {
+            let mut state = shared.state();
+            loop {
+                if state.stopping {
+                    return;
+                }
+                if let Some(task) = state.schedule.take() {
+                    break task;
+                }
+                state = shared
+                    .work
+                    .wait(state)
+                    .unwrap_or_else(PoisonError::into_inner);
+            }
+        };
+        let (position, stage) = (task.position, task.stage);
+        let made = perform(shared, &mut terrain, &mut light, &mut packets, task);
+        let woken = shared.state().schedule.finish(position, stage, made);
+        // This worker takes one of the new tasks itself.
+        for _ in 1..woken {
+            shared.work.notify_one();
+        }
+    }
+}
+
+fn perform(
+    shared: &Shared,
+    terrain: &mut TerrainWorker<'_>,
+    light: &mut LightScratch,
+    packets: &mut EncodeScratch,
+    task: Task<Piece>,
+) -> Option<Piece> {
+    let (x, z) = task.position;
+    match task.stage {
+        Stage::Terrain => Some(Piece::Terrain(Arc::new(terrain.generate(x, z)))),
+        Stage::Decorate => {
+            let chunks: Vec<&TerrainChunk> =
+                task.inputs.iter().filter_map(Piece::terrain).collect();
+            let region = Region::new(&shared.terrain.blocks, chunks.try_into().ok()?);
+            let decoration = shared.decorator.decorate(region, shared.seed);
+            Some(Piece::Decoration(Arc::new(decoration)))
+        }
+        Stage::Finish => Some(Piece::Finished(Arc::new(finish(
+            shared,
+            x,
+            z,
+            &task.inputs,
+        )?))),
+        Stage::Send => {
+            let chunks: Vec<&Arc<Finished>> =
+                task.inputs.iter().filter_map(Piece::finished).collect();
+            let around: [&Arc<Finished>; REGION_CHUNKS] = chunks.try_into().ok()?;
+            let lit = light_shades(around.map(|chunk| &chunk.shade), light);
+            let own = around[REGION_CHUNKS / 2];
+            let mut packet = Vec::with_capacity(96 * 1024);
+            encode(
+                &shared.terrain.blocks,
+                x,
+                z,
+                &own.cells,
+                &own.biomes,
+                &lit,
+                packets,
+                &mut packet,
+            );
+            (shared.deliver)(Made {
+                x,
+                z,
+                finished: Arc::clone(own),
+                packet,
+            });
+            None
+        }
+    }
+}
+
+fn finish(shared: &Shared, x: i32, z: i32, inputs: &[Piece]) -> Option<Finished> {
+    let blocks = &shared.terrain.blocks;
+    let damaged = match (shared.lookup)(x, z) {
+        Lookup::Saved(saved) => {
+            let shade = Shade::of(blocks, &saved.cells);
+            return Some(Finished {
+                cells: saved.cells,
+                biomes: saved.biomes,
+                damaged: false,
+                shade,
+            });
+        }
+        Lookup::Damaged => true,
+        Lookup::New => false,
+    };
+    let terrain = inputs.first()?.terrain()?;
+    let decorations: Vec<&Decoration> = inputs.iter().filter_map(Piece::decoration).collect();
+    let cells = merge(blocks, terrain, decorations.try_into().ok()?);
+    let biomes = terrain
+        .biomes
+        .iter()
+        .map(|biome| shared.biome_ids[usize::from(*biome)])
+        .collect();
+    let shade = Shade::of(blocks, &cells);
+    Some(Finished {
+        cells,
+        biomes,
+        damaged,
+        shade,
+    })
+}
+
+impl Piece {
+    fn terrain(&self) -> Option<&TerrainChunk> {
+        match self {
+            Self::Terrain(chunk) => Some(chunk),
+            _ => None,
+        }
+    }
+
+    fn decoration(&self) -> Option<&Decoration> {
+        match self {
+            Self::Decoration(decoration) => Some(decoration),
+            _ => None,
+        }
+    }
+
+    fn finished(&self) -> Option<&Arc<Finished>> {
+        match self {
+            Self::Finished(chunk) => Some(chunk),
+            _ => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -23,12 +23,17 @@ pub mod carve;
 pub mod chunk;
 pub mod climate;
 pub mod decorate;
+pub mod encode;
+pub mod engine;
+pub mod light;
 pub mod noise;
 pub mod program;
 pub mod region;
+pub mod schedule;
 pub mod surface;
 pub mod terrain;
 
 pub use blocks::{BlockTable, State};
 pub use chunk::{HEIGHT, MAX_Y, MIN_Y, TerrainChunk};
+pub use engine::{Engine, Made, Saved, Settings};
 pub use region::Region;
