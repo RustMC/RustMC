@@ -41,7 +41,7 @@ use super::world::view::{View, chunk_of};
 use super::world::workers::ColumnSource;
 use crate::discovery_java::keepalive::KeepAliveTracker;
 use crate::java_packets::play::{clientbound, serverbound};
-use crate::java_wire::{put_nbt_text, read_f32_be, read_varint};
+use crate::java_wire::{put_nbt_text, read_f32_be};
 use crate::loot::LootTables;
 use crate::net::crypto::random_bytes;
 use crate::net::framing::Packet;
@@ -49,6 +49,7 @@ use crate::net::identity::{GameProfile, uuid_text};
 use crate::net::login::JoinRequest;
 use crate::preview_data::RegistryManifest;
 use crate::protocol::ids::{DynamicRegistryIds, ProtocolIds};
+use crate::protocol::movement::AcceptTeleportation;
 use crate::storage::journal::Journal;
 use crate::storage::world_files::LevelData;
 use crate::vanilla::random::RandomSource;
@@ -388,14 +389,14 @@ impl Game {
                     .map_err(|_| reason::TIMED_OUT),
                 Err(_) => Err(reason::BAD_PACKET),
             },
-            serverbound::ACCEPT_TELEPORTATION => match read_varint(body) {
-                Ok(Some((teleport, n))) if n == body.len() => {
-                    if player.awaiting_teleport == Some(teleport) {
+            serverbound::ACCEPT_TELEPORTATION => match AcceptTeleportation::decode(body) {
+                Ok(confirmed) => {
+                    if player.awaiting_teleport == u32::try_from(confirmed.teleport_id).ok() {
                         player.awaiting_teleport = None;
                     }
                     Ok(())
                 }
-                _ => Err(reason::BAD_PACKET),
+                Err(_) => Err(reason::BAD_PACKET),
             },
             serverbound::CHUNK_BATCH_RECEIVED => match read_f32_be(body) {
                 Ok((rate, [])) => {

@@ -29,7 +29,9 @@ use crate::java_wire::{put_nbt_text, put_varint, read_varint};
 use crate::net::framing::Packet;
 use crate::protocol::entity_spawn::RemoveEntitiesPacket;
 use crate::server::connection::{ConnectionId, Outgoing};
-use crate::server::join::{GameMode, abilities, chunk_cache_center, respawn, set_time, teleport};
+use crate::server::join::{
+    GameMode, abilities, chunk_cache_center, respawn, set_time, teleport, wait_for_chunks,
+};
 use crate::server::world::terrain::surface_y;
 use crate::server::world::view::{View, chunk_of};
 
@@ -272,6 +274,7 @@ impl Game {
             packets.push(time);
         }
         packets.push(chunk_cache_center(center.0, center.1));
+        packets.push(wait_for_chunks());
         packets.push(teleport(teleport_id, spawn, player.yaw, player.pitch));
         for packet in packets {
             player.handle.send(Outgoing::Packet(packet));

@@ -4,6 +4,10 @@
 
 - Fixed saved files becoming unreadable when they hold an empty list, as most player files and many chunks of the official server do.
 - Fixed names and signs with emoji being treated as damaged data.
+## Unreleased — playable server
+
+- Fixed real 26.3 clients being disconnected after joining: the teleport confirmation is accepted in the form they send.
+- Fixed clients staying on the loading screen after a respawn.
 
 ## Unreleased — preview runtime hardening
 
