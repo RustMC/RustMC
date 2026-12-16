@@ -1,20 +1,30 @@
-name: Bug report
-description: Report reproducible RustMC scaffold behavior without secrets.
+name: Something is wrong
+description: RustMC crashes, or does something the official server does not.
+labels: [bug]
 body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you see, and what did you expect?
+    validations:
+      required: true
   - type: input
     id: version
     attributes:
       label: RustMC version or commit
     validations:
       required: true
-  - type: textarea
-    id: reproduce
+  - type: dropdown
+    id: system
     attributes:
-      label: Reproduction steps and expected/actual results
+      label: Where does the server run?
+      options: [Linux, Windows, macOS]
     validations:
       required: true
   - type: textarea
-    id: environment
+    id: log
     attributes:
-      label: OS, Rust toolchain, and relevant configuration fields
-      description: Remove secrets and private paths.
+      label: Server log
+      description: The last lines before the problem. Remove addresses and other private details.
+      render: text
