@@ -54,6 +54,8 @@ pub struct ConnectionHandle {
     outbound: SyncSender<Outgoing>,
     /// Set once a packet did not fit into the queue.
     behind: Arc<AtomicBool>,
+    /// Set when the queue had no room for the request to close.
+    abandoned: Arc<AtomicBool>,
 }
 
 impl ConnectionHandle {
@@ -63,6 +65,7 @@ impl ConnectionHandle {
             peer,
             outbound,
             behind: Arc::new(AtomicBool::new(false)),
+            abandoned: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -87,10 +90,16 @@ impl ConnectionHandle {
         self.behind.load(Ordering::Relaxed)
     }
 
-    /// Asks the writer to close the connection. A full queue means the
-    /// writer is stuck; dropping the last sender then ends it instead.
+    /// Asks the writer to close the connection after what is queued. When
+    /// the queue is full, the reader shuts the socket down instead.
     pub fn close(&self) {
-        let _ = self.outbound.try_send(Outgoing::Close);
+        if let Err(TrySendError::Full(_)) = self.outbound.try_send(Outgoing::Close) {
+            self.abandoned.store(true, Ordering::Relaxed);
+        }
+    }
+
+    fn is_abandoned(&self) -> bool {
+        self.abandoned.load(Ordering::Relaxed)
     }
 }
 
@@ -218,6 +227,10 @@ fn read_loop(
     let mut rate = RateLimit::new(config.read_bytes_per_second);
     let mut buffer = [0u8; READ_CHUNK];
     loop {
+        if handle.is_abandoned() {
+            let _ = stream.shutdown(Shutdown::Both);
+            return Err("client is not reading".to_owned());
+        }
         if login.is_some() && Instant::now() > deadline {
             return Err("login timed out".to_owned());
         }
@@ -303,5 +316,17 @@ mod tests {
         assert!(queue.try_recv().is_ok());
         assert!(handle.send(Outgoing::EnableCompression(0)), "room again");
         assert!(handle.clone().is_behind(), "but a packet is missing");
+    }
+
+    #[test]
+    fn closing_with_a_full_queue_leaves_the_socket_to_the_reader() {
+        let (outbound, queue) = sync_channel(1);
+        let handle = ConnectionHandle::new(1, SocketAddr::from(([127, 0, 0, 1], 1)), outbound);
+        handle.close();
+        assert!(matches!(queue.try_recv(), Ok(Outgoing::Close)));
+        assert!(!handle.is_abandoned(), "the writer closes it");
+        assert!(handle.send(Outgoing::EnableCompression(0)));
+        handle.close();
+        assert!(handle.clone().is_abandoned());
     }
 }

@@ -12,7 +12,9 @@
 //! Not done: dig times and tool rules (survival basics phase), placement
 //! states such as stair facing (the block's default state is placed),
 //! replacing grass and other replaceable blocks, items that place a block of
-//! another name, the off hand (its blocks are refused).
+//! another name, the off hand (its blocks are refused), and a check that
+//! nothing stands between the player and the block: a modified client can act
+//! through walls within reach.
 //!
 //! Sources: minecraft.wiki `Java Edition protocol/Packets` (Player Action,
 //! Use Item On, Set Creative Mode Slot, Set Held Item, Block Update,
