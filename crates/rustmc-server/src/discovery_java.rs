@@ -583,7 +583,8 @@ impl Session {
                             // creative slot packets remain bounded by frame/session limits and
                             // ignored.
                             if let Some(protocol_ids) = &self.protocol_ids {
-                                self.inventory
+                                let _ = self
+                                    .inventory
                                     .apply_creative_slot(
                                         body,
                                         protocol_ids,

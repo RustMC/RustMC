@@ -33,7 +33,7 @@ use crate::server::connection::{ConnectionId, Outgoing};
 use crate::server::join::GameMode;
 use crate::server::world::view::chunk_of;
 use crate::storage::journal::BlockEdit;
-use crate::world::inventory::{HOTBAR_SLOTS, OFF_HAND_SLOT};
+use crate::world::inventory::{CreativeChange, HOTBAR_SLOTS, OFF_HAND_SLOT};
 
 /// Eye height of a standing player.
 pub const EYE_HEIGHT: f64 = 1.62;
@@ -135,12 +135,18 @@ impl Game {
         if player.game_mode != GameMode::Creative {
             return Ok(());
         }
-        player
+        let change = player
             .inventory
             .apply_creative_slot(body, &self.ids, &self.dynamic_ids, |item| {
                 self.items.max_stack(item)
             })
-            .map_err(|_| MALFORMED)
+            .map_err(|_| MALFORMED)?;
+        match change {
+            CreativeChange::Done => {}
+            CreativeChange::Thrown(stack) => self.creative_throw(id, stack),
+            CreativeChange::Grid(slot, stack) => self.set_grid_slot(id, slot, stack),
+        }
+        Ok(())
     }
 
     /// Set Held Item: the selected hotbar slot.

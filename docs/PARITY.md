@@ -17,7 +17,7 @@ observations of real vanilla worlds; the methods and full numbers are in
 | Light of the playable server's vanilla terrain | partial | Sky and block light spread over 3x3 chunks, checked against an exhaustive reference in unit tests; seen in the 26.3 client | Slabs and stairs let light through; not compared with the official server's light values |
 | Default terrain of the playable server | not applicable | Original coordinate-derived terrain, not a vanilla imitation | Intentionally different from vanilla |
 | Items and data components | not started | Item stacks and the slot codec exist; no comparison recorded | |
-| Crafting, smelting, brewing | not started | Removed in Phase 0 until rebuilt against live play ([code review](history/code-review.md)) | |
+| Crafting, smelting, brewing | partial | Pure crafting matcher (`recipes`) compared against official 26.3 across all 1,242 data-driven crafting recipes (shaped, shapeless, transmute, dye, imbue): 1,242 / 1,242 matched (0 differences), plus measured special recipes (repair, leather dye, fireworks, book and map cloning, remainders) ([PROVENANCE.md](PROVENANCE.md)) | Banner duplicate, shield decoration, map extending, decorated pot, furnaces/smelting, stonecutting, smithing, and brewing are not implemented yet |
 | Food, health, damage | not started | | |
 | Tools and block drops | not started | | |
 | Enchantments | not started | | |

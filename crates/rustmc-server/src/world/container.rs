@@ -133,6 +133,14 @@ pub struct Drag {
     slots: Vec<usize>,
 }
 
+impl Drag {
+    /// Whether no drag is currently in progress.
+    #[must_use]
+    pub const fn is_idle(&self) -> bool {
+        self.kind.is_none()
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DragKind {
     /// Left button: spread the cursor evenly.

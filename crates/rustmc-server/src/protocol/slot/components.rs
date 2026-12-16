@@ -385,3 +385,252 @@ pub(super) fn decode_instrument(
         .ok_or(SlotError::UnknownInstrumentId(id))?;
     Ok((name.to_owned(), start_len - input.len()))
 }
+
+fn read_i32_be(input: &[u8]) -> Result<(i32, usize), SlotError> {
+    let (bytes, _) = input.split_first_chunk::<4>().ok_or(SlotError::Truncated)?;
+    Ok((i32::from_be_bytes(*bytes), 4))
+}
+
+fn read_slot_string(
+    input: &[u8],
+    component: &'static str,
+    max_chars: usize,
+) -> Result<(String, usize), SlotError> {
+    match java_wire::read_string(input, max_chars) {
+        Ok((text, rest)) => Ok((text.to_owned(), input.len() - rest.len())),
+        Err(WireError::Truncated) => Err(SlotError::Truncated),
+        Err(WireError::VarIntTooLong | WireError::NonCanonicalVarInt) => {
+            Err(SlotError::InvalidVarInt)
+        }
+        Err(_) => Err(SlotError::InvalidTextComponent {
+            component,
+            reason: "invalid wire string",
+        }),
+    }
+}
+
+pub(super) fn encode_firework_explosion(
+    explosion: &FireworkExplosion,
+    out: &mut Vec<u8>,
+) -> Result<(), SlotError> {
+    if explosion.colors.len() > MAX_FIREWORK_ENTRIES
+        || explosion.fade_colors.len() > MAX_FIREWORK_ENTRIES
+    {
+        return Err(SlotError::InvalidTextComponent {
+            component: COMPONENT_FIREWORK_EXPLOSION,
+            reason: "firework color list exceeds limit",
+        });
+    }
+    put_varint(explosion.shape.id(), out);
+    put_varint(explosion.colors.len() as u32, out);
+    for color in &explosion.colors {
+        out.extend_from_slice(&color.to_be_bytes());
+    }
+    put_varint(explosion.fade_colors.len() as u32, out);
+    for color in &explosion.fade_colors {
+        out.extend_from_slice(&color.to_be_bytes());
+    }
+    out.push(u8::from(explosion.has_trail));
+    out.push(u8::from(explosion.has_twinkle));
+    Ok(())
+}
+
+pub(super) fn decode_firework_explosion(
+    mut input: &[u8],
+) -> Result<(FireworkExplosion, usize), SlotError> {
+    let start_len = input.len();
+    let (shape_id, n) = read_slot_varint(input)?;
+    input = &input[n..];
+    let shape = FireworkShape::from_id(shape_id).ok_or(SlotError::InvalidTextComponent {
+        component: COMPONENT_FIREWORK_EXPLOSION,
+        reason: "invalid firework shape id",
+    })?;
+    let (color_count, n) = read_slot_varint(input)?;
+    input = &input[n..];
+    if color_count as usize > MAX_FIREWORK_ENTRIES {
+        return Err(SlotError::InvalidTextComponent {
+            component: COMPONENT_FIREWORK_EXPLOSION,
+            reason: "too many firework colors",
+        });
+    }
+    let mut colors = Vec::with_capacity(color_count as usize);
+    for _ in 0..color_count {
+        let (color, n) = read_i32_be(input)?;
+        input = &input[n..];
+        colors.push(color);
+    }
+    let (fade_count, n) = read_slot_varint(input)?;
+    input = &input[n..];
+    if fade_count as usize > MAX_FIREWORK_ENTRIES {
+        return Err(SlotError::InvalidTextComponent {
+            component: COMPONENT_FIREWORK_EXPLOSION,
+            reason: "too many firework fade colors",
+        });
+    }
+    let mut fade_colors = Vec::with_capacity(fade_count as usize);
+    for _ in 0..fade_count {
+        let (color, n) = read_i32_be(input)?;
+        input = &input[n..];
+        fade_colors.push(color);
+    }
+    let (has_trail, n) = read_bool(input)?;
+    input = &input[n..];
+    let (has_twinkle, n) = read_bool(input)?;
+    input = &input[n..];
+    Ok((
+        FireworkExplosion {
+            shape,
+            colors,
+            fade_colors,
+            has_trail,
+            has_twinkle,
+        },
+        start_len - input.len(),
+    ))
+}
+
+pub(super) fn encode_fireworks(fireworks: &Fireworks, out: &mut Vec<u8>) -> Result<(), SlotError> {
+    if fireworks.explosions.len() > MAX_FIREWORK_ENTRIES {
+        return Err(SlotError::InvalidTextComponent {
+            component: COMPONENT_FIREWORKS,
+            reason: "firework explosion list exceeds limit",
+        });
+    }
+    put_varint(u32::from(fireworks.flight_duration), out);
+    put_varint(fireworks.explosions.len() as u32, out);
+    for explosion in &fireworks.explosions {
+        encode_firework_explosion(explosion, out)?;
+    }
+    Ok(())
+}
+
+pub(super) fn decode_fireworks(mut input: &[u8]) -> Result<(Fireworks, usize), SlotError> {
+    let start_len = input.len();
+    let (flight_raw, n) = read_slot_varint(input)?;
+    input = &input[n..];
+    let flight_duration =
+        u8::try_from(flight_raw).map_err(|_| SlotError::InvalidTextComponent {
+            component: COMPONENT_FIREWORKS,
+            reason: "flight duration exceeds u8",
+        })?;
+    let (count, n) = read_slot_varint(input)?;
+    input = &input[n..];
+    if count as usize > MAX_FIREWORK_ENTRIES {
+        return Err(SlotError::InvalidTextComponent {
+            component: COMPONENT_FIREWORKS,
+            reason: "too many firework explosions",
+        });
+    }
+    let mut explosions = Vec::with_capacity(count as usize);
+    for _ in 0..count {
+        let (explosion, n) = decode_firework_explosion(input)?;
+        input = &input[n..];
+        explosions.push(explosion);
+    }
+    Ok((
+        Fireworks {
+            flight_duration,
+            explosions,
+        },
+        start_len - input.len(),
+    ))
+}
+
+pub(super) fn encode_written_book_content(
+    book: &WrittenBookContent,
+    out: &mut Vec<u8>,
+) -> Result<(), SlotError> {
+    if book.generation > MAX_BOOK_GENERATION || book.pages.len() > MAX_WRITTEN_BOOK_PAGES {
+        return Err(SlotError::InvalidTextComponent {
+            component: COMPONENT_WRITTEN_BOOK_CONTENT,
+            reason: "invalid written book generation or page count",
+        });
+    }
+    java_wire::put_string(&book.raw_title, out);
+    match &book.filtered_title {
+        Some(filtered) => {
+            out.push(1);
+            java_wire::put_string(filtered, out);
+        }
+        None => out.push(0),
+    }
+    java_wire::put_string(&book.author, out);
+    put_varint(book.generation, out);
+    put_varint(book.pages.len() as u32, out);
+    for page in &book.pages {
+        encode_text_component(COMPONENT_WRITTEN_BOOK_CONTENT, &page.raw, out)?;
+        match &page.filtered {
+            Some(filtered) => {
+                out.push(1);
+                encode_text_component(COMPONENT_WRITTEN_BOOK_CONTENT, filtered, out)?;
+            }
+            None => out.push(0),
+        }
+    }
+    out.push(u8::from(book.resolved));
+    Ok(())
+}
+
+pub(super) fn decode_written_book_content(
+    mut input: &[u8],
+) -> Result<(WrittenBookContent, usize), SlotError> {
+    const MAX_BOOK_STRING: usize = 32_767;
+    let start_len = input.len();
+    let (raw_title, n) = read_slot_string(input, COMPONENT_WRITTEN_BOOK_CONTENT, MAX_BOOK_STRING)?;
+    input = &input[n..];
+    let (has_filtered_title, n) = read_bool(input)?;
+    input = &input[n..];
+    let filtered_title = if has_filtered_title {
+        let (title, n) = read_slot_string(input, COMPONENT_WRITTEN_BOOK_CONTENT, MAX_BOOK_STRING)?;
+        input = &input[n..];
+        Some(title)
+    } else {
+        None
+    };
+    let (author, n) = read_slot_string(input, COMPONENT_WRITTEN_BOOK_CONTENT, MAX_BOOK_STRING)?;
+    input = &input[n..];
+    let (generation, n) = read_slot_varint(input)?;
+    input = &input[n..];
+    if generation > MAX_BOOK_GENERATION {
+        return Err(SlotError::InvalidTextComponent {
+            component: COMPONENT_WRITTEN_BOOK_CONTENT,
+            reason: "written book generation exceeds 3",
+        });
+    }
+    let (page_count, n) = read_slot_varint(input)?;
+    input = &input[n..];
+    if page_count as usize > MAX_WRITTEN_BOOK_PAGES {
+        return Err(SlotError::InvalidTextComponent {
+            component: COMPONENT_WRITTEN_BOOK_CONTENT,
+            reason: "too many written book pages",
+        });
+    }
+    let mut pages = Vec::with_capacity(page_count as usize);
+    for _ in 0..page_count {
+        let (raw, n) = decode_text_component(input, COMPONENT_WRITTEN_BOOK_CONTENT)?;
+        input = &input[n..];
+        let (has_filtered, n) = read_bool(input)?;
+        input = &input[n..];
+        let filtered = if has_filtered {
+            let (text, n) = decode_text_component(input, COMPONENT_WRITTEN_BOOK_CONTENT)?;
+            input = &input[n..];
+            Some(text)
+        } else {
+            None
+        };
+        pages.push(WrittenBookPage { raw, filtered });
+    }
+    let (resolved, n) = read_bool(input)?;
+    input = &input[n..];
+    Ok((
+        WrittenBookContent {
+            raw_title,
+            filtered_title,
+            author,
+            generation,
+            pages,
+            resolved,
+        },
+        start_len - input.len(),
+    ))
+}

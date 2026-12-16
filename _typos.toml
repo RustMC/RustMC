@@ -10,3 +10,7 @@ ba = "ba"
 stone_ore_replaceables = "stone_ore_replaceables"
 deepslate_ore_replaceables = "deepslate_ore_replaceables"
 height_specific_ore_replaceables = "height_specific_ore_replaceables"
+
+[default.extend-words]
+# The spelling of an official item tag.
+clonable = "clonable"

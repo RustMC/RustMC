@@ -7,9 +7,10 @@ use crate::protocol::slot::{decode_slot, encode_slot};
 
 fn ids() -> (ProtocolIds, DynamicRegistryIds) {
     let path = std::path::Path::new("r.json");
+    let manifest = crate::preview_data::parse(MANIFEST).expect("manifest");
     (
         ProtocolIds::from_json_str(path, REGISTRIES_REPORT).expect("ids"),
-        DynamicRegistryIds::default(),
+        DynamicRegistryIds::from_manifest(&manifest),
     )
 }
 
@@ -100,4 +101,168 @@ fn items_the_selected_slot_and_health_survive_a_restart() {
     let health = receive_until(&mut client, play::clientbound::SET_HEALTH);
     let left = f32::from_be_bytes(health.body[..4].try_into().expect("health"));
     assert!((15.0..20.0).contains(&left), "still hurt: {left}");
+}
+
+#[test]
+fn dropped_items_send_full_components_and_creative_drop_throws_with_limit() {
+    use crate::item::ItemComponents;
+    use crate::protocol::entity_spawn::METADATA_TERMINATOR;
+
+    let server = start(false, None);
+    let mut client = join_playing(server.address, "Dropper");
+    // Wait until chunks around spawn have been sent so item entities are visible.
+    receive_until(&mut client, play::clientbound::CHUNK_BATCH_FINISHED);
+    client.send(
+        play::serverbound::CHUNK_BATCH_RECEIVED,
+        &20.0f32.to_be_bytes(),
+    );
+
+    let (ids, dynamic) = ids();
+    let sword = ItemStack::try_new("minecraft:diamond_sword", 1, 1)
+        .expect("sword")
+        .with_components(
+            ItemComponents::new()
+                .with_damage(12)
+                .with_custom_name("Blade")
+                .with_enchantment("minecraft:sharpness", 5)
+                .expect("sharpness"),
+        )
+        .expect("components");
+
+    // #178 + #177: creative drop (slot -1) throws the stack, and its entity
+    // metadata carries every component.
+    let mut drop_sword = (-1i16).to_be_bytes().to_vec();
+    encode_slot(&Some(sword), &ids, &dynamic, &mut drop_sword).expect("slot");
+    client.send(play::serverbound::SET_CREATIVE_MODE_SLOT, &drop_sword);
+
+    let spawn = receive_until(&mut client, play::clientbound::ADD_ENTITY);
+    let (entity_id, _) = read_varint(&spawn.body).unwrap().unwrap();
+    let meta = receive_until(&mut client, play::clientbound::SET_ENTITY_DATA);
+    let mut rest = meta.body.as_slice();
+    let (meta_id, n) = read_varint(rest).unwrap().unwrap();
+    assert_eq!(meta_id, entity_id);
+    rest = &rest[n..];
+    assert_eq!(rest[0], 8); // item entity stack metadata index
+    assert_eq!(rest[1], 7); // Slot metadata type
+    let (decoded, consumed) = decode_slot(&rest[2..], &ids, &dynamic).expect("slot");
+    let decoded = decoded.expect("dropped sword");
+    assert_eq!(decoded.item(), "minecraft:diamond_sword");
+    assert_eq!(decoded.count(), 1);
+    assert_eq!(decoded.components().damage(), Some(12));
+    assert_eq!(decoded.components().custom_name(), Some("Blade"));
+    assert_eq!(
+        decoded
+            .components()
+            .enchantments()
+            .get("minecraft:sharpness"),
+        Some(&5)
+    );
+    assert_eq!(&rest[2 + consumed..], &[METADATA_TERMINATOR]);
+
+    // #178 throttle: sending 80 more creative drops immediately cannot exceed
+    // 74 total in the initial burst (1 already sent above -> at most 73 more).
+    let stone = ItemStack::try_new("minecraft:stone", 1, 64).expect("stone");
+    let mut drop_stone = (-1i16).to_be_bytes().to_vec();
+    encode_slot(&Some(stone), &ids, &dynamic, &mut drop_stone).expect("slot");
+    for _ in 0..80 {
+        client.send(play::serverbound::SET_CREATIVE_MODE_SLOT, &drop_stone);
+    }
+    let mut spawned = 0usize;
+    let deadline = std::time::Instant::now() + Duration::from_millis(400);
+    client
+        .stream
+        .set_read_timeout(Some(Duration::from_millis(50)))
+        .expect("timeout");
+    while std::time::Instant::now() < deadline {
+        if let Some(packet) = try_receive(&mut client)
+            && packet.id == play::clientbound::ADD_ENTITY
+        {
+            spawned += 1;
+        }
+    }
+    // 1 already dropped + 73 in the burst, plus at most a few recovered during the 400ms read window.
+    assert!(
+        (73..=75).contains(&spawned),
+        "expected throttled burst near 73, got {spawned}"
+    );
+}
+
+fn try_receive(client: &mut Client) -> Option<Packet> {
+    let mut buf = [0u8; 4096];
+    loop {
+        if let Some(packet) = client.decoder.next_packet().ok().flatten() {
+            return Some(packet);
+        }
+        match client.stream.read(&mut buf) {
+            Ok(0) => return None,
+            Ok(n) => {
+                client.decoder.push(&buf[..n]).ok()?;
+            }
+            Err(_) => return None,
+        }
+    }
+}
+
+#[test]
+fn what_the_cursor_holds_drops_at_death() {
+    let dir = temp_dir();
+    std::fs::create_dir_all(&dir).expect("dir");
+    let uuid = crate::net::identity::uuid_text(&offline_uuid("Holder"));
+    std::fs::write(
+        dir.join("ops.json"),
+        format!(r#"[{{"uuid":"{uuid}","name":"Holder","level":4,"bypassesPlayerLimit":false}}]"#),
+    )
+    .expect("ops");
+    let server = start_in(&dir, false, None);
+    let mut client = join_playing(server.address, "Holder");
+    receive_until(&mut client, play::clientbound::CONTAINER_SET_CONTENT);
+    run_command(&mut client, "give @s stone 5");
+    receive_until(&mut client, play::clientbound::CONTAINER_SET_SLOT);
+    run_command(&mut client, "gamemode survival");
+    // A left click on the first hotbar slot, with no claims about the result.
+    let mut click = vec![0, 0];
+    click.extend(36i16.to_be_bytes());
+    click.extend([0, 0, 0, 0]);
+    client.send(play::serverbound::CONTAINER_CLICK, &click);
+    let content = receive_until(&mut client, play::clientbound::CONTAINER_SET_CONTENT);
+    let cursor = slots(&content)[46].clone().expect("on the cursor");
+    assert_eq!((cursor.item(), cursor.count()), ("minecraft:stone", 5));
+
+    run_command(&mut client, "tp @s 0.5 130 0.5");
+    receive_until(&mut client, play::clientbound::PLAYER_POSITION);
+    let mut confirmation = vec![2];
+    for value in [0.5f64, 130.0, 0.5] {
+        confirmation.extend(value.to_be_bytes());
+    }
+    confirmation.extend([0u8; 8]);
+    client.send(play::serverbound::ACCEPT_TELEPORTATION, &confirmation);
+    for step in 0..4 {
+        let y = 130.0 - 9.0 * f64::from(step);
+        move_to(&mut client, [0.5, y, 0.5], step == 3);
+    }
+    receive_until(&mut client, play::clientbound::PLAYER_COMBAT_KILL);
+    receive_until(&mut client, play::clientbound::ADD_ENTITY);
+    client.send(play::serverbound::CLIENT_COMMAND, &[0]);
+    let content = receive_until(&mut client, play::clientbound::CONTAINER_SET_CONTENT);
+    assert!(slots(&content).iter().all(Option::is_none));
+}
+
+#[test]
+fn a_creative_player_fills_the_crafting_grid_directly() {
+    let server = start(false, None);
+    let mut client = join_playing(server.address, "Crafter");
+    receive_until(&mut client, play::clientbound::CONTAINER_SET_CONTENT);
+    let (ids, dynamic) = ids();
+    let stone = ItemStack::try_new("minecraft:stone", 3, 64).expect("stone");
+    let mut put = 2i16.to_be_bytes().to_vec();
+    encode_slot(&Some(stone.clone()), &ids, &dynamic, &mut put).expect("slot");
+    client.send(play::serverbound::SET_CREATIVE_MODE_SLOT, &put);
+    // A click outside without a cursor changes nothing; the wrong state
+    // number makes the server send the whole window.
+    let mut click = vec![0, 0];
+    click.extend((-999i16).to_be_bytes());
+    click.extend([0, 0, 0, 0]);
+    client.send(play::serverbound::CONTAINER_CLICK, &click);
+    let content = receive_until(&mut client, play::clientbound::CONTAINER_SET_CONTENT);
+    assert_eq!(slots(&content)[2], Some(stone));
 }
