@@ -127,8 +127,10 @@ impl Ops {
         if let Err(error) = replace_atomically(&self.path, &[text.as_bytes()]) {
             // The last step, making the new name durable, can fail after the
             // file was replaced: what the file says now is what counts.
-            if let Ok(saved) = Self::load(&self.path) {
-                self.operators = saved.operators;
+            // A file that is missing says nothing, so the list stays.
+            let saved = std::fs::read_to_string(&self.path).ok();
+            if let Some(operators) = saved.and_then(|text| parse(&text).ok()) {
+                self.operators = operators;
             }
             return Err(OpsError::Io(self.path.clone(), error));
         }
