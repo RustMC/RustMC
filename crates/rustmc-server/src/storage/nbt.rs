@@ -230,27 +230,33 @@ fn read_text(bytes: &[u8]) -> Option<String> {
 }
 
 /// Appends a length and the text in Java's modified UTF-8; see [`read_text`].
+/// The length has two bytes, so text beyond 65,535 encoded bytes is cut after
+/// the last character that fits: a wrong length would damage the whole file.
 fn write_text(text: &str, out: &mut Vec<u8>) {
     let start = out.len();
     out.extend_from_slice(&[0, 0]);
-    if text.chars().all(|c| c != '\0' && c <= '\u{ffff}') {
-        out.extend_from_slice(text.as_bytes());
-    } else {
-        for unit in text.encode_utf16() {
-            let low = 0x80 | (unit & 0x3f) as u8;
-            match unit {
-                0x01..=0x7f => out.push(unit as u8),
-                0x00 | 0x80..=0x7ff => out.extend([0xc0 | (unit >> 6) as u8, low]),
+    let first = out.len();
+    for c in text.chars() {
+        let before = out.len();
+        for unit in c.encode_utf16(&mut [0; 2]) {
+            let low = 0x80 | (*unit & 0x3f) as u8;
+            match *unit {
+                0x01..=0x7f => out.push(*unit as u8),
+                0x00 | 0x80..=0x7ff => out.extend([0xc0 | (*unit >> 6) as u8, low]),
                 _ => out.extend([
-                    0xe0 | (unit >> 12) as u8,
-                    0x80 | (unit >> 6 & 0x3f) as u8,
+                    0xe0 | (*unit >> 12) as u8,
+                    0x80 | (*unit >> 6 & 0x3f) as u8,
                     low,
                 ]),
             }
         }
+        if out.len() - first > usize::from(u16::MAX) {
+            out.truncate(before);
+            break;
+        }
     }
-    let length = (out.len() - start - 2) as u16;
-    out[start..start + 2].copy_from_slice(&length.to_be_bytes());
+    let length = (out.len() - first) as u16;
+    out[start..first].copy_from_slice(&length.to_be_bytes());
 }
 
 pub fn write_root(compound: &Tag, out: &mut Vec<u8>) {
@@ -388,6 +394,21 @@ mod tests {
         ] {
             assert_eq!(read_text(damaged), None);
         }
+    }
+
+    #[test]
+    fn text_too_long_for_its_length_is_cut_between_characters() {
+        // Each crab takes six bytes, so 10,922 of them fit into 65,535.
+        let tag = compound(&[
+            ("long", Tag::String("🦀".repeat(11_000))),
+            ("next", Tag::Int(7)),
+        ]);
+        let mut bytes = Vec::new();
+        write_root(&tag, &mut bytes);
+        let read = parse_root(&bytes).expect("readable");
+        assert_eq!(read.get("next"), Some(&Tag::Int(7)));
+        let cut = read.get("long").and_then(Tag::as_str).expect("text");
+        assert_eq!(cut, "🦀".repeat(10_922));
     }
 
     #[test]
