@@ -49,6 +49,7 @@ pub struct Worn {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Item {
     max_stack: u16,
+    max_damage: Option<u32>,
     worn: Option<Worn>,
 }
 
@@ -88,16 +89,24 @@ impl ItemTable {
     /// The stack size of `item`, accepting names with or without the
     /// `minecraft:` namespace; `None` for an unknown item.
     pub fn max_stack(&self, item: &str) -> Option<u16> {
-        let item = match item.split_once(':') {
-            Some(_) => self.items.get(item),
-            None => self.items.get(&format!("minecraft:{item}")),
-        };
-        item.map(|item| item.max_stack)
+        self.lookup(item).map(|item| item.max_stack)
+    }
+
+    /// The durability (`minecraft:max_damage`) of `item`, if it can take damage.
+    pub fn max_damage(&self, item: &str) -> Option<u32> {
+        self.lookup(item)?.max_damage
     }
 
     /// Where `item` is worn by players, if it is.
     pub fn worn(&self, item: &str) -> Option<Worn> {
         self.items.get(item)?.worn
+    }
+
+    fn lookup(&self, item: &str) -> Option<&Item> {
+        match item.split_once(':') {
+            Some(_) => self.items.get(item),
+            None => self.items.get(&format!("minecraft:{item}")),
+        }
     }
 
     /// Builds a table from `(name, size)` pairs, for tests.
@@ -109,6 +118,25 @@ impl ItemTable {
                 .map(|(name, max_stack)| {
                     let item = Item {
                         max_stack: *max_stack,
+                        max_damage: None,
+                        worn: None,
+                    };
+                    ((*name).to_owned(), item)
+                })
+                .collect(),
+        }
+    }
+
+    /// Builds a table from `(name, max_stack, max_damage)` triples, for tests.
+    #[cfg(test)]
+    pub fn from_damage_triples(triples: &[(&str, u16, Option<u32>)]) -> Self {
+        Self {
+            items: triples
+                .iter()
+                .map(|(name, max_stack, max_damage)| {
+                    let item = Item {
+                        max_stack: *max_stack,
+                        max_damage: *max_damage,
                         worn: None,
                     };
                     ((*name).to_owned(), item)
@@ -122,6 +150,11 @@ fn parse_item(text: &str) -> Option<Item> {
     let value: serde_json::Value = serde_json::from_str(text).ok()?;
     let components = value.get("components")?;
     let size = components.get("minecraft:max_stack_size")?.as_u64()?;
+    let max_damage = components
+        .get("minecraft:max_damage")
+        .and_then(serde_json::Value::as_u64)
+        .and_then(|v| u32::try_from(v).ok())
+        .filter(|v| *v > 0);
     let worn = components.get("minecraft:equippable").and_then(|worn| {
         Some(Worn {
             slot: EquipmentSlot::from_name(worn.get("slot")?.as_str()?)?,
@@ -130,6 +163,7 @@ fn parse_item(text: &str) -> Option<Item> {
     });
     Some(Item {
         max_stack: u16::try_from(size).ok().filter(|size| *size > 0)?,
+        max_damage,
         worn,
     })
 }
