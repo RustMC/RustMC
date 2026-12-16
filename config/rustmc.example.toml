@@ -17,13 +17,14 @@ max_connection_lifetime_ms = 10000
 
 # The playable multiplayer server. When this table is present, `--run`
 # starts the server instead of the discovery listener. Keys follow vanilla
-# server.properties (online-mode becomes online_mode). Two locally prepared
-# files are required: the identifier manifest of the official 26.3
-# registries (prepare_preview_registry) and the 26.3 block-state and biome id
-# table (prepare_chunk_registry).
+# server.properties (online-mode becomes online_mode). Three local files are
+# required: the identifier manifest of the official 26.3
+# registries (prepare_preview_registry), the 26.3 block-state and biome id
+# table (prepare_chunk_registry) and the official registries.json report.
 # [server]
 # registry_manifest = "/path/to/registries.toml"
 # registry_table = "/path/to/chunk-registry-26.3.json"
+# registries_report = "/path/to/reports/registries.json"
 # seed = 0                              # default terrain seed
 # generation_workers = 7                # default: one per core, minus one
 # world_dir = "world"                   # saved world: regions, players, level.dat
