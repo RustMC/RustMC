@@ -222,52 +222,50 @@ impl Game {
                 .players
                 .values()
                 .any(|other| overlaps(other.position, target));
-        let placed = state.filter(|_| allowed);
-        if placed.is_some()
+        if self.resolve(id, target, state.filter(|_| allowed), action.sequence)
             && let Some(player) = self.players.get_mut(&id)
             && player.game_mode == GameMode::Survival
-            && player.inventory.consume_held(1).is_err()
         {
-            self.resolve(id, target, None, action.sequence);
-            return Ok(());
+            player.inventory.consume_held(1).map_err(|_| MALFORMED)?;
         }
-        self.resolve(id, target, placed, action.sequence);
         Ok(())
     }
 
     /// Applies `change` at `pos` (or refuses it when `None`), acknowledges
     /// `sequence` to the actor and sends the resulting state to everyone who
     /// has the chunk, the actor included, so a refused prediction is undone.
+    /// Returns whether the block changed.
     fn resolve(
         &mut self,
         actor: ConnectionId,
         pos: (i32, i32, i32),
         change: Option<u32>,
         sequence: u32,
-    ) {
-        if let Some(state) = change {
-            self.set_block(pos, state);
-        }
+    ) -> bool {
+        let changed = change.is_some_and(|state| self.set_block(pos, state));
         if let Some(player) = self.players.get(&actor) {
             player.handle.send(Outgoing::Packet(acknowledge(sequence)));
-            if change.is_none()
-                && let Some(current) = self.store.block(pos.0, pos.1, pos.2)
-            {
+            if !changed && let Some(current) = self.store.block(pos.0, pos.1, pos.2) {
                 player
                     .handle
                     .send(Outgoing::Packet(block_update(pos, current)));
             }
         }
+        changed
     }
 
-    /// Changes one block: the store, the journal and every viewer.
-    pub(super) fn set_block(&mut self, (x, y, z): (i32, i32, i32), state: u32) {
-        if self.store.set_block(x, y, z, state).is_none() {
-            return;
+    /// Changes one block: the journal, the store and every viewer. An edit
+    /// the journal does not take is refused, so nobody is shown a change
+    /// that a crash would lose.
+    pub(super) fn set_block(&mut self, (x, y, z): (i32, i32, i32), state: u32) -> bool {
+        if self.store.block(x, y, z).is_none() {
+            return false;
         }
         if let Err(error) = self.journal.append(BlockEdit { x, y, z, state }) {
             crate::server::log::event("journal_append_failed", &[("error", &error)]);
+            return false;
         }
+        self.store.set_block(x, y, z, state);
         let chunk = chunk_of(f64::from(x), f64::from(z));
         let update = std::sync::Arc::new(block_update((x, y, z), state));
         for player in self.players.values() {
@@ -277,6 +275,7 @@ impl Game {
                     .send(Outgoing::Shared(std::sync::Arc::clone(&update)));
             }
         }
+        true
     }
 }
 
