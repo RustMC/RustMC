@@ -17,9 +17,11 @@ mod drops;
 mod health;
 mod movement;
 mod players;
+mod speed;
 mod stats;
 
 pub use players::PLAYER_ENTITY_TYPE;
+pub use speed::NORMAL_SPEED;
 mod persist;
 
 use std::collections::{HashMap, HashSet};
@@ -32,7 +34,7 @@ use super::config::ServerConfig;
 use super::connection::{ConnectionHandle, ConnectionId, Event, Outgoing};
 use super::items::ItemTable;
 use super::join::GameMode;
-use super::join::{Spawn, join_packets};
+use super::join::{Spawn, ability, join_packets};
 use super::log;
 use super::ops::Ops;
 use super::world::store::ChunkStore;
@@ -93,6 +95,10 @@ struct Player {
     yaw: f32,
     pitch: f32,
     game_mode: GameMode,
+    /// Flying now, as the client last reported.
+    flying: bool,
+    /// Walking and flying speed, as a multiple of the normal one.
+    speed: f32,
     inventory: PlayerInventory,
     view: View,
     entity_id: i32,
@@ -344,6 +350,8 @@ impl Game {
                 yaw,
                 pitch,
                 game_mode,
+                flying: game_mode == GameMode::Spectator,
+                speed: NORMAL_SPEED,
                 inventory: PlayerInventory::new(),
                 view: View::new(chunk_of(position[0], position[2]), view_distance),
                 entity_id,
@@ -405,6 +413,14 @@ impl Game {
                     Ok(())
                 }
                 Err(_) => Err(reason::BAD_PACKET),
+            },
+            serverbound::PLAYER_ABILITIES => match body {
+                [flags] => {
+                    let allowed = player.game_mode.ability_flags() & ability::ALLOW_FLYING != 0;
+                    player.flying = allowed && flags & ability::FLYING != 0;
+                    Ok(())
+                }
+                _ => Err(reason::BAD_PACKET),
             },
             serverbound::CHUNK_BATCH_RECEIVED => match read_f32_be(body) {
                 Ok((rate, [])) => {

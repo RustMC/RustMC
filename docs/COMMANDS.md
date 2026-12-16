@@ -40,6 +40,7 @@ on minecraft.wiki.
 | `say` | 2 | a message | Sends `[sender] message` to everyone |
 | `gamemode` | 2 | a mode (name, abbreviation or 0 to 3), optionally a target | Changes the game mode; abilities and the tab list follow |
 | `tp`, `teleport` | 2 | a location or a player, optionally targets first | Teleports; `~` is relative to the sender, `^` is refused, the console needs absolute coordinates |
+| `speed` | 2 | a multiplier from 0.1 to 20, optionally a target | RustMC's own command: multiplies walking and flying speed until the player leaves, and raises the move limit to match |
 | `give` | 2 | targets, an item and optionally a count (1 to 6,400) | Adds stacks of the item's vanilla stack size; what does not fit is reported, not dropped |
 | `time` | 2 | `set` (ticks, `d`/`s`/`t` units, or `day`, `noon`, `night`, `midnight`), `add`, `query daytime`/`gametime`/`day` | Changes or reports the day clock; every client is updated |
 | `kick` | 3 | a target and optionally a reason | Disconnects the player |

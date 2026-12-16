@@ -131,6 +131,7 @@ pub mod play {
         pub const SET_TIME: u32 = 115;
         pub const SYSTEM_CHAT: u32 = 124;
         pub const TAKE_ITEM_ENTITY: u32 = 127;
+        pub const UPDATE_ATTRIBUTES: u32 = 134;
     }
 }
 

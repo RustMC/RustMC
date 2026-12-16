@@ -255,6 +255,7 @@ impl Game {
             return;
         }
         player.health = super::health::Health::default();
+        player.flying = false;
         let Ok(packet) = respawn(player.game_mode, &self.manifest) else {
             return;
         };
@@ -268,7 +269,11 @@ impl Game {
         let center = chunk_of(spawn[0], spawn[2]);
         player.view = View::new(center, player.view.distance());
         player.seen.clear();
-        let mut packets = vec![packet, abilities(player.game_mode), player.health.packet()];
+        let mut packets = vec![
+            packet,
+            abilities(player.game_mode, false, player.speed),
+            player.health.packet(),
+        ];
         if let Ok(time) = set_time(tick, day_time, &self.manifest) {
             packets.push(time);
         }
@@ -278,6 +283,8 @@ impl Game {
         for packet in packets {
             player.handle.send(Outgoing::Packet(packet));
         }
+        // Respawn resets the client's attributes.
+        self.send_speed(id);
     }
 
     /// Per-tick health: regeneration and the void.

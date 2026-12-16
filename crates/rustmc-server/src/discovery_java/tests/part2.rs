@@ -236,7 +236,8 @@ pub(super) fn test_protocol_ids() -> Arc<ProtocolIds> {
                 "minecraft:speed": { "protocol_id": 0 }
             }
         },
-        "minecraft:entity_type": { "entries": { "minecraft:player": { "protocol_id": 159 } } }
+        "minecraft:entity_type": { "entries": { "minecraft:player": { "protocol_id": 159 } } },
+        "minecraft:attribute": { "entries": { "minecraft:movement_speed": { "protocol_id": 26 } } }
     }"#;
     Arc::new(
         ProtocolIds::from_json_str(

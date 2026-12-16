@@ -74,10 +74,14 @@ fn missing_registry_entries_are_reported() {
 
 #[test]
 fn abilities_follow_the_game_mode() {
-    assert_eq!(abilities(GameMode::Survival).body[0], 0);
+    assert_eq!(abilities(GameMode::Survival, true, 1.0).body[0], 0);
     assert_eq!(
-        abilities(GameMode::Creative).body[0],
+        abilities(GameMode::Creative, false, 1.0).body[0],
         ability::INVULNERABLE | ability::ALLOW_FLYING | ability::INSTANT_BREAK
+    );
+    assert_eq!(
+        abilities(GameMode::Creative, true, 1.0).body[0] & ability::FLYING,
+        ability::FLYING
     );
     assert_eq!(GameMode::from_name("spectator"), Some(GameMode::Spectator));
     assert_eq!(GameMode::from_name("hardcore"), None);

@@ -25,7 +25,7 @@ use crate::net::framing::Packet;
 use crate::net::identity::offline_uuid;
 use crate::protocol::slot::encode_slot;
 use crate::server::connection::{ConnectionId, Outgoing};
-use crate::server::join::{GameMode, abilities, set_time, teleport};
+use crate::server::join::{GameMode, abilities, ability, set_time, teleport};
 use crate::server::world::view::chunk_of;
 use crate::world::inventory::{
     HOTBAR_SLOT_COUNT, PlayerInventory, TOTAL_SLOTS, WINDOW_HOTBAR_SLOTS,
@@ -71,6 +71,18 @@ impl Game {
                     mode_name(mode),
                     names.join(", ")
                 ))
+            }
+            Command::Speed { speed, target } => {
+                let targets = match target {
+                    Some(selector) => self.resolve_targets(sender, &selector)?,
+                    None => vec![self.sender_player(sender)?],
+                };
+                let mut names = Vec::new();
+                for id in targets {
+                    self.set_speed(id, speed);
+                    names.push(self.name_of(Sender::Player(id)));
+                }
+                Ok(format!("Set speed to {speed}x for {}", names.join(", ")))
             }
             Command::Teleport {
                 targets,
@@ -204,13 +216,19 @@ impl Game {
             return;
         };
         player.game_mode = mode;
+        let allowed = mode.ability_flags() & ability::ALLOW_FLYING != 0;
+        player.flying = mode == GameMode::Spectator || (allowed && player.flying);
         let mut event = vec![GAME_EVENT_CHANGE_GAME_MODE];
         event.extend(f32::from(mode as u8).to_be_bytes());
         player.handle.send(Outgoing::Packet(Packet {
             id: clientbound::GAME_EVENT,
             body: event,
         }));
-        player.handle.send(Outgoing::Packet(abilities(mode)));
+        player.handle.send(Outgoing::Packet(abilities(
+            mode,
+            player.flying,
+            player.speed,
+        )));
         self.announce_game_mode(id);
     }
 

@@ -32,6 +32,7 @@ const REGISTRY_DATA_COMPONENT_TYPE: &str = "minecraft:data_component_type";
 const REGISTRY_POTION: &str = "minecraft:potion";
 const REGISTRY_MOB_EFFECT: &str = "minecraft:mob_effect";
 const REGISTRY_ENTITY_TYPE: &str = "minecraft:entity_type";
+const REGISTRY_ATTRIBUTE: &str = "minecraft:attribute";
 
 const REGISTRY_ENCHANTMENT: &str = "minecraft:enchantment";
 const REGISTRY_TRIM_PATTERN: &str = "minecraft:trim_pattern";
@@ -213,6 +214,7 @@ pub struct ProtocolIds {
     potions: RegistryLookup,
     mob_effects: RegistryLookup,
     entity_types: RegistryLookup,
+    attributes: RegistryLookup,
 }
 
 impl ProtocolIds {
@@ -277,6 +279,8 @@ impl ProtocolIds {
             REGISTRY_ENTITY_TYPE,
             root_obj.get(REGISTRY_ENTITY_TYPE),
         )?;
+        let attributes =
+            RegistryLookup::parse(file, REGISTRY_ATTRIBUTE, root_obj.get(REGISTRY_ATTRIBUTE))?;
 
         Ok(Self {
             items,
@@ -284,6 +288,7 @@ impl ProtocolIds {
             potions,
             mob_effects,
             entity_types,
+            attributes,
         })
     }
 
@@ -297,6 +302,12 @@ impl ProtocolIds {
     #[must_use]
     pub fn entity_type_id(&self, name: &str) -> Option<u32> {
         self.entity_types.id(name)
+    }
+
+    /// Returns the `minecraft:attribute` protocol ID for `name`.
+    #[must_use]
+    pub fn attribute_id(&self, name: &str) -> Option<u32> {
+        self.attributes.id(name)
     }
 
     /// Returns the namespaced item identifier for `id`.

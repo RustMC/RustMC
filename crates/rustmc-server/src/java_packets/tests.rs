@@ -498,6 +498,12 @@ fn every_packet_id_matches_the_official_report() {
             "minecraft:take_item_entity",
             play::clientbound::TAKE_ITEM_ENTITY,
         ),
+        (
+            "play",
+            "clientbound",
+            "minecraft:update_attributes",
+            play::clientbound::UPDATE_ATTRIBUTES,
+        ),
     ];
     let mismatches: Vec<String> = ids
         .iter()

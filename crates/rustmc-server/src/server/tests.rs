@@ -1,6 +1,8 @@
 //! End-to-end tests of the playable server over real loopback sockets, with
 //! a minimal client written from the same protocol facts.
 
+mod speed;
+
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::sync::Mutex;
@@ -67,7 +69,8 @@ const REGISTRIES_REPORT: &str = r#"{
     "minecraft:entity_type": { "entries": {
         "minecraft:item": { "protocol_id": 72 },
         "minecraft:player": { "protocol_id": 159 }
-    } }
+    } },
+    "minecraft:attribute": { "entries": { "minecraft:movement_speed": { "protocol_id": 26 } } }
 }"#;
 
 /// Players join test servers in Creative so they can place and break blocks

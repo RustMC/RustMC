@@ -13,6 +13,7 @@
 - Fixed blocks not breaking in Survival with the official client, which numbers "finished digging" differently than documented.
 - Fixed falls without damage when the client reports the landing without a position.
 - New players appear on grass near the origin, and chunks changed by players are lit again before they are sent.
+- Added `/speed <multiplier> [<target>]` (0.1 to 20) for walking and flying, RustMC's own command; changing game mode in the air no longer stops a creative player flying.
 - The whole view is requested at once and chunk packets are compressed at the fast zlib level, so a view distance of 12 loads in about 0.6 s over loopback on the test laptop.
 
 ## Unreleased — preview runtime hardening
