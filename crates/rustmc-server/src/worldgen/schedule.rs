@@ -6,8 +6,9 @@
 //! workers only ever pick up work that can be done at once and nothing is
 //! made twice.
 //! Done: four stages with their 3x3 inputs, the order chunks were asked for,
+//! cancelling chunks nobody wants any more with the stages only they needed,
 //! and a limit on finished pieces kept for later neighbours.
-//! Not done: cancelling chunks nobody wants any more.
+//! Not done: nothing known.
 
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, VecDeque};
@@ -151,9 +152,51 @@ impl<T: Clone> Schedule<T> {
         }
     }
 
+    /// Gives up on a chunk that is not being sent yet. Stages that no other
+    /// chunk needs are dropped with it; the ones at work are finished.
+    pub fn cancel(&mut self, position: Position) {
+        let mut unwanted = vec![(position, Stage::Send)];
+        while let Some(need) = unwanted.pop() {
+            let Some(piece) = self.pieces.get_mut(&need) else {
+                continue;
+            };
+            if !matches!(piece.progress, Progress::Waiting(_)) {
+                continue;
+            }
+            self.pieces.remove(&need);
+            for input in needs(need.0, need.1) {
+                let Some(piece) = self.pieces.get_mut(&input) else {
+                    continue;
+                };
+                piece.readers -= 1;
+                if piece.readers > 0 {
+                    continue;
+                }
+                match piece.progress {
+                    Progress::Waiting(_) => unwanted.push(input),
+                    Progress::Made(_) => self.retire(input),
+                    Progress::Absent | Progress::Running => {}
+                }
+            }
+        }
+    }
+
+    /// Whether a queued task still has to be done: it may have been
+    /// cancelled, and asked for again since.
+    fn is_due(&self, need: Need, priority: u64) -> bool {
+        self.pieces.get(&need).is_some_and(|piece| {
+            piece.priority == priority && matches!(piece.progress, Progress::Waiting(0))
+        })
+    }
+
     /// Takes the most urgent task whose inputs are all there.
     pub fn take(&mut self) -> Option<Task<T>> {
-        let Reverse((_, Reverse(stage), position)) = self.ready.pop()?;
+        let (stage, position) = loop {
+            let Reverse((priority, Reverse(stage), position)) = self.ready.pop()?;
+            if self.is_due((position, stage), priority) {
+                break (stage, position);
+            }
+        };
         let inputs = needs(position, stage)
             .iter()
             .filter_map(|input| match &self.pieces.get(input)?.progress {

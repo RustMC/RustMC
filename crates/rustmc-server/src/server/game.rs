@@ -65,6 +65,8 @@ pub const KEEPALIVE_INTERVAL_TICKS: u64 = 100;
 pub const TICKS_PER_DAY: u64 = 24_000;
 /// Ticks between unloads of unedited columns no player views.
 pub const UNLOAD_INTERVAL_TICKS: u64 = 100;
+/// Ticks between giving up on requested columns no player views any more.
+pub const CANCEL_INTERVAL_TICKS: u64 = 10;
 /// Game ticks per second.
 pub const TICKS_PER_SECOND: u64 = 20;
 /// World spawn column; players appear on the terrain surface here.
@@ -463,6 +465,11 @@ impl Game {
         self.tick_health();
         if tick.is_multiple_of(self.config.autosave_interval_seconds * TICKS_PER_SECOND) {
             self.save_all();
+        }
+        if tick.is_multiple_of(CANCEL_INTERVAL_TICKS) {
+            let players = &self.players;
+            self.store
+                .cancel_unviewed(|position| players.values().any(|p| p.view.contains(position)));
         }
         if tick.is_multiple_of(UNLOAD_INTERVAL_TICKS) {
             let players = &self.players;

@@ -25,6 +25,8 @@ const KEPT_PIECES: usize = 1_024;
 
 /// Rings of chunks around the origin searched for a place to spawn.
 const SPAWN_SEARCH: i32 = 24;
+/// Surfaces nobody should spawn on if there is anything else.
+const FLUIDS: [&str; 2] = ["minecraft:water", "minecraft:lava"];
 
 /// What an engine is built from.
 pub struct Settings<'a> {
@@ -156,20 +158,39 @@ impl Engine {
         &self.shared.terrain.blocks
     }
 
-    /// The chunk nearest to the origin whose middle is dry land.
-    pub fn dry_chunk(&self) -> Option<(i32, i32)> {
-        let terrain = &self.shared.terrain;
-        let mut worker = TerrainWorker::new(terrain);
-        (0..SPAWN_SEARCH).find_map(|ring: i32| {
-            let edge = (-ring..=ring).flat_map(|z| (-ring..=ring).map(move |x| (x, z)));
-            edge.filter(|(x, z)| x.abs().max(z.abs()) == ring)
-                .find(|(x, z)| {
-                    let chunk = worker.generate(*x, *z);
-                    let top = i32::from(chunk.surface[column(8, 8)]) - 1;
-                    top >= MIN_Y
-                        && terrain.blocks.name(chunk.get(8, top, 8)) == "minecraft:grass_block"
-                })
-        })
+    /// A chunk near the origin to spawn in: the nearest with grass in its
+    /// middle, else the nearest that is not under water, else the origin.
+    pub fn spawn_chunk(&self) -> (i32, i32) {
+        let blocks = &self.shared.terrain.blocks;
+        let mut worker = TerrainWorker::new(&self.shared.terrain);
+        let mut dry = None;
+        for ring in 0..SPAWN_SEARCH {
+            let edge = (-ring..=ring).flat_map(|z| (-ring..=ring).map(move |x: i32| (x, z)));
+            for (x, z) in edge.filter(|(x, z)| x.abs().max(z.abs()) == ring) {
+                let chunk = worker.generate(x, z);
+                let top = i32::from(chunk.surface[column(8, 8)]) - 1;
+                if top < MIN_Y {
+                    continue;
+                }
+                let state = chunk.get(8, top, 8);
+                if blocks.name(state) == "minecraft:grass_block" {
+                    return (x, z);
+                }
+                if dry.is_none() && !FLUIDS.contains(&blocks.name(state)) {
+                    dry = Some((x, z));
+                }
+            }
+        }
+        dry.unwrap_or((0, 0))
+    }
+
+    /// Gives up on chunks nobody wants any more. One that is being sent right
+    /// now still arrives.
+    pub fn cancel(&self, positions: &[(i32, i32)]) {
+        let mut state = self.shared.state();
+        for position in positions {
+            state.schedule.cancel(*position);
+        }
     }
 
     /// Asks for chunks, most wanted first. Never blocks on generation.

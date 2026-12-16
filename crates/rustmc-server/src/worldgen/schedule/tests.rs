@@ -95,3 +95,68 @@ fn readers_are_the_inverse_of_needs() {
         }
     }
 }
+
+/// Runs everything that is ready and returns the chunks sent.
+fn run_all(schedule: &mut Schedule<()>) -> Vec<Position> {
+    let mut sent = Vec::new();
+    while let Some(task) = schedule.take() {
+        let last = task.stage == Stage::Send;
+        if last {
+            sent.push(task.position);
+        }
+        schedule.finish(task.position, task.stage, (!last).then_some(()));
+    }
+    sent
+}
+
+#[test]
+fn a_cancelled_chunk_leaves_nothing_behind() {
+    let mut schedule: Schedule<()> = Schedule::new(0);
+    schedule.ask((0, 0));
+    schedule.cancel((0, 0));
+    assert!(schedule.is_empty());
+    assert!(schedule.take().is_none());
+    // Chunks far apart share nothing, so this bounds what a traveller costs.
+    for x in 0..50 {
+        schedule.ask((x * 100, 0));
+        schedule.cancel((x * 100, 0));
+    }
+    assert!(schedule.is_empty());
+}
+
+#[test]
+fn cancelling_keeps_what_other_chunks_need() {
+    let mut schedule = Schedule::new(0);
+    for x in 0..4 {
+        schedule.ask((x, 0));
+    }
+    schedule.cancel((1, 0));
+    schedule.cancel((1, 0));
+    schedule.cancel((90, 90));
+    assert_eq!(run_all(&mut schedule), [(0, 0), (2, 0), (3, 0)]);
+}
+
+#[test]
+fn a_chunk_can_be_cancelled_midway_and_asked_for_again() {
+    for steps in 0..60 {
+        let mut schedule = Schedule::new(8);
+        schedule.ask((0, 0));
+        let mut sent = Vec::new();
+        for _ in 0..steps {
+            let Some(task) = schedule.take() else { break };
+            // Cancelled while this task is at work.
+            schedule.cancel((0, 0));
+            let last = task.stage == Stage::Send;
+            if last {
+                sent.push(task.position);
+            }
+            schedule.finish(task.position, task.stage, (!last).then_some(()));
+            schedule.ask((0, 0));
+        }
+        sent.extend(run_all(&mut schedule));
+        assert!(
+            !sent.is_empty() && sent.iter().all(|p| *p == (0, 0)),
+            "{steps}"
+        );
+    }
+}

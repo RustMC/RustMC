@@ -170,31 +170,10 @@ pub fn run(
         key,
         verifier,
     });
-    let listener = TcpListener::bind(config.address).map_err(ServerError::Bind)?;
-    let address = listener.local_addr().map_err(ServerError::Bind)?;
-    log::event(
-        "server_started",
-        &[
-            ("address", &address),
-            ("online_mode", &config.online_mode),
-            ("max_players", &config.max_players),
-        ],
-    );
-    on_bound(address);
     let (events, queue) = sync_channel(config.max_players * EVENTS_PER_PLAYER);
     let results = events.clone();
-    let console_events = events.clone();
-    let accept = {
-        let config = Arc::clone(&config);
-        let shutdown = Arc::clone(&shutdown);
-        thread::Builder::new()
-            .name("accept".to_owned())
-            .spawn(move || listener::accept_loop(listener, config, context, events, shutdown))
-            .map_err(ServerError::Bind)?
-    };
-    if config.console {
-        console::spawn(console_events).map_err(ServerError::Bind)?;
-    }
+    // Loaded before the port opens: nobody can connect to a server that then
+    // fails to start, and an error leaves no thread behind that listens.
     let edited = EditedChunks::default();
     let workers = match config.terrain {
         TerrainKind::Simple => {
@@ -210,6 +189,28 @@ pub fn run(
             results,
         )
         .map_err(ServerError::Worldgen)?,
+    };
+    let listener = TcpListener::bind(config.address).map_err(ServerError::Bind)?;
+    let address = listener.local_addr().map_err(ServerError::Bind)?;
+    log::event(
+        "server_started",
+        &[
+            ("address", &address),
+            ("online_mode", &config.online_mode),
+            ("max_players", &config.max_players),
+        ],
+    );
+    on_bound(address);
+    if config.console {
+        console::spawn(events.clone()).map_err(ServerError::Bind)?;
+    }
+    let accept = {
+        let config = Arc::clone(&config);
+        let shutdown = Arc::clone(&shutdown);
+        thread::Builder::new()
+            .name("accept".to_owned())
+            .spawn(move || listener::accept_loop(listener, config, context, events, shutdown))
+            .map_err(ServerError::Bind)?
     };
     let store = ChunkStore::new(workers, tables, edited);
     let mut game = Game::new(

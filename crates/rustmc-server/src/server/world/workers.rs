@@ -199,11 +199,24 @@ impl ChunkWorkers {
         }
     }
 
-    /// A column near the origin with dry ground for the first players.
-    pub fn dry_chunk(&self) -> Option<(i32, i32)> {
+    /// A column near the origin to spawn in, where the terrain has to be
+    /// looked at to know.
+    pub fn spawn_chunk(&self) -> Option<(i32, i32)> {
         match self {
             Self::Simple(_) => None,
-            Self::Vanilla(engine) => engine.dry_chunk(),
+            Self::Vanilla(engine) => Some(engine.spawn_chunk()),
+        }
+    }
+
+    /// Gives up on requested columns; `false` if this generator cannot, whose
+    /// queue is short instead.
+    pub fn cancel(&self, positions: &[(i32, i32)]) -> bool {
+        match self {
+            Self::Simple(_) => false,
+            Self::Vanilla(engine) => {
+                engine.cancel(positions);
+                true
+            }
         }
     }
 }

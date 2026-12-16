@@ -132,9 +132,25 @@ impl ChunkStore {
         }
     }
 
-    /// A column near the origin with dry ground, when the world has seas.
-    pub fn dry_chunk(&self) -> Option<(i32, i32)> {
-        self.workers.dry_chunk()
+    /// A column near the origin to spawn in, unless a formula knows.
+    pub fn spawn_chunk(&self) -> Option<(i32, i32)> {
+        self.workers.spawn_chunk()
+    }
+
+    /// Gives up on requested columns for which `viewed` is false, so that a
+    /// player who travels faster than chunks are made leaves no work behind.
+    pub fn cancel_unviewed(&mut self, viewed: impl Fn((i32, i32)) -> bool) {
+        let unwanted: Vec<(i32, i32)> = self
+            .requested
+            .iter()
+            .copied()
+            .filter(|position| !viewed(*position))
+            .collect();
+        if !unwanted.is_empty() && self.workers.cancel(&unwanted) {
+            for position in unwanted {
+                self.requested.remove(&position);
+            }
+        }
     }
 
     /// Stores a finished column.

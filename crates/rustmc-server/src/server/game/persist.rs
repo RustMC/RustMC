@@ -44,7 +44,7 @@ impl Game {
             log::event("journal_recovered", &[("edits", &edits.len())]);
             self.save_all();
         }
-        if let Some(chunk) = self.store.dry_chunk() {
+        if let Some(chunk) = self.store.spawn_chunk() {
             self.load([chunk], events, &mut later);
             self.spawn = self.ground_in(chunk);
         }
@@ -73,14 +73,15 @@ impl Game {
         }
     }
 
-    /// A place to stand under open sky on grass in a loaded chunk, as near to
-    /// its middle as possible.
+    /// A place to stand under open sky in a loaded chunk: on grass if there is
+    /// any, else on solid ground, else on the water, and as near to the middle
+    /// of the chunk as possible.
     fn ground_in(&self, (cx, cz): (i32, i32)) -> [f64; 3] {
         let Some(column) = self.store.column((cx, cz)) else {
             return self.spawn;
         };
         let tables = &self.source.tables;
-        let mut best: Option<(i32, [f64; 3])> = None;
+        let mut best: Option<((u8, i32), [f64; 3])> = None;
         for (x, z) in (0..16).flat_map(|z| (0..16).map(move |x| (x, z))) {
             let top = (OVERWORLD_MIN_Y..MAX_Y).rev().find(|y| {
                 column
@@ -88,14 +89,21 @@ impl Game {
                     .is_some_and(|state| tables.kind(state) != Some(StateKind::Air))
             });
             let Some(y) = top else { continue };
-            let grass = column
-                .get(x as usize, y, z as usize)
-                .and_then(|state| tables.state_name(state))
+            let Some(state) = column.get(x as usize, y, z as usize) else {
+                continue;
+            };
+            let grass = tables
+                .state_name(state)
                 .is_some_and(|name| name.starts_with("minecraft:grass_block"));
-            let distance = (x - 8) * (x - 8) + (z - 8) * (z - 8);
-            if grass && best.is_none_or(|(nearest, _)| distance < nearest) {
+            let ground = match tables.kind(state) {
+                _ if grass => 0,
+                Some(StateKind::Fluid) => 2,
+                _ => 1,
+            };
+            let order = (ground, (x - 8) * (x - 8) + (z - 8) * (z - 8));
+            if best.is_none_or(|(first, _)| order < first) {
                 let place = |chunk: i32, local: i32| f64::from(chunk * 16 + local) + 0.5;
-                best = Some((distance, [place(cx, x), f64::from(y + 1), place(cz, z)]));
+                best = Some((order, [place(cx, x), f64::from(y + 1), place(cz, z)]));
             }
         }
         best.map_or(self.spawn, |(_, position)| position)
