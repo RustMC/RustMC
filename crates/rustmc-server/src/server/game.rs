@@ -23,6 +23,7 @@ mod movement;
 mod players;
 mod speed;
 mod stats;
+mod ticks;
 
 pub use players::PLAYER_ENTITY_TYPE;
 pub use speed::NORMAL_SPEED;
@@ -140,6 +141,7 @@ pub struct Game {
     started: Instant,
     loot: Option<LootTables>,
     drops: HashMap<i32, drops::Dropped>,
+    ticks: ticks::ScheduledTicks,
     item_entity_type: Option<u32>,
     random: RandomSource,
     players: HashMap<ConnectionId, Player>,
@@ -209,6 +211,7 @@ impl Game {
             started: Instant::now(),
             loot: rules.loot,
             drops: HashMap::new(),
+            ticks: ticks::ScheduledTicks::default(),
             item_entity_type: ids.entity_type_id(drops::ITEM_ENTITY_TYPE),
             random: RandomSource::from_world_seed(level.seed as u64),
             ids,
@@ -267,7 +270,17 @@ impl Game {
     /// Handles one inbox event.
     pub fn handle(&mut self, event: Event) {
         match event {
-            Event::ChunkReady(ready) => self.store.insert(*ready),
+            Event::ChunkReady(ready) => {
+                let pos = (ready.column.x, ready.column.z);
+                if !self.store.is_loaded(pos) {
+                    self.load_chunk_ticks(
+                        pos,
+                        ready.column.block_ticks(),
+                        ready.column.fluid_ticks(),
+                    );
+                }
+                self.store.insert(*ready);
+            }
             Event::Joined { handle, join } => self.join(handle, *join),
             Event::Packet { id, packet } => self.packet(id, packet),
             Event::Console(line) => self.run_command(chat::Sender::Console, &line),
@@ -500,6 +513,7 @@ impl Game {
             self.remove_player(id, text);
         }
         self.track_players();
+        self.tick_scheduled();
         self.tick_drops();
         self.tick_health();
         if tick.is_multiple_of(self.config.autosave_interval_seconds * TICKS_PER_SECOND) {
@@ -512,8 +526,10 @@ impl Game {
         }
         if tick.is_multiple_of(UNLOAD_INTERVAL_TICKS) {
             let players = &self.players;
-            self.store
+            let unloaded = self
+                .store
                 .unload_unviewed(|position| players.values().any(|p| p.view.contains(position)));
+            self.unload_chunk_ticks(&unloaded);
         }
     }
 

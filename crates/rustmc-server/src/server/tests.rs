@@ -3,6 +3,7 @@
 
 mod inventory;
 mod speed;
+mod ticks;
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};

@@ -1589,3 +1589,20 @@ compared with the table captured in session 6: same order, same biomes, and ever
 parameter equal after multiplying by 10,000 and rounding. The server now reads the
 report, so operators need no captured table; the captured format is still read when
 present.
+
+## Scheduled block and fluid ticks (16 December 2026)
+
+Measured on the official 26.3 server with `/tick freeze`, `/setblock`,
+`/tick step` and `/save-all flush`, inspecting chunk `(0, 0)` NBT in
+`dimensions/minecraft/overworld/region/r.0.0.mca`.
+
+- Chunk NBT stores `block_ticks` and `fluid_ticks` as lists of compounds with
+  fields `i` (string block or fluid id), `p` (int priority, `0` for normal),
+  `t` (int relative delay in ticks from `LastUpdate`), and `x`, `y`, `z` (int
+  world coordinates).
+- Measured initial delays: `minecraft:water` (source and waterlogged blocks) 5,
+  `minecraft:flowing_water` 5, `minecraft:lava` and `minecraft:flowing_lava`
+  (Overworld) 30, `minecraft:sand` 2, `minecraft:red_sand` 2,
+  `minecraft:gravel` 2, `minecraft:anvil` 2, `minecraft:dragon_egg` 5.
+- Re-triggering a block already queued for the same `(pos, target)` leaves its
+  remaining delay `t` unchanged (deduplicated keeping the earlier schedule).

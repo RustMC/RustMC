@@ -124,6 +124,7 @@ impl Game {
         let timestamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |elapsed| elapsed.as_secs() as u32);
+        self.sync_chunk_ticks_for_save();
         let dirty: Vec<(i32, i32)> = self.store.dirty_columns().map(|c| (c.x, c.z)).collect();
         let columns = self.source.files.save_columns(
             self.store.dirty_columns(),
