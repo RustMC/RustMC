@@ -57,6 +57,8 @@ pub struct Journal {
     path: PathBuf,
     writer: BufWriter<File>,
     pending: bool,
+    /// The last sync failed; nothing new is taken until one succeeds.
+    stalled: bool,
 }
 
 impl Journal {
@@ -97,13 +99,18 @@ impl Journal {
                 path: path.to_path_buf(),
                 writer: BufWriter::new(file),
                 pending: false,
+                stalled: false,
             },
             edits,
         ))
     }
 
-    /// Queues one edit; it is durable after the next `sync`.
+    /// Queues one edit; it is durable after the next `sync`. Refused while
+    /// the last sync failed, so edits do not pile up that a crash would lose.
     pub fn append(&mut self, edit: BlockEdit) -> io::Result<()> {
+        if self.stalled {
+            return Err(io::Error::other("the journal cannot be written"));
+        }
         self.pending = true;
         self.writer.write_all(&edit.encode())
     }
@@ -113,8 +120,10 @@ impl Journal {
         if !self.pending {
             return Ok(());
         }
+        self.stalled = true;
         self.writer.flush()?;
         self.writer.get_ref().sync_data()?;
+        self.stalled = false;
         self.pending = false;
         Ok(())
     }
@@ -126,6 +135,7 @@ impl Journal {
         replace_atomically(&self.path, &[])?;
         self.writer = BufWriter::new(OpenOptions::new().append(true).open(&self.path)?);
         self.pending = false;
+        self.stalled = false;
         Ok(())
     }
 }

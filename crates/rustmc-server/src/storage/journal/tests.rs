@@ -68,3 +68,24 @@ fn a_torn_or_damaged_tail_is_dropped_and_later_edits_still_replay() {
     );
     let _ = std::fs::remove_dir_all(path.parent().expect("dir"));
 }
+
+#[test]
+fn a_failed_sync_refuses_edits_until_one_succeeds() {
+    let path = temp_path();
+    let (mut journal, _) = Journal::open(&path).expect("open");
+    // A file opened for reading refuses the write, as a full disk would.
+    let writable = std::mem::replace(
+        &mut journal.writer,
+        BufWriter::new(File::open(&path).expect("read only")),
+    );
+    journal.append(edit(1, 10)).expect("buffered");
+    assert!(journal.sync().is_err());
+    assert!(journal.append(edit(2, 20)).is_err(), "refused");
+    journal.writer = writable;
+    journal.sync().expect("writable again");
+    journal.append(edit(3, 30)).expect("accepted again");
+    journal.sync().expect("sync");
+    drop(journal);
+    let (_, replay) = Journal::open(&path).expect("reopen");
+    assert_eq!(replay, vec![edit(3, 30)]);
+}
