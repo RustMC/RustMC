@@ -27,7 +27,7 @@ const REPAIR_BONUS_PERCENT: u32 = 5;
 const MAX_ROCKET_FUEL: usize = 3;
 /// Highest written-book generation that may still be cloned (`0 -> 1`, `1 -> 2`;
 /// generation 2 produces no result, verified on official 26.3).
-const MAX_CLONABLE_BOOK_GENERATION: u32 = 1;
+const MAX_CLONEABLE_BOOK_GENERATION: u32 = 1;
 
 /// Leather armor dye RGB values (`minecraft:dyed_color`), measured on official
 /// 26.3 across all 16 dyes.
@@ -476,7 +476,7 @@ impl Recipes {
             return None;
         }
         let content = source_stack.components().written_book_content()?;
-        if content.generation > MAX_CLONABLE_BOOK_GENERATION {
+        if content.generation > MAX_CLONEABLE_BOOK_GENERATION {
             return None;
         }
 
