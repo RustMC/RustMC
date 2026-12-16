@@ -192,7 +192,7 @@ fn transmute_preserves_components_rejects_same_color_and_clones_maps() {
     );
     write_json(
         &dir,
-        "tags/item/cloneable_maps.json",
+        "tags/item/clonable_maps.json",
         r#"{"values":["minecraft:filled_map"]}"#,
     );
     write_json(
@@ -220,7 +220,7 @@ fn transmute_preserves_components_rejects_same_color_and_clones_maps() {
         "recipe/map_cloning.json",
         r##"{
             "type": "minecraft:crafting_transmute",
-            "input": "#minecraft:cloneable_maps",
+            "input": "#minecraft:clonable_maps",
             "material": "minecraft:map",
             "material_count": {"min": 1, "max": 8},
             "add_material_count_to_result": true,
