@@ -98,7 +98,7 @@ impl Axis {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Tiling {
+pub(crate) enum Tiling {
     ClampToEdge,
     Repeat,
     MirroredRepeat,
@@ -116,7 +116,7 @@ impl Tiling {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum UnaryKind {
+pub enum UnaryKind {
     Abs,
     Square,
     Cube,
@@ -131,7 +131,7 @@ enum UnaryKind {
 }
 
 impl UnaryKind {
-    fn apply(self, input: f32) -> f32 {
+    pub(crate) fn apply(self, input: f32) -> f32 {
         match self {
             // Java `Math.abs(float)`.
             Self::Abs => input.abs(),
@@ -174,7 +174,7 @@ impl UnaryKind {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum BinaryKind {
+pub enum BinaryKind {
     Add,
     Sub,
     Mul,
@@ -184,7 +184,7 @@ enum BinaryKind {
 }
 
 impl BinaryKind {
-    fn apply(self, left: f32, right: f32) -> f32 {
+    pub(crate) fn apply(self, left: f32, right: f32) -> f32 {
         match self {
             Self::Add => left + right,
             Self::Sub => left - right,
@@ -226,7 +226,7 @@ impl BinaryKind {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum RoundKind {
+pub(crate) enum RoundKind {
     Floor,
     Round,
     Ceil,
@@ -234,7 +234,7 @@ enum RoundKind {
 }
 
 impl RoundKind {
-    fn apply(self, input: f32) -> f32 {
+    pub(crate) fn apply(self, input: f32) -> f32 {
         match self {
             Self::Floor => input.floor(),
             // Java `Math.round(float)` is `(int) floor(a + 0.5f)` with the
@@ -272,7 +272,7 @@ impl RoundKind {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum DistanceMetric {
+pub(crate) enum DistanceMetric {
     Euclidean,
     EuclideanSquared,
     Manhattan,
@@ -280,7 +280,7 @@ enum DistanceMetric {
 }
 
 impl DistanceMetric {
-    fn apply(self, dx: f32, dy: f32, dz: f32) -> f32 {
+    pub(crate) fn apply(self, dx: f32, dy: f32, dz: f32) -> f32 {
         match self {
             Self::Euclidean => (dx * dx + dy * dy + dz * dz).sqrt(),
             Self::EuclideanSquared => dx * dx + dy * dy + dz * dz,
@@ -303,27 +303,27 @@ impl DistanceMetric {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum ShiftKind {
+pub(crate) enum ShiftKind {
     Xy,
     X,
     Z,
 }
 
 /// The three FBM layers of an `old_blended_noise` node.
-struct BlendedSet {
-    min: NoiseStack,
-    max: NoiseStack,
-    main: NoiseStack,
-    xz_multiplier: f64,
-    y_multiplier: f64,
-    main_xz_multiplier: f64,
-    main_y_multiplier: f64,
+pub(crate) struct BlendedSet {
+    pub(crate) min: NoiseStack,
+    pub(crate) max: NoiseStack,
+    pub(crate) main: NoiseStack,
+    pub(crate) xz_multiplier: f64,
+    pub(crate) y_multiplier: f64,
+    pub(crate) main_xz_multiplier: f64,
+    pub(crate) main_y_multiplier: f64,
 }
 
 /// A node in a compiled density graph. Children are shared through `Rc` so
 /// registry references collapse to one subtree, mirroring how the vanilla
 /// compiler deduplicates resolved function references.
-enum Node {
+pub(crate) enum Node {
     Constant(f32),
     Noise {
         stack: Rc<NoiseStack>,
@@ -432,7 +432,7 @@ enum Node {
 
 /// Cubic-spline trees: a constant value or a multipoint spline whose
 /// per-point values are themselves splines, with a coordinate function.
-enum Spline {
+pub(crate) enum Spline {
     Constant(f32),
     Multipoint {
         coordinate: Density,
@@ -444,7 +444,7 @@ enum Spline {
 
 /// A compiled density function ready for point evaluation.
 #[derive(Clone)]
-pub struct Density(Rc<Node>);
+pub struct Density(pub(crate) Rc<Node>);
 
 mod eval;
 mod volume;

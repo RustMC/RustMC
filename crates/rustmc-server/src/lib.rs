@@ -22,6 +22,7 @@ pub mod server;
 pub mod storage;
 pub mod vanilla;
 pub mod world;
+pub mod worldgen;
 
 use std::{net::IpAddr, ops::RangeInclusive, path::Path};
 
