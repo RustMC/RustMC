@@ -8,9 +8,9 @@ What it does and does not do yet is tracked in [STAGE.md](STAGE.md) and
 
 ## Inputs prepared from the official server
 
-`rustmc-setup` prepares all of this and writes a configuration; see
-[QUICK_START.md](QUICK_START.md). The rest of this section is for doing it by
-hand.
+`rustmc-server` without a configuration file prepares all of this by itself;
+see [QUICK_START.md](QUICK_START.md). This page is for running it with a TOML
+configuration instead.
 
 The server reads ids and item facts from files generated locally from the
 official Java 26.3 server, never from the repository. Follow the preparation

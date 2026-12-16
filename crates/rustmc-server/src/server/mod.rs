@@ -11,6 +11,7 @@ pub mod console;
 pub mod game;
 pub mod items;
 pub mod join;
+pub mod launch;
 pub mod listener;
 pub mod log;
 pub mod ops;

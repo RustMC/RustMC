@@ -11,8 +11,8 @@ use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use rustmc_server::chunk_adapter::{RegistryTables, SUPPORTED_PROTOCOL, SUPPORTED_VERSION};
-use rustmc_server::preview_data;
+use crate::chunk_adapter::{RegistryTables, SUPPORTED_PROTOCOL, SUPPORTED_VERSION};
+use crate::preview_data;
 use serde_json::{Value, json};
 
 /// Registries whose entries the server sends while a player joins, in the

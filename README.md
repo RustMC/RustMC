@@ -35,22 +35,21 @@ next.
 
 ## Quick start
 
-There is no download yet; 0.1.0 will be the first. Until then, build it yourself.
-You need [Rust](https://rustup.rs), Java 25 (for the setup only) and Mojang's
-[26.3 server file](https://piston-data.mojang.com/v1/objects/33680f5f2ac32864d6d7cf5e56a705fdb3e05f4c/server.jar),
-which the setup reads ids and terrain data from. RustMC contains none of
-Mojang's files, and their [EULA](https://www.minecraft.net/eula) applies.
+There is no download yet; 0.1.0 will be the first. Until then, build it with
+[Rust](https://rustup.rs). The very first start also needs Java 25.
 
 ```sh
 cargo build --release --locked
-./target/release/rustmc-setup server.jar
-./target/release/rustmc-server --run rustmc/server.toml
+./target/release/rustmc-server nogui
 ```
 
-Add `localhost` as a server in Minecraft 26.3 and join. If joining fails with
-an account error, see [the notes on online mode](docs/QUICK_START.md#good-to-know).
-Type `op <your name>` in the server window to use commands, and `stop` to save
-and quit.
+It works like the official server: the first start writes `eula.txt` and
+`server.properties`. Agree to the EULA, run it again, and join `localhost` with
+Minecraft 26.3. RustMC contains none of Mojang's files; it prepares what it
+needs from Mojang's own download.
+
+The [quick start](docs/QUICK_START.md) explains the settings, what to do if
+joining fails, and how to use it with Pterodactyl.
 
 ## Speed
 
