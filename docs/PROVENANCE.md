@@ -1606,3 +1606,40 @@ Measured on the official 26.3 server with `/tick freeze`, `/setblock`,
   `minecraft:gravel` 2, `minecraft:anvil` 2, `minecraft:dragon_egg` 5.
 - Re-triggering a block already queued for the same `(pos, target)` leaves its
   remaining delay `t` unchanged (deduplicated keeping the earlier schedule).
+
+## Water, lava and buckets (16 December 2026)
+
+Measured on the official 26.3 server with `/tick freeze`, `/tick step`,
+`/save-all flush` and bot clients, plus the official block tags
+`minecraft:blocks_fluid_flow`, `minecraft:washed_away_by_fluids`,
+`minecraft:blocks_motion` and `minecraft:air`.
+
+- **Flow rules.** Water uses delay 5, horizontal drop-off 1 and slope-finding
+  depth 4 (detects drop-offs up to 5 blocks from origin, spreads all 4 ways at
+  6). Overworld lava uses delay 30, horizontal drop-off 2 and slope-finding
+  depth 2 (detects drop-offs up to 3 blocks from origin, spreads all 4 ways at
+  4). Default game rules on 26.3 are `water_source_conversion = true` and
+  `lava_source_conversion = false`.
+- **Mixing and world event.** Lava touching water horizontally or from above
+  turns immediately (0 ticks) into `minecraft:obsidian` (source) or
+  `minecraft:cobblestone` (flowing); lava flowing down into water turns the
+  water block into `minecraft:stone` after 30 ticks. Each reaction sends
+  `minecraft:level_event` (id 47) with event `1501` (`0x000005dd`), packed
+  block position, data `0` and `disable_relative_volume = false` (17 bytes).
+- **Waterlogging and blocking.** Waterlogged bottom slabs block downward flow;
+  waterlogged top slabs and fences flow down; waterlogged straight stairs block
+  down and their facing side; waterlogged closed bottom trapdoors block down.
+  Blocks with a `waterlogged` property (including rails) stop flowing water.
+  Blocks in `#minecraft:washed_away_by_fluids` and not in
+  `#minecraft:blocks_fluid_flow` (without `waterlogged`) are replaced by fluid
+  (water drops their loot, lava destroys them without loot).
+- **Scene comparison.** 38 scenes covering flat ground, waterfalls, steps,
+  holes at distances 1–6, walls, two sources, removed sources, waterlogged
+  shapes, washed-away and blocking blocks, water+lava mixing in every
+  arrangement, and chunk borders were stepped on the official 26.3 server and
+  replayed on RustMC: 38/38 matched with 0 block differences across all
+  intermediate and final checkpoints.
+- **Vanilla terrain quietness and speed.** On 169 vanilla-generated chunks
+  around spawn, 0 spontaneous block updates occurred on load; emptying water
+  buckets around spawn produced 76 flow updates while `/version` reported
+  20.0 TPS and 0.61 ms/tick (debug build).

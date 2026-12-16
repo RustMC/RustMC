@@ -156,6 +156,8 @@ pub fn run(
     };
     let ops =
         ops::Ops::load(&config.ops_file).map_err(|error| ServerError::Ops(error.to_string()))?;
+    let block_tags =
+        crate::vanilla::feature::BlockTags::load(&config.worldgen_data).unwrap_or_default();
     let key = Arc::new(ServerKey::generate().map_err(ServerError::Key)?);
     let verifier =
         verifier.unwrap_or_else(|| Arc::new(HttpSessionServer::new(&config.session_server)));
@@ -222,7 +224,12 @@ pub fn run(
             journal,
             level,
         },
-        game::Rules { ops, items, loot },
+        game::Rules {
+            ops,
+            items,
+            loot,
+            block_tags,
+        },
         ids,
     );
     game.recover(&replay, &queue)

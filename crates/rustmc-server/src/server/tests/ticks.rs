@@ -172,12 +172,25 @@ fn scheduled_fluid_tick_persists_across_shutdown_and_runs_after_restart() {
         .load_column(0, 0, &tables)
         .expect("load")
         .expect("saved chunk");
+    let lava_spread = [
+        (target.0 - 1, target.1, target.2),
+        (target.0 + 1, target.1, target.2),
+        (target.0, target.1, target.2 - 1),
+        (target.0, target.1, target.2 + 1),
+        (target.0, target.1 - 1, target.2),
+    ]
+    .into_iter()
+    .any(|(x, y, z)| {
+        x >= 0
+            && z >= 0
+            && after
+                .get(x as usize, y, z as usize)
+                .and_then(|id| tables.state_name(id))
+                .is_some_and(|name| name.starts_with("minecraft:lava"))
+    });
     assert!(
-        after
-            .fluid_ticks()
-            .iter()
-            .all(|tick| (tick.x, tick.y, tick.z) != target),
-        "expected saved lava tick to have fired after restart, got {:?}",
+        lava_spread,
+        "expected saved lava tick to have run and spread after restart, ticks={:?}",
         after.fluid_ticks()
     );
 }

@@ -17,6 +17,7 @@ mod command_run;
 mod command_tree;
 mod commands;
 mod drops;
+mod fluids;
 mod health;
 mod inventory;
 mod movement;
@@ -60,6 +61,7 @@ use crate::protocol::movement::AcceptTeleportation;
 use crate::storage::journal::Journal;
 use crate::storage::players::{KeptStack, PlayerData};
 use crate::storage::world_files::LevelData;
+use crate::vanilla::feature::BlockTags;
 use crate::vanilla::random::RandomSource;
 use crate::world::inventory::PlayerInventory;
 
@@ -140,6 +142,8 @@ pub struct Game {
     recent_ticks: about::RecentTicks,
     started: Instant,
     loot: Option<LootTables>,
+    block_tags: BlockTags,
+    fluid_rules: fluids::FluidRules,
     drops: HashMap<i32, drops::Dropped>,
     ticks: ticks::ScheduledTicks,
     item_entity_type: Option<u32>,
@@ -162,11 +166,12 @@ pub struct World {
     pub level: LevelData,
 }
 
-/// Who may do what, and the item and loot facts play needs.
+/// Who may do what, and the item, block-tag and loot facts play needs.
 pub struct Rules {
     pub ops: Ops,
     pub items: ItemTable,
     pub loot: Option<LootTables>,
+    pub block_tags: BlockTags,
 }
 
 /// The spawn point on the simple terrain, whose height is a formula.
@@ -210,6 +215,8 @@ impl Game {
             recent_ticks: about::RecentTicks::default(),
             started: Instant::now(),
             loot: rules.loot,
+            block_tags: rules.block_tags,
+            fluid_rules: fluids::FluidRules::default(),
             drops: HashMap::new(),
             ticks: ticks::ScheduledTicks::default(),
             item_entity_type: ids.entity_type_id(drops::ITEM_ENTITY_TYPE),

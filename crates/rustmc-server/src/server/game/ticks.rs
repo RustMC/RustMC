@@ -7,9 +7,10 @@
 //! Done: separate block and fluid tick queues ordered by `(trigger_tick,
 //! priority, sub_tick_order)`, deduplication per `(position, target)`,
 //! per-tick work limit (65,536 per queue), loaded-chunk guard, chunk NBT
-//! save/load/unload synchronization, and neighbor scheduling from `set_block`.
-//! Not done: fluid flow execution (Part 2) and falling-block execution
-//! (Part 3); redstone, crops and other scheduled-tick blocks.
+//! save/load/unload synchronization, neighbor scheduling from `set_block`,
+//! and fluid tick execution.
+//! Not done: falling-block execution (Part 3); redstone, crops and other
+//! scheduled-tick blocks.
 //!
 //! Sources: minecraft.wiki `Tick#Scheduled tick` (ordering by trigger tick,
 //! priority and insertion order; 65,536 ticks per game tick limit; separate
@@ -39,14 +40,15 @@ pub const FALLING_BLOCK_DELAY: u64 = 2;
 /// Delay in game ticks before a dragon egg checks whether to fall (measured on 26.3).
 pub const DRAGON_EGG_DELAY: u64 = 5;
 
-/// Six orthogonal neighbor offsets.
+/// Six orthogonal neighbor offsets in vanilla's `NeighborUpdater.UPDATE_ORDER`
+/// (west, east, down, up, north, south).
 pub const NEIGHBORS: [(i32, i32, i32); 6] = [
+    (-1, 0, 0),
+    (1, 0, 0),
     (0, -1, 0),
     (0, 1, 0),
     (0, 0, -1),
     (0, 0, 1),
-    (-1, 0, 0),
-    (1, 0, 0),
 ];
 
 /// Minimum heap size before lazy stale-entry compaction runs.
@@ -431,14 +433,19 @@ impl Game {
         }
     }
 
-    /// Called by `set_block` after a block changes: schedules ticks for `pos`
-    /// and its six loaded orthogonal neighbors.
+    /// Called by `set_block` after a block changes: checks immediate
+    /// lava-water mixing and schedules ticks for `pos` and its six loaded
+    /// orthogonal neighbors.
     pub(super) fn on_block_changed(
         &mut self,
         pos: (i32, i32, i32),
         _previous: Option<u32>,
         _state: u32,
     ) {
+        self.react_lava_with_water(pos);
+        for (dx, dy, dz) in NEIGHBORS {
+            self.react_lava_with_water((pos.0 + dx, pos.1 + dy, pos.2 + dz));
+        }
         self.schedule_for_position(pos);
         for (dx, dy, dz) in NEIGHBORS {
             self.schedule_for_position((pos.0 + dx, pos.1 + dy, pos.2 + dz));
@@ -490,8 +497,8 @@ impl Game {
         // Falling-block execution is added in Part 3.
     }
 
-    fn run_fluid_tick(&mut self, _scheduled: ScheduledTick) {
-        // Fluid flow execution is added in Part 2.
+    fn run_fluid_tick(&mut self, scheduled: ScheduledTick) {
+        self.tick_fluid(scheduled.pos, &scheduled.target);
     }
 }
 

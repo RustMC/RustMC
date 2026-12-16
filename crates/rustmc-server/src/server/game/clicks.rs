@@ -329,6 +329,8 @@ impl Game {
         if fields.0.len() != ROTATION_BYTES {
             return Err(reason::BAD_PACKET);
         }
+        let yaw = f32::from_be_bytes([fields.0[0], fields.0[1], fields.0[2], fields.0[3]]);
+        let pitch = f32::from_be_bytes([fields.0[4], fields.0[5], fields.0[6], fields.0[7]]);
         let Some(player) = self.players.get_mut(&id) else {
             return Ok(());
         };
@@ -339,6 +341,12 @@ impl Game {
         let slot = match hand {
             0 => player.inventory.held_slot(),
             _ => OFF_HAND_SLOT,
+        };
+        if self.use_bucket(id, slot, yaw, pitch) {
+            return Ok(());
+        }
+        let Some(player) = self.players.get_mut(&id) else {
+            return Ok(());
         };
         let Some(stack) = player.inventory.get_slot(slot).cloned() else {
             return Ok(());

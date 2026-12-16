@@ -23,7 +23,7 @@ observations of real vanilla worlds; the methods and full numbers are in
 | Enchantments | not started | | |
 | Loot tables | partial | Blocks mined in Survival drop what the official tables give; chests, mobs and fishing are not covered | |
 | Mob and animal AI, spawning | not started | Removed in Phase 0 ([code review](history/code-review.md)) | |
-| Fluids | not started | Removed in Phase 0 ([code review](history/code-review.md)) | |
+| Fluids | partial | 38 fluid scenes (flat ground, waterfalls, steps, holes at distances 1–6, walls, two sources, removed sources, waterlogged slabs/stairs/trapdoors/fences, washed-away blocks, water+lava mixing, chunk borders) compared block-by-block at intermediate and final ticks against the official 26.3 server: 38 matched, 0 differed; buckets tested over live connections; `/version` tick time 0.61 ms while flowing in vanilla terrain ([PROVENANCE.md](PROVENANCE.md)) | Overworld rules only (no Nether fast lava); no sponges, bubble columns, swimming/drowning/lava damage, snow melting, or `/gamerule` command |
 | Redstone | not started | | |
 | Block breaking and placing | partial | Packets checked against the official 26.3 packet report; reach 4.5 (Creative 5.0) per minecraft.wiki `Attribute`; end-to-end test with two clients | Default block state placed (no stair facing etc.); no dig times or tool rules; replaceable blocks such as grass are not replaced; RustMC adds a 1.0-block reach allowance |
 | Player movement | partial | Packet layouts from minecraft.wiki `Java Edition protocol/Packets` (protocol 777) | No collision with blocks; a RustMC limit of 10 blocks per packet is applied instead of vanilla's movement checks |

@@ -465,6 +465,12 @@ fn every_packet_id_matches_the_official_report() {
         (
             "play",
             "clientbound",
+            "minecraft:level_event",
+            play::clientbound::LEVEL_EVENT,
+        ),
+        (
+            "play",
+            "clientbound",
             "minecraft:login",
             play::clientbound::LOGIN,
         ),
