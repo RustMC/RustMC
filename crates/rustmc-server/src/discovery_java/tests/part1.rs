@@ -343,7 +343,7 @@ fn test_malformed_packet_rejection() {
 
     // 3. Invalid status
     let mut bad_status = Vec::new();
-    put_varint(7, &mut bad_status); // Status 7 is invalid (only 0..=6)
+    put_varint(9, &mut bad_status); // only 0..=8 exist
     bad_status.extend_from_slice(&0i64.to_be_bytes());
     bad_status.push(0);
     put_varint(1, &mut bad_status);

@@ -56,14 +56,18 @@ const REGISTRIES_REPORT: &str = r#"{
     "minecraft:item": { "entries": {
         "minecraft:air": { "protocol_id": 0 },
         "minecraft:stone": { "protocol_id": 1 },
-        "minecraft:dirt": { "protocol_id": 28 }
+        "minecraft:dirt": { "protocol_id": 28 },
+        "minecraft:cobblestone": { "protocol_id": 35 }
     } },
     "minecraft:data_component_type": { "entries": {
         "minecraft:max_stack_size": { "protocol_id": 1 }
     } },
     "minecraft:potion": { "entries": { "minecraft:water": { "protocol_id": 0 } } },
     "minecraft:mob_effect": { "entries": { "minecraft:speed": { "protocol_id": 0 } } },
-    "minecraft:entity_type": { "entries": { "minecraft:player": { "protocol_id": 159 } } }
+    "minecraft:entity_type": { "entries": {
+        "minecraft:item": { "protocol_id": 72 },
+        "minecraft:player": { "protocol_id": 159 }
+    } }
 }"#;
 
 /// Players join test servers in Creative so they can place and break blocks
@@ -131,7 +135,12 @@ fn start_in(
     std::fs::write(&report, REGISTRIES_REPORT).expect("report");
     let items = dir.join("minecraft/components/item");
     std::fs::create_dir_all(&items).expect("items");
-    for (item, size) in [("stone", 64), ("dirt", 64), ("diamond_sword", 1)] {
+    for (item, size) in [
+        ("stone", 64),
+        ("dirt", 64),
+        ("cobblestone", 64),
+        ("diamond_sword", 1),
+    ] {
         std::fs::write(
             items.join(format!("{item}.json")),
             format!(r#"{{"components":{{"minecraft:max_stack_size":{size}}}}}"#),
@@ -140,6 +149,26 @@ fn start_in(
     }
     let mut config = ServerConfig::with_registries(manifest, table, report);
     config.ops_file = dir.join("ops.json");
+    // Every default-terrain block drops one cobblestone, so a test can mine
+    // whatever lies under it.
+    let loot = dir.join("data/minecraft/loot_table/blocks");
+    std::fs::create_dir_all(&loot).expect("loot");
+    for block in [
+        "stone",
+        "dirt",
+        "grass_block",
+        "sand",
+        "gravel",
+        "sandstone",
+        "snow_block",
+    ] {
+        std::fs::write(
+            loot.join(format!("{block}.json")),
+            r#"{"type":"minecraft:block","pools":[{"rolls":1,"entries":[{"type":"minecraft:item","name":"minecraft:cobblestone"}]}]}"#,
+        )
+        .expect("loot table");
+    }
+    config.loot_data = dir.join("data");
     config.game_mode = game_mode_for_tests();
     config.generation_workers = 2;
     config.world_dir = dir.join("world");
@@ -552,13 +581,19 @@ fn players_and_journaled_edits_survive_a_restart() {
     drop(TempDir(dir));
 }
 
-/// Joins `name` and confirms the first teleport.
+/// Joins `name` and confirms the first teleport as the official client does:
+/// with the position and rotation it ended up at after the id.
 fn join_playing(address: SocketAddr, name: &str) -> Client {
     let mut client = Client::connect(address);
     client.handshake(intent::LOGIN);
     client.hello(name);
     client.finish_login();
-    client.send(play::serverbound::ACCEPT_TELEPORTATION, &[1]);
+    let mut confirmation = vec![1];
+    for value in spawn_position(&mut client) {
+        confirmation.extend(value.to_be_bytes());
+    }
+    confirmation.extend([0.0f32; 2].into_iter().flat_map(f32::to_be_bytes));
+    client.send(play::serverbound::ACCEPT_TELEPORTATION, &confirmation);
     client
 }
 
@@ -675,7 +710,7 @@ fn placed_and_broken_blocks_reach_other_players_and_survive_a_restart() {
         assert_eq!(block_update_of(&refused), ((2, top, 0), Block::Air as u32));
         // Cancelling a dig changes nothing and is still acknowledged.
         let mut cancel = Vec::new();
-        put_varint(1, &mut cancel);
+        put_varint(2, &mut cancel);
         cancel.extend(crate::java_wire::pack_block_position(2, top - 1, 0).to_be_bytes());
         cancel.push(1);
         put_varint(12, &mut cancel);
@@ -929,4 +964,136 @@ fn a_new_world_records_its_seed_before_anyone_joins() {
         .expect("load");
     assert_eq!(level.map(|l| l.seed), Some(0));
     drop(server);
+}
+
+#[test]
+fn blocks_mined_in_survival_drop_items_that_players_pick_up() {
+    let dir = temp_dir();
+    std::fs::create_dir_all(&dir).expect("dir");
+    std::fs::write(
+        dir.join("ops.json"),
+        format!(
+            r#"[{{"uuid":"{}","name":"Miner","level":4,"bypassesPlayerLimit":false}}]"#,
+            crate::net::identity::uuid_text(&offline_uuid("Miner"))
+        ),
+    )
+    .expect("ops");
+    let server = start_in(&dir, false, None);
+    let mut miner = join_playing(server.address, "Miner");
+    receive_until(&mut miner, play::clientbound::CHUNK_BATCH_FINISHED);
+    run_command(&mut miner, "gamemode survival");
+    receive_until(&mut miner, play::clientbound::GAME_EVENT);
+    // Stand beside the ground block two columns from spawn and mine it.
+    let top = crate::server::world::terrain::surface_y(crate::world::Generator::new(0), 2, 0);
+    let mut stand = Vec::new();
+    for value in [2.5f64, f64::from(top) - 1.0, 1.5] {
+        stand.extend(value.to_be_bytes());
+    }
+    stand.push(1);
+    miner.send(play::serverbound::MOVE_PLAYER_POS, &stand);
+    let mut dig = Vec::new();
+    put_varint(3, &mut dig); // finished digging
+    dig.extend(crate::java_wire::pack_block_position(2, top - 1, 0).to_be_bytes());
+    dig.push(1);
+    put_varint(3, &mut dig);
+    miner.send(play::serverbound::PLAYER_ACTION, &dig);
+    let spawned = receive_until(&mut miner, play::clientbound::ADD_ENTITY);
+    let (entity, n) = read_varint(&spawned.body).unwrap().unwrap();
+    let (entity_type, _) = read_varint(&spawned.body[n + 16..]).unwrap().unwrap();
+    assert_eq!(entity_type, 72, "an item entity");
+    let metadata = receive_until(&mut miner, play::clientbound::SET_ENTITY_DATA);
+    assert_eq!(read_varint(&metadata.body).unwrap().unwrap().0, entity);
+    // The inventory update comes first, then the pickup animation.
+    let slot = receive_until(&mut miner, play::clientbound::CONTAINER_SET_SLOT);
+    assert_eq!(slot.body[0], 0, "into the player inventory");
+    let taken = receive_until(&mut miner, play::clientbound::TAKE_ITEM_ENTITY);
+    let (collected, _) = read_varint(&taken.body).unwrap().unwrap();
+    assert_eq!(collected, entity, "the miner picked it up");
+    let removed = receive_until(&mut miner, play::clientbound::REMOVE_ENTITIES);
+    assert_eq!(read_varint(&removed.body[1..]).unwrap().unwrap().0, entity);
+}
+
+/// Sends a position with an on-ground flag.
+fn move_to(client: &mut Client, [x, y, z]: [f64; 3], on_ground: bool) {
+    let mut body = Vec::new();
+    for value in [x, y, z] {
+        body.extend(value.to_be_bytes());
+    }
+    body.push(u8::from(on_ground));
+    client.send(play::serverbound::MOVE_PLAYER_POS, &body);
+}
+
+#[test]
+fn a_long_fall_kills_and_the_player_respawns_with_full_health() {
+    let dir = temp_dir();
+    std::fs::create_dir_all(&dir).expect("dir");
+    std::fs::write(
+        dir.join("ops.json"),
+        format!(
+            r#"[{{"uuid":"{}","name":"Faller","level":4,"bypassesPlayerLimit":false}}]"#,
+            crate::net::identity::uuid_text(&offline_uuid("Faller"))
+        ),
+    )
+    .expect("ops");
+    let server = start_in(&dir, false, None);
+    let mut client = join_playing(server.address, "Faller");
+    let spawn = spawn_position(&mut client);
+    let health = receive_until(&mut client, play::clientbound::SET_HEALTH);
+    assert_eq!(health.body[..4], 20f32.to_be_bytes(), "full health on join");
+    run_command(&mut client, "gamemode survival");
+    receive_until(&mut client, play::clientbound::GAME_EVENT);
+    run_command(&mut client, "give @s stone 1");
+    receive_until(&mut client, play::clientbound::CONTAINER_SET_SLOT);
+    // Rise 27 blocks in steps the movement checks accept, then land.
+    for step in 1..=3 {
+        move_to(
+            &mut client,
+            [spawn[0], spawn[1] + 9.0 * f64::from(step), spawn[2]],
+            false,
+        );
+    }
+    for step in (0..3).rev() {
+        move_to(
+            &mut client,
+            [spawn[0], spawn[1] + 9.0 * f64::from(step), spawn[2]],
+            false,
+        );
+    }
+    // The landing itself comes without a position.
+    client.send(play::serverbound::MOVE_PLAYER_STATUS_ONLY, &[1]);
+    let kill = receive_until(&mut client, play::clientbound::PLAYER_COMBAT_KILL);
+    assert!(!kill.body.is_empty(), "the respawn screen");
+    assert_eq!(next_message(&mut client), "Faller fell from a high place");
+    let mut respawn = Vec::new();
+    put_varint(0, &mut respawn); // perform respawn
+    // Long enough for the dropped stone to become collectable.
+    thread::sleep(Duration::from_secs(1));
+    client.send(play::serverbound::CLIENT_COMMAND, &respawn);
+    loop {
+        let packet = client.receive();
+        assert_ne!(
+            packet.id,
+            play::clientbound::TAKE_ITEM_ENTITY,
+            "the dead do not pick up what they dropped"
+        );
+        if packet.id == play::clientbound::RESPAWN {
+            break;
+        }
+    }
+    let health = receive_until(&mut client, play::clientbound::SET_HEALTH);
+    assert_eq!(
+        health.body[..4],
+        20f32.to_be_bytes(),
+        "full health after respawn"
+    );
+    let wait = receive_until(&mut client, play::clientbound::GAME_EVENT);
+    assert_eq!(
+        wait.body[0],
+        crate::server::join::GAME_EVENT_START_WAITING_FOR_CHUNKS,
+        "the client may leave its loading screen"
+    );
+    let position = receive_until(&mut client, play::clientbound::PLAYER_POSITION);
+    let (_, n) = read_varint(&position.body).unwrap().unwrap();
+    let y = f64::from_be_bytes(position.body[n + 8..n + 16].try_into().expect("y"));
+    assert_eq!(y, spawn[1], "back at the world spawn");
 }

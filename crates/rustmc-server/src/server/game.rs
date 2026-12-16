@@ -13,8 +13,11 @@ mod blocks;
 mod chat;
 mod command_run;
 mod commands;
+mod drops;
+mod health;
 mod movement;
 mod players;
+mod stats;
 
 pub use players::PLAYER_ENTITY_TYPE;
 mod persist;
@@ -38,15 +41,18 @@ use super::world::view::{View, chunk_of};
 use super::world::workers::ColumnSource;
 use crate::discovery_java::keepalive::KeepAliveTracker;
 use crate::java_packets::play::{clientbound, serverbound};
-use crate::java_wire::{put_nbt_text, read_f32_be, read_varint};
+use crate::java_wire::{put_nbt_text, read_f32_be};
+use crate::loot::LootTables;
 use crate::net::crypto::random_bytes;
 use crate::net::framing::Packet;
 use crate::net::identity::{GameProfile, uuid_text};
 use crate::net::login::JoinRequest;
 use crate::preview_data::RegistryManifest;
 use crate::protocol::ids::{DynamicRegistryIds, ProtocolIds};
+use crate::protocol::movement::AcceptTeleportation;
 use crate::storage::journal::Journal;
 use crate::storage::world_files::LevelData;
+use crate::vanilla::random::RandomSource;
 use crate::world::inventory::PlayerInventory;
 
 /// Length of one game tick at 20 ticks per second.
@@ -93,6 +99,7 @@ struct Player {
     moved: bool,
     /// Entity ids of the other players spawned on this client.
     seen: HashSet<i32>,
+    health: health::Health,
 }
 
 /// The world-owning game loop.
@@ -110,6 +117,11 @@ pub struct Game {
     items: ItemTable,
     /// Set by `/stop`; the loop then shuts the server down.
     stop_requested: bool,
+    tick_stats: stats::TickStats,
+    loot: Option<LootTables>,
+    drops: HashMap<i32, drops::Dropped>,
+    item_entity_type: Option<u32>,
+    random: RandomSource,
     players: HashMap<ConnectionId, Player>,
     next_entity_id: i32,
     seed: i64,
@@ -126,10 +138,11 @@ pub struct World {
     pub level: LevelData,
 }
 
-/// Who may do what, and the item facts commands need.
+/// Who may do what, and the item and loot facts play needs.
 pub struct Rules {
     pub ops: Ops,
     pub items: ItemTable,
+    pub loot: Option<LootTables>,
 }
 
 impl Game {
@@ -154,6 +167,11 @@ impl Game {
             ops: rules.ops,
             items: rules.items,
             stop_requested: false,
+            tick_stats: stats::TickStats::default(),
+            loot: rules.loot,
+            drops: HashMap::new(),
+            item_entity_type: ids.entity_type_id(drops::ITEM_ENTITY_TYPE),
+            random: RandomSource::from_world_seed(level.seed as u64),
             ids,
             dynamic_ids,
             config,
@@ -177,6 +195,8 @@ impl Game {
             let now = Instant::now();
             if now >= next_tick {
                 self.tick();
+                self.tick_stats.record(now.elapsed(), TICK);
+                self.report_tick_stats();
                 next_tick += TICK;
                 if next_tick < now {
                     // Fell behind by more than a tick: skip, do not burst.
@@ -323,11 +343,13 @@ impl Game {
                 on_ground: false,
                 moved: false,
                 seen: HashSet::new(),
+                health: health::Health::default(),
             },
         );
         self.online.store(self.players.len(), Ordering::Relaxed);
         self.announce(id);
         self.send_permission_level(id);
+        self.send_health(id);
     }
 
     fn packet(&mut self, id: ConnectionId, packet: Packet) {
@@ -339,8 +361,10 @@ impl Game {
             serverbound::USE_ITEM_ON => Some(self.use_item_on(id, body)),
             serverbound::MOVE_PLAYER_POS
             | serverbound::MOVE_PLAYER_POS_ROT
-            | serverbound::MOVE_PLAYER_ROT => Some(self.move_player(id, packet.id, body)),
+            | serverbound::MOVE_PLAYER_ROT
+            | serverbound::MOVE_PLAYER_STATUS_ONLY => Some(self.move_player(id, packet.id, body)),
             serverbound::CHAT => Some(self.chat(id, body)),
+            serverbound::CLIENT_COMMAND => Some(self.client_command(id, body)),
             serverbound::CHAT_COMMAND | serverbound::CHAT_COMMAND_SIGNED => {
                 Some(self.chat_command(id, packet.id, body))
             }
@@ -366,14 +390,14 @@ impl Game {
                     .map_err(|_| reason::TIMED_OUT),
                 Err(_) => Err(reason::BAD_PACKET),
             },
-            serverbound::ACCEPT_TELEPORTATION => match read_varint(body) {
-                Ok(Some((teleport, n))) if n == body.len() => {
-                    if player.awaiting_teleport == Some(teleport) {
+            serverbound::ACCEPT_TELEPORTATION => match AcceptTeleportation::decode(body) {
+                Ok(confirmed) => {
+                    if player.awaiting_teleport == u32::try_from(confirmed.teleport_id).ok() {
                         player.awaiting_teleport = None;
                     }
                     Ok(())
                 }
-                _ => Err(reason::BAD_PACKET),
+                Err(_) => Err(reason::BAD_PACKET),
             },
             serverbound::CHUNK_BATCH_RECEIVED => match read_f32_be(body) {
                 Ok((rate, [])) => {
@@ -430,6 +454,8 @@ impl Game {
             self.remove_player(id, text);
         }
         self.track_players();
+        self.tick_drops();
+        self.tick_health();
         if tick.is_multiple_of(self.config.autosave_interval_seconds * TICKS_PER_SECOND) {
             self.save_all();
         }

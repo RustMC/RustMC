@@ -21,7 +21,7 @@ use crate::preview_data::RegistryManifest;
 pub const OVERWORLD: &str = "minecraft:overworld";
 /// Overworld sea level (`sea_level` of `minecraft:overworld` noise settings).
 pub const SEA_LEVEL: u32 = 63;
-/// Game Event id "Start waiting for chunks", required after every Login (play).
+/// Game Event id "Start waiting for chunks", required after every Login (play) and Respawn.
 pub const GAME_EVENT_START_WAITING_FOR_CHUNKS: u8 = 13;
 /// Default flying speed in Player Abilities ("0.05 by default").
 pub const DEFAULT_FLYING_SPEED: f32 = 0.05;
@@ -138,23 +138,47 @@ pub fn login(spawn: &Spawn, manifest: &RegistryManifest) -> Result<Packet, JoinE
     body.push(0); // reduced debug info
     body.push(1); // enable respawn screen
     body.push(0); // do limited crafting
-    put_varint(
-        registry_id(manifest, "minecraft:dimension_type", OVERWORLD)?,
-        &mut body,
-    );
-    put_identifier(OVERWORLD, &mut body);
-    body.extend(0i64.to_be_bytes()); // hashed seed (not shared with clients)
-    put_varint(spawn.game_mode as u32, &mut body);
-    put_varint(0, &mut body); // previous game mode: undefined
-    body.push(0); // is debug
-    body.push(0); // is flat
-    body.push(0); // has death location
-    put_varint(0, &mut body); // portal cooldown
-    put_varint(SEA_LEVEL, &mut body);
+    spawn_info(spawn.game_mode, manifest, &mut body)?;
     body.push(u8::from(spawn.online_mode));
     body.push(0); // enforces secure chat: chat is not signed yet
     Ok(Packet {
         id: clientbound::LOGIN,
+        body,
+    })
+}
+
+/// The dimension and game mode block Login and Respawn share: dimension
+/// type and name, hashed seed, game mode, previous game mode, debug and flat
+/// flags, death location, portal cooldown and sea level.
+fn spawn_info(
+    game_mode: GameMode,
+    manifest: &RegistryManifest,
+    body: &mut Vec<u8>,
+) -> Result<(), JoinError> {
+    put_varint(
+        registry_id(manifest, "minecraft:dimension_type", OVERWORLD)?,
+        body,
+    );
+    put_identifier(OVERWORLD, body);
+    body.extend(0i64.to_be_bytes()); // hashed seed (not shared with clients)
+    put_varint(game_mode as u32, body);
+    put_varint(0, body); // previous game mode: undefined
+    body.push(0); // is debug
+    body.push(0); // is flat
+    body.push(0); // has death location
+    put_varint(0, body); // portal cooldown
+    put_varint(SEA_LEVEL, body);
+    Ok(())
+}
+
+/// Respawn into the overworld after death, keeping no data (vanilla's
+/// choice for respawns after death).
+pub fn respawn(game_mode: GameMode, manifest: &RegistryManifest) -> Result<Packet, JoinError> {
+    let mut body = Vec::new();
+    spawn_info(game_mode, manifest, &mut body)?;
+    body.push(0); // data kept: nothing
+    Ok(Packet {
+        id: clientbound::RESPAWN,
         body,
     })
 }
@@ -210,6 +234,17 @@ pub fn chunk_cache_center(chunk_x: i32, chunk_z: i32) -> Packet {
     }
 }
 
+/// The game event that lets the client leave its loading screen once chunks
+/// arrive. Without it the client stays there, after a respawn as after a join.
+pub fn wait_for_chunks() -> Packet {
+    let mut body = vec![GAME_EVENT_START_WAITING_FOR_CHUNKS];
+    body.extend(0f32.to_be_bytes());
+    Packet {
+        id: clientbound::GAME_EVENT,
+        body,
+    }
+}
+
 /// Synchronize Player Position with absolute coordinates.
 pub fn teleport(teleport_id: u32, position: [f64; 3], yaw: f32, pitch: f32) -> Packet {
     let mut body = Vec::new();
@@ -233,17 +268,12 @@ pub fn teleport(teleport_id: u32, position: [f64; 3], yaw: f32, pitch: f32) -> P
 pub fn join_packets(spawn: &Spawn, manifest: &RegistryManifest) -> Result<Vec<Packet>, JoinError> {
     let chunk_x = (spawn.position[0].floor() as i32).div_euclid(16);
     let chunk_z = (spawn.position[2].floor() as i32).div_euclid(16);
-    let mut wait = vec![GAME_EVENT_START_WAITING_FOR_CHUNKS];
-    wait.extend(0f32.to_be_bytes());
     Ok(vec![
         login(spawn, manifest)?,
         abilities(spawn.game_mode),
         time(spawn, manifest)?,
         chunk_cache_center(chunk_x, chunk_z),
-        Packet {
-            id: clientbound::GAME_EVENT,
-            body: wait,
-        },
+        wait_for_chunks(),
         teleport(spawn.teleport_id, spawn.position, spawn.yaw, spawn.pitch),
     ])
 }
