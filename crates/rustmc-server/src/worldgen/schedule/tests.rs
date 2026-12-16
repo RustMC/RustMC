@@ -160,3 +160,33 @@ fn a_chunk_can_be_cancelled_midway_and_asked_for_again() {
         );
     }
 }
+
+#[test]
+fn a_replaced_piece_is_what_later_chunks_read() {
+    let mut schedule = Schedule::new(1_000);
+    assert!(!schedule.holds((0, 0), Stage::Finish));
+    schedule.replace((0, 0), Stage::Finish, "never made");
+    let finish_as = |schedule: &mut Schedule<&'static str>, during: Option<&'static str>| {
+        let mut read = Vec::new();
+        while let Some(task) = schedule.take() {
+            let own = (task.position, task.stage) == ((0, 0), Stage::Finish);
+            if let (true, Some(value)) = (own, during) {
+                assert!(schedule.holds((0, 0), Stage::Finish));
+                schedule.replace((0, 0), Stage::Finish, value);
+            }
+            if task.stage == Stage::Send {
+                read = task.inputs;
+            }
+            let value = (task.stage != Stage::Send).then_some("made");
+            schedule.finish(task.position, task.stage, value);
+        }
+        read
+    };
+    // Changed while it was being made.
+    schedule.ask((0, 0));
+    assert_eq!(finish_as(&mut schedule, Some("edited"))[4], "edited");
+    // Changed afterwards, and read by a neighbour: its west is (0, 0).
+    schedule.replace((0, 0), Stage::Finish, "edited again");
+    schedule.ask((1, 0));
+    assert_eq!(finish_as(&mut schedule, None)[3], "edited again");
+}

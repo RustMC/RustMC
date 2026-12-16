@@ -11,7 +11,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use super::column::Column;
-use super::workers::{ChunkWorkers, EditedChunks, encode};
+use super::workers::{ChunkWorkers, encode};
 use crate::chunk_adapter::RegistryTables;
 use crate::java_packets::play::clientbound::LEVEL_CHUNK_WITH_LIGHT;
 use crate::net::framing::Packet;
@@ -38,6 +38,17 @@ struct Stored {
     /// Edited while damaged: never saved, so those edits live only in the
     /// journal, which must be kept and the column kept loaded.
     journal_only: bool,
+    /// Differs from what the generator made or read.
+    edited: bool,
+    /// The packet's light is from before an edit in a chunk next to it.
+    light_outdated: bool,
+}
+
+/// The eight positions around a chunk.
+fn around((x, z): (i32, i32)) -> impl Iterator<Item = (i32, i32)> {
+    (-1..=1)
+        .flat_map(move |dz| (-1..=1).map(move |dx| (x + dx, z + dz)))
+        .filter(move |near| *near != (x, z))
 }
 
 /// Loaded columns and pending requests.
@@ -46,7 +57,6 @@ pub struct ChunkStore {
     requested: HashSet<(i32, i32)>,
     workers: ChunkWorkers,
     tables: Arc<RegistryTables>,
-    edited: EditedChunks,
     /// Present with the vanilla engine, whose packets carry real light.
     relight: Option<Relight>,
 }
@@ -108,12 +118,11 @@ impl Relight {
 }
 
 impl ChunkStore {
-    pub fn new(workers: ChunkWorkers, tables: Arc<RegistryTables>, edited: EditedChunks) -> Self {
+    pub fn new(workers: ChunkWorkers, tables: Arc<RegistryTables>) -> Self {
         let relight = workers
             .vanilla_blocks()
             .and_then(|blocks| Relight::new(blocks, tables.biome_count() as usize));
         Self {
-            edited,
             relight,
             columns: HashMap::new(),
             requested: HashSet::new(),
@@ -157,26 +166,36 @@ impl ChunkStore {
     pub fn insert(&mut self, ready: ReadyChunk) {
         let position = (ready.column.x, ready.column.z);
         self.requested.remove(&position);
+        let beside_edit = self.relight.is_some()
+            && around(position)
+                .any(|near| self.columns.get(&near).is_some_and(|stored| stored.edited));
         self.columns.entry(position).or_insert(Stored {
             column: ready.column,
             packet: ready.packet,
             dirty: false,
             damaged: ready.damaged,
             journal_only: false,
+            edited: false,
+            light_outdated: beside_edit,
         });
     }
 
-    /// The shared chunk packet, re-encoding after an edit.
+    /// The shared chunk packet, encoded again after an edit in it, and after
+    /// one beside it as soon as all chunks around are there to light it.
     pub fn packet(&mut self, position: (i32, i32)) -> Option<Arc<Packet>> {
         let stored = self.columns.get(&position)?;
-        if stored.packet.is_some() {
+        let relit =
+            stored.light_outdated && around(position).all(|near| self.columns.contains_key(&near));
+        if stored.packet.is_some() && !relit {
             return stored.packet.clone();
         }
         let packet = match &mut self.relight {
             Some(relight) => relight.packet(&self.columns, position),
             None => encode(&stored.column, &self.tables),
         };
-        self.columns.get_mut(&position)?.packet.clone_from(&packet);
+        let stored = self.columns.get_mut(&position)?;
+        stored.packet.clone_from(&packet);
+        stored.light_outdated &= !relit;
         packet
     }
 
@@ -198,11 +217,18 @@ impl ChunkStore {
         )?;
         if previous != state {
             stored.packet = None;
-            self.edited.insert((x.div_euclid(16), z.div_euclid(16)));
+            stored.edited = true;
             if stored.damaged {
                 stored.journal_only = true;
             } else {
                 stored.dirty = true;
+            }
+            if self.relight.is_some() {
+                for near in around((x.div_euclid(16), z.div_euclid(16))) {
+                    if let Some(stored) = self.columns.get_mut(&near) {
+                        stored.light_outdated = true;
+                    }
+                }
             }
         }
         Some(previous)
@@ -245,6 +271,7 @@ impl ChunkStore {
         for position in positions {
             if let Some(stored) = self.columns.get_mut(position) {
                 stored.dirty = false;
+                self.workers.saved(&stored.column);
             }
         }
     }
@@ -255,3 +282,6 @@ impl ChunkStore {
         (self.columns.len(), bytes)
     }
 }
+
+#[cfg(test)]
+mod tests;

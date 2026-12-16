@@ -28,7 +28,7 @@ use config::TerrainKind;
 use game::Game;
 use world::store::ChunkStore;
 use world::terrain::TerrainPalette;
-use world::workers::{ChunkWorkers, ColumnSource, EditedChunks};
+use world::workers::{ChunkWorkers, ColumnSource};
 
 use crate::chunk_adapter::RegistryTables;
 use crate::protocol::ids::ProtocolIds;
@@ -174,7 +174,6 @@ pub fn run(
     let results = events.clone();
     // Loaded before the port opens: nobody can connect to a server that then
     // fails to start, and an error leaves no thread behind that listens.
-    let edited = EditedChunks::default();
     let workers = match config.terrain {
         TerrainKind::Simple => {
             ChunkWorkers::spawn(config.generation_workers, Arc::clone(&source), results)
@@ -185,7 +184,6 @@ pub fn run(
             &config.worldgen_data,
             level.seed,
             Arc::clone(&source),
-            edited.clone(),
             results,
         )
         .map_err(ServerError::Worldgen)?,
@@ -212,7 +210,7 @@ pub fn run(
             .spawn(move || listener::accept_loop(listener, config, context, events, shutdown))
             .map_err(ServerError::Bind)?
     };
-    let store = ChunkStore::new(workers, tables, edited);
+    let store = ChunkStore::new(workers, tables);
     let mut game = Game::new(
         Arc::clone(&config),
         manifest,

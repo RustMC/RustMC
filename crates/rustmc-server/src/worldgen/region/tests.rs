@@ -1,5 +1,7 @@
 //! Unit tests for the decoration region and merging.
 
+use std::sync::atomic::{AtomicU32, Ordering};
+
 use serde_json::json;
 
 use super::*;
@@ -16,7 +18,11 @@ fn blocks() -> BlockTable {
         "minecraft:oak_log": {"states": [{"id": 2, "default": true}]},
         "minecraft:oak_leaves": {"states": [{"id": 3, "default": true}]}
     });
-    let dir = std::env::temp_dir().join(format!("rustmc-region-tags-{}", std::process::id()));
+    // Tests run at the same time, so each gets files of its own.
+    static CALLS: AtomicU32 = AtomicU32::new(0);
+    let call = CALLS.fetch_add(1, Ordering::Relaxed);
+    let name = format!("rustmc-region-tags-{}-{call}", std::process::id());
+    let dir = std::env::temp_dir().join(name);
     let tags = dir.join("data/minecraft/tags/block");
     std::fs::create_dir_all(&tags).expect("tags");
     std::fs::write(
@@ -29,7 +35,9 @@ fn blocks() -> BlockTable {
         r#"{"values":["minecraft:oak_leaves"]}"#,
     )
     .expect("leaves");
-    BlockTable::from_report(&report, BlockTags::load(&dir).expect("load")).expect("table")
+    let loaded = BlockTags::load(&dir).expect("load");
+    std::fs::remove_dir_all(&dir).expect("clean up");
+    BlockTable::from_report(&report, loaded).expect("table")
 }
 
 /// Stone up to y 63, air above.

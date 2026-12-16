@@ -8,7 +8,6 @@
 //! generated terrain and never saved), results delivered to the game loop's
 //! inbox. Not done: nothing known.
 
-use std::collections::HashSet;
 use std::path::Path;
 use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -30,26 +29,6 @@ use crate::worldgen::engine::{Engine, Lookup, Made, Saved, Settings};
 /// Requests that may wait for a worker before `request` reports the queue
 /// full; the store retries those positions on a later tick.
 pub const REQUEST_QUEUE: usize = 1_024;
-
-/// Chunks changed by players since the server started.
-#[derive(Debug, Clone, Default)]
-pub struct EditedChunks(Arc<Mutex<HashSet<(i32, i32)>>>);
-
-impl EditedChunks {
-    pub fn insert(&self, position: (i32, i32)) {
-        self.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(position);
-    }
-
-    pub fn contains(&self, position: (i32, i32)) -> bool {
-        self.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .contains(&position)
-    }
-}
 
 /// Where columns come from: the world's saved chunks, else the generator.
 pub struct ColumnSource {
@@ -121,7 +100,6 @@ impl ChunkWorkers {
         data: &Path,
         seed: i64,
         source: Arc<ColumnSource>,
-        edited: EditedChunks,
         results: SyncSender<Event>,
     ) -> Result<Self, String> {
         let tables = Arc::clone(&source.tables);
@@ -139,14 +117,7 @@ impl ChunkWorkers {
         };
         let files = Arc::clone(&source);
         let lookup = move |x, z| match files.files.load_column(x, z, &files.tables) {
-            Ok(Some(column)) => Lookup::Saved(Saved {
-                cells: column.cells(),
-                biomes: column
-                    .biomes()
-                    .iter()
-                    .map(|id| u16::try_from(*id).unwrap_or(0))
-                    .collect(),
-            }),
+            Ok(Some(column)) => Lookup::Saved(saved(&column)),
             Ok(None) => Lookup::New,
             Err(error) => {
                 log::event(
@@ -157,33 +128,14 @@ impl ChunkWorkers {
             }
         };
         let deliver = move |made: Made| {
-            let (x, z) = (made.x, made.z);
-            // The engine may still hold the blocks from before an edit that
-            // was since saved; the file is right then.
-            let stale = edited.contains((x, z));
-            let saved = stale
-                .then(|| {
-                    source
-                        .files
-                        .load_column(x, z, &source.tables)
-                        .ok()
-                        .flatten()
-                })
-                .flatten();
-            let ready = match saved {
-                Some(column) => ReadyChunk {
-                    column,
-                    packet: None,
-                    damaged: false,
-                },
-                None => ReadyChunk {
-                    column: Column::from_cells(x, z, &made.finished.cells, &made.finished.biomes),
-                    packet: Some(Arc::new(Packet {
-                        id: LEVEL_CHUNK_WITH_LIGHT,
-                        body: made.packet,
-                    })),
-                    damaged: made.finished.damaged,
-                },
+            let finished = &made.finished;
+            let ready = ReadyChunk {
+                column: Column::from_cells(made.x, made.z, &finished.cells, &finished.biomes),
+                packet: Some(Arc::new(Packet {
+                    id: LEVEL_CHUNK_WITH_LIGHT,
+                    body: made.packet,
+                })),
+                damaged: finished.damaged,
             };
             // Fails only while the server shuts down.
             let _ = results.send(Event::ChunkReady(Box::new(ready)));
@@ -208,6 +160,13 @@ impl ChunkWorkers {
         }
     }
 
+    /// Passes on that an edited column was saved.
+    pub fn saved(&self, column: &Column) {
+        if let Self::Vanilla(engine) = self {
+            engine.saved((column.x, column.z), || saved(column));
+        }
+    }
+
     /// Gives up on requested columns; `false` if this generator cannot, whose
     /// queue is short instead.
     pub fn cancel(&self, positions: &[(i32, i32)]) -> bool {
@@ -218,6 +177,18 @@ impl ChunkWorkers {
                 true
             }
         }
+    }
+}
+
+/// A column in the engine's form.
+fn saved(column: &Column) -> Saved {
+    Saved {
+        cells: column.cells(),
+        biomes: column
+            .biomes()
+            .iter()
+            .map(|id| u16::try_from(*id).unwrap_or(0))
+            .collect(),
     }
 }
 

@@ -81,6 +81,8 @@ struct Piece<T> {
     priority: u64,
     /// When the piece last became unused.
     idle_since: u64,
+    /// Takes the place of what the running task makes.
+    replacement: Option<T>,
 }
 
 /// A task ready to run, with its inputs in the order of [`Stage`]'s needs.
@@ -143,6 +145,7 @@ impl<T: Clone> Schedule<T> {
             readers: 0,
             priority,
             idle_since: 0,
+            replacement: None,
         });
         piece.progress = Progress::Waiting(missing);
         piece.priority = priority;
@@ -223,6 +226,7 @@ impl<T: Clone> Schedule<T> {
         }
         let unused = match self.pieces.get_mut(&need) {
             Some(piece) => {
+                let value = piece.replacement.take().or(value);
                 piece.progress = value.map_or(Progress::Absent, Progress::Made);
                 piece.readers == 0
             }
@@ -250,6 +254,26 @@ impl<T: Clone> Schedule<T> {
             }
         }
         woken
+    }
+
+    /// Whether a piece is made or being made, so that a change to what it was
+    /// made from has to be passed on with [`Self::replace`].
+    pub fn holds(&self, position: Position, stage: Stage) -> bool {
+        self.pieces
+            .get(&(position, stage))
+            .is_some_and(|piece| matches!(piece.progress, Progress::Made(_) | Progress::Running))
+    }
+
+    /// Puts `value` in the place of a piece that is made or being made.
+    /// Tasks that already run keep the old one.
+    pub fn replace(&mut self, position: Position, stage: Stage, value: T) {
+        if let Some(piece) = self.pieces.get_mut(&(position, stage)) {
+            match &mut piece.progress {
+                Progress::Made(old) => *old = value,
+                Progress::Running => piece.replacement = Some(value),
+                Progress::Absent | Progress::Waiting(_) => {}
+            }
+        }
     }
 
     fn release(&mut self, input: Need) {

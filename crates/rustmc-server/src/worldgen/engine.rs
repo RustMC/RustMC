@@ -72,6 +72,17 @@ pub struct Finished {
     shade: Shade,
 }
 
+impl Finished {
+    fn from_saved(blocks: &BlockTable, saved: Saved) -> Self {
+        Self {
+            shade: Shade::of(blocks, &saved.cells),
+            cells: saved.cells,
+            biomes: saved.biomes,
+            damaged: false,
+        }
+    }
+}
+
 #[derive(Clone)]
 enum Piece {
     Terrain(Arc<TerrainChunk>),
@@ -193,6 +204,21 @@ impl Engine {
         }
     }
 
+    /// Passes on that a chunk was saved with other blocks than it was made
+    /// with. `saved` is only called if the engine still holds the old ones;
+    /// otherwise it will read the file.
+    pub fn saved(&self, (x, z): (i32, i32), saved: impl FnOnce() -> Saved) {
+        if !self.shared.state().schedule.holds((x, z), Stage::Finish) {
+            return;
+        }
+        let chunk = Finished::from_saved(self.blocks(), saved());
+        self.shared.state().schedule.replace(
+            (x, z),
+            Stage::Finish,
+            Piece::Finished(Arc::new(chunk)),
+        );
+    }
+
     /// Asks for chunks, most wanted first. Never blocks on generation.
     pub fn ask(&self, positions: &[(i32, i32)]) {
         let mut state = self.shared.state();
@@ -299,13 +325,7 @@ fn finish(shared: &Shared, x: i32, z: i32, inputs: &[Piece]) -> Option<Finished>
     let blocks = &shared.terrain.blocks;
     let damaged = match (shared.lookup)(x, z) {
         Lookup::Saved(saved) => {
-            let shade = Shade::of(blocks, &saved.cells);
-            return Some(Finished {
-                cells: saved.cells,
-                biomes: saved.biomes,
-                damaged: false,
-                shade,
-            });
+            return Some(Finished::from_saved(blocks, saved));
         }
         Lookup::Damaged => true,
         Lookup::New => false,
