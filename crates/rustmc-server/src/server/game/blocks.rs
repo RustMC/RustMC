@@ -182,8 +182,8 @@ impl Game {
         let allowed = within_reach(player.position, player.game_mode, action.pos)
             && current.is_some_and(|state| self.source.tables.kind(state) != Some(StateKind::Air));
         let survival = player.game_mode == GameMode::Survival;
-        self.resolve(id, action.pos, allowed.then_some(air), action.sequence);
-        if allowed
+        let broken = self.resolve(id, action.pos, allowed.then_some(air), action.sequence);
+        if broken
             && survival
             && let Some(state) = current
         {
