@@ -19,10 +19,12 @@ mod commands;
 mod drops;
 mod health;
 mod inventory;
+mod later;
 mod movement;
 mod players;
 mod speed;
 mod stats;
+mod use_block;
 
 pub use players::PLAYER_ENTITY_TYPE;
 pub use speed::NORMAL_SPEED;
@@ -102,6 +104,8 @@ struct Player {
     game_mode: GameMode,
     /// Flying now, as the client last reported.
     flying: bool,
+    /// Sneaking now, as the client last reported via `Player Input`.
+    sneaking: bool,
     /// Walking and flying speed, as a multiple of the normal one.
     speed: f32,
     inventory: PlayerInventory,
@@ -140,6 +144,7 @@ pub struct Game {
     started: Instant,
     loot: Option<LootTables>,
     drops: HashMap<i32, drops::Dropped>,
+    later: later::Later,
     item_entity_type: Option<u32>,
     random: RandomSource,
     players: HashMap<ConnectionId, Player>,
@@ -209,6 +214,7 @@ impl Game {
             started: Instant::now(),
             loot: rules.loot,
             drops: HashMap::new(),
+            later: later::Later::default(),
             item_entity_type: ids.entity_type_id(drops::ITEM_ENTITY_TYPE),
             random: RandomSource::from_world_seed(level.seed as u64),
             ids,
@@ -367,6 +373,7 @@ impl Game {
                 pitch: data.pitch,
                 game_mode: data.game_mode,
                 flying: data.flying,
+                sneaking: false,
                 speed: NORMAL_SPEED,
                 health: health::Health::restored(&data, position[1]),
                 inventory: data.inventory,
@@ -393,6 +400,7 @@ impl Game {
             serverbound::SET_CREATIVE_MODE_SLOT => Some(self.creative_slot(id, body)),
             serverbound::SET_CARRIED_ITEM => Some(self.carried_item(id, body)),
             serverbound::PLAYER_ACTION => Some(self.player_action(id, body)),
+            serverbound::PLAYER_INPUT => Some(self.player_input(id, body)),
             serverbound::USE_ITEM_ON => Some(self.use_item_on(id, body)),
             serverbound::MOVE_PLAYER_POS
             | serverbound::MOVE_PLAYER_POS_ROT
@@ -501,6 +509,7 @@ impl Game {
         }
         self.track_players();
         self.tick_drops();
+        self.tick_later();
         self.tick_health();
         if tick.is_multiple_of(self.config.autosave_interval_seconds * TICKS_PER_SECOND) {
             self.save_all();
