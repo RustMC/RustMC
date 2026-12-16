@@ -49,6 +49,28 @@ fn engine_speed() {
     }
 }
 
+/// The longest the search for a spawn point can take: no grass anywhere.
+#[test]
+#[ignore = "needs RUSTMC_VANILLA_DATA; run in release mode"]
+fn a_spawn_search_without_grass_is_short() {
+    let engine = start(1, |_| {});
+    let looked_at = (-SPAWN_SEARCH + 1..SPAWN_SEARCH)
+        .flat_map(|z| (-SPAWN_SEARCH + 1..SPAWN_SEARCH).map(move |x| (x, z)))
+        .filter(|(x, z)| {
+            x.abs().max(z.abs()) <= SPAWN_NEAR || (x % SPAWN_STEP == 0 && z % SPAWN_STEP == 0)
+        });
+    let mut worker = TerrainWorker::new(&engine.shared.terrain);
+    let begin = Instant::now();
+    let mut chunks = 0;
+    for (x, z) in looked_at {
+        worker.generate(x, z);
+        chunks += 1;
+    }
+    println!("{chunks} chunks in {:.2} s", begin.elapsed().as_secs_f64());
+    println!("spawn {:?} in seed 2026", engine.spawn_chunk());
+    assert!(chunks < 200);
+}
+
 /// Compares finished chunks with worlds made by the official server and
 /// prints how often each block appears in both and in the same place.
 #[test]

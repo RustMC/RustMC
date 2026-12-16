@@ -25,6 +25,10 @@ const KEPT_PIECES: usize = 1_024;
 
 /// Rings of chunks around the origin searched for a place to spawn.
 const SPAWN_SEARCH: i32 = 24;
+/// Chunks from the origin within which every one is looked at. Beyond, every
+/// [`SPAWN_STEP`]th in both directions has to do: joining waits for the search.
+const SPAWN_NEAR: i32 = 3;
+const SPAWN_STEP: i32 = 4;
 /// Surfaces nobody should spawn on if there is anything else.
 const FLUIDS: [&str; 2] = ["minecraft:water", "minecraft:lava"];
 
@@ -169,15 +173,19 @@ impl Engine {
         &self.shared.terrain.blocks
     }
 
-    /// A chunk near the origin to spawn in: the nearest with grass in its
-    /// middle, else the nearest that is not under water, else the origin.
+    /// A chunk near the origin to spawn in: the nearest looked at with grass
+    /// in its middle, else the nearest not under water, else the origin.
     pub fn spawn_chunk(&self) -> (i32, i32) {
         let blocks = &self.shared.terrain.blocks;
         let mut worker = TerrainWorker::new(&self.shared.terrain);
         let mut dry = None;
         for ring in 0..SPAWN_SEARCH {
             let edge = (-ring..=ring).flat_map(|z| (-ring..=ring).map(move |x: i32| (x, z)));
-            for (x, z) in edge.filter(|(x, z)| x.abs().max(z.abs()) == ring) {
+            let looked_at = edge.filter(|(x, z)| {
+                x.abs().max(z.abs()) == ring
+                    && (ring <= SPAWN_NEAR || (x % SPAWN_STEP == 0 && z % SPAWN_STEP == 0))
+            });
+            for (x, z) in looked_at {
                 let chunk = worker.generate(x, z);
                 let top = i32::from(chunk.surface[column(8, 8)]) - 1;
                 if top < MIN_Y {
