@@ -424,8 +424,9 @@ impl Game {
                 dropped.push((*id, reason::TIMED_OUT));
                 continue;
             }
-            let mut healthy = true;
-            if !player.keepalive.has_pending_challenge()
+            let mut healthy = !player.handle.is_behind();
+            if healthy
+                && !player.keepalive.has_pending_challenge()
                 && tick - player.last_keepalive_tick >= KEEPALIVE_INTERVAL_TICKS
             {
                 let mut challenge = [0u8; 8];
