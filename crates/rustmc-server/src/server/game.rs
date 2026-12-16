@@ -9,6 +9,7 @@
 //! `persist`), clean disconnect and save on shutdown.
 //! Not done: movement validation and block play (D), chat and commands (E).
 
+mod about;
 mod blocks;
 mod chat;
 mod clicks;
@@ -135,6 +136,8 @@ pub struct Game {
     /// Set by `/stop`; the loop then shuts the server down.
     stop_requested: bool,
     tick_stats: stats::TickStats,
+    recent_ticks: about::RecentTicks,
+    started: Instant,
     loot: Option<LootTables>,
     drops: HashMap<i32, drops::Dropped>,
     item_entity_type: Option<u32>,
@@ -202,6 +205,8 @@ impl Game {
             items: rules.items,
             stop_requested: false,
             tick_stats: stats::TickStats::default(),
+            recent_ticks: about::RecentTicks::default(),
+            started: Instant::now(),
             loot: rules.loot,
             drops: HashMap::new(),
             item_entity_type: ids.entity_type_id(drops::ITEM_ENTITY_TYPE),
@@ -230,7 +235,9 @@ impl Game {
             let now = Instant::now();
             if now >= next_tick {
                 self.tick();
-                self.tick_stats.record(now.elapsed(), TICK);
+                let took = now.elapsed();
+                self.tick_stats.record(took, TICK);
+                self.recent_ticks.record(now, took);
                 self.report_tick_stats();
                 next_tick += TICK;
                 if next_tick < now {

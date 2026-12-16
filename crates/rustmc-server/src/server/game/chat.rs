@@ -24,7 +24,8 @@ use crate::java_packets::play::clientbound;
 use crate::java_wire::read_varint;
 use crate::net::framing::Packet;
 use crate::protocol::chat::{
-    ChatCommandPacket, ChatPacket, SignedChatCommandPacket, SystemChatMessagePacket, broadcast_chat,
+    ChatCommandPacket, ChatComponent, ChatPacket, SignedChatCommandPacket, SystemChatMessagePacket,
+    broadcast_chat,
 };
 use crate::server::connection::{ConnectionId, Outgoing};
 use crate::server::log;
@@ -50,6 +51,11 @@ pub enum Sender {
 /// A System Chat Message body for plain `text`.
 pub fn system_message(text: &str) -> Option<Packet> {
     packet_of(&SystemChatMessagePacket::chat_text(text).ok()?)
+}
+
+/// A System Chat Message body for styled text.
+pub fn system_component(content: ChatComponent) -> Option<Packet> {
+    packet_of(&SystemChatMessagePacket::chat(content).ok()?)
 }
 
 fn packet_of(message: &SystemChatMessagePacket) -> Option<Packet> {

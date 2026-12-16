@@ -36,7 +36,7 @@ on minecraft.wiki.
 | Command | Level | Arguments | Effect |
 | --- | --- | --- | --- |
 | `help` | 0 | none | Lists the commands the sender may use |
-| `version`, `ver` | 0 | none | RustMC's version, the commit it was built from and the Minecraft version |
+| `version`, `ver` | 0 | none | RustMC's version and commit, the Minecraft version, how long the server has run, its tick speed, and players and chunks loaded |
 | `list` | 0 | none | Players online and the limit |
 | `say` | 2 | a message | Sends `[sender] message` to everyone |
 | `gamemode` | 2 | a mode (name, abbreviation or 0 to 3), optionally a target | Changes the game mode; abilities and the tab list follow |

@@ -70,6 +70,9 @@ fn commit() -> String {
 
 fn main() {
     println!("cargo::rustc-env=RUSTMC_COMMIT={}", commit());
+    let date = git(&["show", "--no-patch", "--format=%cs", "HEAD"])
+        .map_or_else(String::new, |date| format!(" from {date}"));
+    println!("cargo::rustc-env=RUSTMC_COMMIT_DATE={date}");
     let root = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("set by Cargo"));
     let mut files = Vec::new();
     for source in PACKET_SOURCES {
