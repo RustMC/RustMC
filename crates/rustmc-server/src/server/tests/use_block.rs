@@ -7,9 +7,10 @@ use crate::java_wire::unpack_block_position;
 use crate::storage::journal::{BlockEdit, Journal};
 
 /// How long to wait for what a click causes, and for a button to release;
-/// generous, because the tests share a busy machine.
-const REACTION_MS: u64 = 700;
-const RELEASE_MS: u64 = 3_000;
+/// generous for busy machines, but all together below the 15 seconds after
+/// which the server drops these clients, which answer no keep-alive.
+const REACTION_MS: u64 = 300;
+const RELEASE_MS: u64 = 1_800;
 
 fn switch_registry_table() -> (String, std::collections::HashMap<String, u32>) {
     use crate::world::{Biome, Block};
