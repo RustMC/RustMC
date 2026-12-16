@@ -68,3 +68,4 @@ Version 0.1.0 for Minecraft Java 26.3. Last updated 16 December 2026.
 - [ ] Plugins
 
 Known problems are in the [issues](https://github.com/RustMC/RustMC/issues).
+Talk about what comes next on [Discord](https://discord.gg/8h6gsAFHTP).
