@@ -3,7 +3,7 @@
 //! Nothing in this file is production behavior: it is compiled only for tests
 //! and adds no public API. It exists so the first authoritative
 //! block-interaction slice (see
-//! `docs/milestones/M3-authoritative-block-interaction.md`) starts from pinned,
+//! `docs/history/milestones/M3-authoritative-block-interaction.md`) starts from pinned,
 //! executable facts about the terrain the current preview already serves: which
 //! cells a standing envelope may occupy, whether every sampled column has
 //! continuous support down to bedrock, and how a world coordinate maps to

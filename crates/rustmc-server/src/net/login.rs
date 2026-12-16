@@ -22,7 +22,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use serde_json::json;
 
 use super::configuration::{
-    PackListError, initial_configuration, known_packs, recognizes_core_pack,
+    PackListError, initial_configuration, known_packs, recognizes_core_pack, server_name,
 };
 use super::crypto::{
     CryptoError, SHARED_SECRET_BYTES, ServerKey, VERIFY_TOKEN_BYTES, random_bytes, server_hash,
@@ -229,7 +229,7 @@ impl Login {
             {
                 (
                     State::Configuration(profile, ClientSettings::default()),
-                    vec![Action::Send(known_packs())],
+                    vec![Action::Send(known_packs()), Action::Send(server_name())],
                 )
             }
             (

@@ -42,16 +42,38 @@ fn run(args: &[&str]) -> std::process::Output {
 }
 
 #[test]
-fn help_version_and_bootstrap_only() {
+fn help_and_version() {
     let help = run(&["--help"]);
     assert_eq!(help.status.code(), Some(0));
     assert!(String::from_utf8_lossy(&help.stdout).contains("--check-config <path>"));
     let version = run(&["--version"]);
     assert_eq!(version.status.code(), Some(0));
     assert!(String::from_utf8_lossy(&version.stdout).contains(env!("CARGO_PKG_VERSION")));
-    let default = run(&[]);
-    assert_eq!(default.status.code(), Some(0));
-    assert!(String::from_utf8_lossy(&default.stdout).contains("no listener or world started"));
+}
+
+#[test]
+fn one_command_asks_for_the_eula_and_then_for_java() {
+    let dir = TempDir::new();
+    let start = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_rustmc-server"))
+            .args(args)
+            .current_dir(&dir.0)
+            // No Java to be found, so nothing is downloaded.
+            .env("JAVA_HOME", &dir.0)
+            .output()
+            .unwrap()
+    };
+    let first = start(&["nogui"]);
+    assert_eq!(first.status.code(), Some(0));
+    assert!(String::from_utf8_lossy(&first.stdout).contains("agree to the EULA"));
+    fs::write(dir.0.join("eula.txt"), "eula=true").unwrap();
+    let second = start(&[]);
+    assert_eq!(second.status.code(), Some(4));
+    assert!(String::from_utf8_lossy(&second.stderr).contains("Java 25"));
+    fs::write(dir.0.join("server.properties"), "server-port=none").unwrap();
+    let wrong = start(&[]);
+    assert_eq!(wrong.status.code(), Some(3));
+    assert!(String::from_utf8_lossy(&wrong.stderr).contains("server-port"));
 }
 
 #[test]

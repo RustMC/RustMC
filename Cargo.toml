@@ -1,3 +1,8 @@
 [workspace]
 members = ["crates/rustmc-server", "crates/rustmc-tools"]
 resolver = "3"
+
+# The chunk engine spends its time in small functions across modules.
+[profile.release]
+lto = "fat"
+codegen-units = 1

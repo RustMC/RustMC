@@ -276,7 +276,7 @@ pub(super) fn default_heightmap_height<T: DecorationTarget + ?Sized>(
 pub(super) const SIN_STEPS: usize = 65_536;
 pub(super) const SIN_SCALE: f64 = 10_430.378_350_470_453;
 
-pub(super) fn mth_sin(value: f64) -> f32 {
+pub(crate) fn mth_sin(value: f64) -> f32 {
     static TABLE: OnceLock<[f32; SIN_STEPS]> = OnceLock::new();
     let table = TABLE.get_or_init(|| {
         let mut table = [0.0f32; SIN_STEPS];

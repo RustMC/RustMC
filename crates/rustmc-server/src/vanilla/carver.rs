@@ -233,7 +233,7 @@ impl FloatSpec {
 
 /// The skip predicate applied to each candidate block of an ellipsoid,
 /// by carver family.
-enum Skip<'a> {
+pub(crate) enum Skip<'a> {
     /// Cave: never carve below the floor fraction, and only within the
     /// unit sphere.
     Cave { floor: f64 },
@@ -255,12 +255,36 @@ impl Skip<'_> {
 }
 
 /// One ellipsoid stamp: walk center and the two radii.
-struct Ellipsoid {
-    x: f64,
-    y: f64,
-    z: f64,
-    horizontal_radius: f64,
-    vertical_radius: f64,
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Ellipsoid {
+    pub(crate) x: f64,
+    pub(crate) y: f64,
+    pub(crate) z: f64,
+    pub(crate) horizontal_radius: f64,
+    pub(crate) vertical_radius: f64,
+}
+
+/// What a carver walk stamps its ellipsoids into.
+pub(crate) trait Stamp {
+    /// Whether the rest of a walk can still matter.
+    fn reaches(&self, x: f64, z: f64, step: i32, total: i32, thickness: f32) -> bool;
+    fn stamp(&mut self, shape: &Ellipsoid, skip: &Skip<'_>);
+}
+
+/// The mask of one target chunk.
+struct MaskStamp<'a> {
+    target: (i32, i32),
+    mask: &'a mut CarveMask,
+}
+
+impl Stamp for MaskStamp<'_> {
+    fn reaches(&self, x: f64, z: f64, step: i32, total: i32, thickness: f32) -> bool {
+        can_reach(self.target, x, z, step, total, thickness)
+    }
+
+    fn stamp(&mut self, shape: &Ellipsoid, skip: &Skip<'_>) {
+        carve_ellipsoid(self.mask, self.target, shape, skip);
+    }
 }
 
 /// Stamp one ellipsoid of the walk into the target chunk's mask.
@@ -381,9 +405,8 @@ struct TunnelState {
 }
 
 /// Shared carve resources threaded through one cave walk.
-struct CaveRun<'a> {
-    target: (i32, i32),
-    mask: &'a mut CarveMask,
+struct CaveRun<'a, S> {
+    stamp: &'a mut S,
     skip: &'a Skip<'a>,
     horizontal_multiplier: f64,
     vertical_multiplier: f64,
@@ -410,9 +433,20 @@ impl Carver {
         source: (i32, i32),
         mask: &mut CarveMask,
     ) {
+        self.walk(ctx, random, source, &mut MaskStamp { target, mask });
+    }
+
+    /// Runs the walks starting in `source` and stamps everything they carve.
+    pub(crate) fn walk(
+        &self,
+        ctx: &CarverContext,
+        random: &mut LegacyRandom,
+        source: (i32, i32),
+        stamp: &mut impl Stamp,
+    ) {
         match self {
-            Self::Cave(carver) => carver.carve(ctx, random, target, source, mask),
-            Self::Canyon(carver) => carver.carve(ctx, random, target, source, mask),
+            Self::Cave(carver) => carver.carve(ctx, random, source, stamp),
+            Self::Canyon(carver) => carver.carve(ctx, random, source, stamp),
         }
     }
 }
@@ -422,9 +456,8 @@ impl CaveCarver {
         &self,
         ctx: &CarverContext,
         random: &mut LegacyRandom,
-        target: (i32, i32),
         source: (i32, i32),
-        mask: &mut CarveMask,
+        stamp: &mut impl Stamp,
     ) {
         let count = self.count.sample(random);
         for _ in 0..count {
@@ -442,9 +475,7 @@ impl CaveCarver {
                 let room_scale = f64::from(self.room_vertical.sample(random));
                 let room_thickness = 1.0 + random.next_float() * 6.0;
                 let radius = 1.5 + f64::from(sin_f32(HALF_PI_F) * room_thickness);
-                carve_ellipsoid(
-                    mask,
-                    target,
+                stamp.stamp(
                     &Ellipsoid {
                         x: x + 1.0,
                         y,
@@ -457,8 +488,7 @@ impl CaveCarver {
                 tunnels += random.next_int_bounded(4);
             }
             let mut run = CaveRun {
-                target,
-                mask,
+                stamp: &mut *stamp,
                 skip: &skip,
                 horizontal_multiplier,
                 vertical_multiplier,
@@ -492,7 +522,12 @@ impl CaveCarver {
         }
     }
 
-    fn tunnel(&self, walker: &mut LegacyRandom, run: &mut CaveRun<'_>, mut state: TunnelState) {
+    fn tunnel(
+        &self,
+        walker: &mut LegacyRandom,
+        run: &mut CaveRun<'_, impl Stamp>,
+        mut state: TunnelState,
+    ) {
         let split_point = walker.next_int_bounded(state.distance / 2) + state.distance / 4;
         let steep = walker.next_int_bounded(6) == 0;
         let mut x_delta_rotation = 0.0f32;
@@ -544,19 +579,13 @@ impl CaveCarver {
                 return;
             }
             if walker.next_int_bounded(4) != 0 {
-                if !can_reach(
-                    run.target,
-                    state.x,
-                    state.z,
-                    step,
-                    state.distance,
-                    state.thickness,
-                ) {
+                if !run
+                    .stamp
+                    .reaches(state.x, state.z, step, state.distance, state.thickness)
+                {
                     return;
                 }
-                carve_ellipsoid(
-                    run.mask,
-                    run.target,
+                run.stamp.stamp(
                     &Ellipsoid {
                         x: state.x,
                         y: state.y,
@@ -577,9 +606,8 @@ impl CanyonCarver {
         &self,
         ctx: &CarverContext,
         random: &mut LegacyRandom,
-        target: (i32, i32),
         source: (i32, i32),
-        mask: &mut CarveMask,
+        stamp: &mut impl Stamp,
     ) {
         let mut x = f64::from((source.0 << 4) + random.next_int_bounded(16));
         let mut y = f64::from(self.y.sample(ctx, random));
@@ -623,12 +651,10 @@ impl CanyonCarver {
             y_delta_rotation +=
                 (walker.next_float() - walker.next_float()) * walker.next_float() * 4.0;
             if walker.next_int_bounded(4) != 0 {
-                if !can_reach(target, x, z, step, distance, thickness) {
+                if !stamp.reaches(x, z, step, distance, thickness) {
                     return;
                 }
-                carve_ellipsoid(
-                    mask,
-                    target,
+                stamp.stamp(
                     &Ellipsoid {
                         x,
                         y,

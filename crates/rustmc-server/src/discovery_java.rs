@@ -588,6 +588,7 @@ impl Session {
                                         body,
                                         protocol_ids,
                                         &self.dynamic_registry_ids,
+                                        |item| Some(crate::item::default_max_stack(item)),
                                     )
                                     .map_err(|_| Error::Malformed)?;
                             } else if body.is_empty() {

@@ -331,8 +331,55 @@ pub struct BiomePlacement {
 
 impl BiomePlacement {
     /// Looks for `rustmc/biome_placement/<preset>.psv` under the worldgen
-    /// data root; `None` when the operator has not provisioned it.
+    /// data root, then for the data generator's own report; `None` when the
+    /// operator has provisioned neither.
     pub fn load(data_root: &Path, preset: &str) -> Option<Self> {
+        Self::load_table(data_root, preset).or_else(|| {
+            let report = data_root
+                .join("reports/biome_parameters/minecraft")
+                .join(format!("{preset}.json"));
+            Self::parse_report(&fs::read_to_string(report).ok()?)
+        })
+    }
+
+    /// The table as the official data generator reports it: one entry per
+    /// row, in table order, with each parameter as a number or a range.
+    pub fn parse_report(text: &str) -> Option<Self> {
+        let report: serde_json::Value = serde_json::from_str(text).ok()?;
+        let quantized = |value: &serde_json::Value| {
+            let value = value.as_f64()? * f64::from(QUANTIZATION_FACTOR);
+            value.is_finite().then_some(value.round() as i64)
+        };
+        let entries = report
+            .get("biomes")?
+            .as_array()?
+            .iter()
+            .map(|entry| {
+                let parameters = entry.get("parameters")?;
+                let range = |name: &str| {
+                    let value = parameters.get(name)?;
+                    let (min, max) = match value.as_array() {
+                        Some(ends) => (quantized(ends.first()?)?, quantized(ends.get(1)?)?),
+                        None => (quantized(value)?, quantized(value)?),
+                    };
+                    Some(Param { min, max })
+                };
+                let point = ParameterPoint {
+                    temperature: range("temperature")?,
+                    humidity: range("humidity")?,
+                    continentalness: range("continentalness")?,
+                    erosion: range("erosion")?,
+                    depth: range("depth")?,
+                    weirdness: range("weirdness")?,
+                    offset: quantized(parameters.get("offset")?)?,
+                };
+                Some((entry.get("biome")?.as_str()?.to_owned(), point))
+            })
+            .collect::<Option<Vec<_>>>()?;
+        (!entries.is_empty()).then(|| Self::from_entries(entries))
+    }
+
+    fn load_table(data_root: &Path, preset: &str) -> Option<Self> {
         let path: PathBuf = data_root
             .join("rustmc")
             .join("biome_placement")
@@ -620,6 +667,11 @@ impl BiomePlacement {
             }
         }
         names
+    }
+
+    /// Every row of the table, in table order.
+    pub fn entries(&self) -> &[(String, ParameterPoint)] {
+        &self.entries
     }
 
     pub fn len(&self) -> usize {

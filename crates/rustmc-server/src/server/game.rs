@@ -9,11 +9,23 @@
 //! `persist`), clean disconnect and save on shutdown.
 //! Not done: movement validation and block play (D), chat and commands (E).
 
+mod about;
 mod blocks;
+mod chat;
+mod clicks;
+mod command_run;
+mod command_tree;
+mod commands;
+mod drops;
+mod health;
+mod inventory;
 mod movement;
 mod players;
+mod speed;
+mod stats;
 
 pub use players::PLAYER_ENTITY_TYPE;
+pub use speed::NORMAL_SPEED;
 mod persist;
 
 use std::collections::{HashMap, HashSet};
@@ -24,24 +36,30 @@ use std::time::{Duration, Instant};
 
 use super::config::ServerConfig;
 use super::connection::{ConnectionHandle, ConnectionId, Event, Outgoing};
+use super::items::ItemTable;
 use super::join::GameMode;
-use super::join::{Spawn, join_packets};
+use super::join::{Spawn, ability, join_packets};
 use super::log;
+use super::ops::Ops;
 use super::world::store::ChunkStore;
 use super::world::terrain::surface_y;
 use super::world::view::{View, chunk_of};
 use super::world::workers::ColumnSource;
 use crate::discovery_java::keepalive::KeepAliveTracker;
 use crate::java_packets::play::{clientbound, serverbound};
-use crate::java_wire::{put_nbt_text, read_f32_be, read_varint};
+use crate::java_wire::{put_nbt_text, read_f32_be};
+use crate::loot::LootTables;
 use crate::net::crypto::random_bytes;
 use crate::net::framing::Packet;
 use crate::net::identity::{GameProfile, uuid_text};
 use crate::net::login::JoinRequest;
 use crate::preview_data::RegistryManifest;
 use crate::protocol::ids::{DynamicRegistryIds, ProtocolIds};
+use crate::protocol::movement::AcceptTeleportation;
 use crate::storage::journal::Journal;
+use crate::storage::players::{KeptStack, PlayerData};
 use crate::storage::world_files::LevelData;
+use crate::vanilla::random::RandomSource;
 use crate::world::inventory::PlayerInventory;
 
 /// Length of one game tick at 20 ticks per second.
@@ -54,6 +72,8 @@ pub const KEEPALIVE_INTERVAL_TICKS: u64 = 100;
 pub const TICKS_PER_DAY: u64 = 24_000;
 /// Ticks between unloads of unedited columns no player views.
 pub const UNLOAD_INTERVAL_TICKS: u64 = 100;
+/// Ticks between giving up on requested columns no player views any more.
+pub const CANCEL_INTERVAL_TICKS: u64 = 10;
 /// Game ticks per second.
 pub const TICKS_PER_SECOND: u64 = 20;
 /// World spawn column; players appear on the terrain surface here.
@@ -80,7 +100,16 @@ struct Player {
     yaw: f32,
     pitch: f32,
     game_mode: GameMode,
+    /// Flying now, as the client last reported.
+    flying: bool,
+    /// Walking and flying speed, as a multiple of the normal one.
+    speed: f32,
     inventory: PlayerInventory,
+    held: clicks::Held,
+    /// The last window state id sent.
+    window_state: u32,
+    /// Saved stacks RustMC cannot read, written back unchanged.
+    kept: Vec<KeptStack>,
     view: View,
     entity_id: i32,
     on_ground: bool,
@@ -88,6 +117,7 @@ struct Player {
     moved: bool,
     /// Entity ids of the other players spawned on this client.
     seen: HashSet<i32>,
+    health: health::Health,
 }
 
 /// The world-owning game loop.
@@ -101,8 +131,21 @@ pub struct Game {
     ids: Arc<ProtocolIds>,
     dynamic_ids: DynamicRegistryIds,
     player_entity_type: Option<u32>,
+    ops: Ops,
+    items: ItemTable,
+    /// Set by `/stop`; the loop then shuts the server down.
+    stop_requested: bool,
+    tick_stats: stats::TickStats,
+    recent_ticks: about::RecentTicks,
+    started: Instant,
+    loot: Option<LootTables>,
+    drops: HashMap<i32, drops::Dropped>,
+    item_entity_type: Option<u32>,
+    random: RandomSource,
     players: HashMap<ConnectionId, Player>,
     next_entity_id: i32,
+    /// Where new and respawning players appear.
+    spawn: [f64; 3],
     seed: i64,
     tick: u64,
     day_time: u64,
@@ -117,12 +160,34 @@ pub struct World {
     pub level: LevelData,
 }
 
+/// Who may do what, and the item and loot facts play needs.
+pub struct Rules {
+    pub ops: Ops,
+    pub items: ItemTable,
+    pub loot: Option<LootTables>,
+}
+
+/// The spawn point on the simple terrain, whose height is a formula.
+fn simple_spawn(source: &ColumnSource) -> [f64; 3] {
+    let [x, z] = SPAWN_XZ;
+    [
+        x,
+        f64::from(surface_y(
+            source.generator,
+            x.floor() as i64,
+            z.floor() as i64,
+        )),
+        z,
+    ]
+}
+
 impl Game {
     pub fn new(
         config: Arc<ServerConfig>,
         manifest: Arc<RegistryManifest>,
         online: Arc<AtomicUsize>,
         world: World,
+        rules: Rules,
         ids: Arc<ProtocolIds>,
     ) -> Self {
         let World {
@@ -131,10 +196,21 @@ impl Game {
             journal,
             level,
         } = world;
+        let spawn = simple_spawn(&source);
         let dynamic_ids = DynamicRegistryIds::from_manifest(&manifest);
         let player_entity_type = ids.entity_type_id(players::PLAYER_ENTITY_TYPE);
         Self {
             player_entity_type,
+            ops: rules.ops,
+            items: rules.items,
+            stop_requested: false,
+            tick_stats: stats::TickStats::default(),
+            recent_ticks: about::RecentTicks::default(),
+            started: Instant::now(),
+            loot: rules.loot,
+            drops: HashMap::new(),
+            item_entity_type: ids.entity_type_id(drops::ITEM_ENTITY_TYPE),
+            random: RandomSource::from_world_seed(level.seed as u64),
             ids,
             dynamic_ids,
             config,
@@ -145,9 +221,10 @@ impl Game {
             journal,
             players: HashMap::new(),
             next_entity_id: 1,
+            spawn,
             seed: level.seed,
             tick: level.world_age,
-            day_time: level.day_time % TICKS_PER_DAY,
+            day_time: level.day_time,
         }
     }
 
@@ -158,6 +235,10 @@ impl Game {
             let now = Instant::now();
             if now >= next_tick {
                 self.tick();
+                let took = now.elapsed();
+                self.tick_stats.record(took, TICK);
+                self.recent_ticks.record(now, took);
+                self.report_tick_stats();
                 next_tick += TICK;
                 if next_tick < now {
                     // Fell behind by more than a tick: skip, do not burst.
@@ -169,6 +250,10 @@ impl Game {
                 Ok(event) => self.handle(event),
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => break,
+            }
+            if self.stop_requested {
+                // The accept loop and connections watch the same flag.
+                shutdown.store(true, Ordering::SeqCst);
             }
         }
         for player in self.players.values() {
@@ -185,7 +270,9 @@ impl Game {
             Event::ChunkReady(ready) => self.store.insert(*ready),
             Event::Joined { handle, join } => self.join(handle, *join),
             Event::Packet { id, packet } => self.packet(id, packet),
+            Event::Console(line) => self.run_command(chat::Sender::Console, &line),
             Event::Left { id, reason } => {
+                self.put_held_back(id);
                 if let Some(player) = self.players.remove(&id) {
                     self.online.store(self.players.len(), Ordering::Relaxed);
                     self.save_player(&player);
@@ -220,23 +307,8 @@ impl Game {
         self.next_entity_id = self.next_entity_id.wrapping_add(1).max(1);
         let teleport_id = 1;
         let saved = self.load_player(&profile);
-        let (position, yaw, pitch, game_mode) = match saved {
-            Some(saved) => (saved.position, saved.yaw, saved.pitch, saved.game_mode),
-            None => (
-                [
-                    SPAWN_XZ[0],
-                    f64::from(surface_y(
-                        self.source.generator,
-                        SPAWN_XZ[0].floor() as i64,
-                        SPAWN_XZ[1].floor() as i64,
-                    )),
-                    SPAWN_XZ[1],
-                ],
-                0.0,
-                0.0,
-                self.config.game_mode,
-            ),
-        };
+        let data = saved.unwrap_or_else(|| PlayerData::new(self.spawn, self.config.game_mode));
+        let position = data.position;
         // Vanilla uses the smaller of the server's and the client's distance.
         let view_distance = match join.settings.view_distance {
             0 => self.config.view_distance,
@@ -244,10 +316,11 @@ impl Game {
         };
         let spawn = Spawn {
             entity_id,
-            game_mode,
+            game_mode: data.game_mode,
+            flying: data.flying,
             position,
-            yaw,
-            pitch,
+            yaw: data.yaw,
+            pitch: data.pitch,
             teleport_id,
             view_distance,
             max_players: self.config.max_players as u32,
@@ -290,10 +363,16 @@ impl Game {
                 awaiting_teleport: Some(teleport_id),
                 next_teleport_id: teleport_id,
                 position,
-                yaw,
-                pitch,
-                game_mode,
-                inventory: PlayerInventory::new(),
+                yaw: data.yaw,
+                pitch: data.pitch,
+                game_mode: data.game_mode,
+                flying: data.flying,
+                speed: NORMAL_SPEED,
+                health: health::Health::restored(&data, position[1]),
+                inventory: data.inventory,
+                kept: data.kept,
+                held: clicks::Held::default(),
+                window_state: 0,
                 view: View::new(chunk_of(position[0], position[2]), view_distance),
                 entity_id,
                 on_ground: false,
@@ -303,6 +382,9 @@ impl Game {
         );
         self.online.store(self.players.len(), Ordering::Relaxed);
         self.announce(id);
+        self.send_permission_level(id);
+        self.send_inventory(id);
+        self.send_health(id);
     }
 
     fn packet(&mut self, id: ConnectionId, packet: Packet) {
@@ -314,7 +396,16 @@ impl Game {
             serverbound::USE_ITEM_ON => Some(self.use_item_on(id, body)),
             serverbound::MOVE_PLAYER_POS
             | serverbound::MOVE_PLAYER_POS_ROT
-            | serverbound::MOVE_PLAYER_ROT => Some(self.move_player(id, packet.id, body)),
+            | serverbound::MOVE_PLAYER_ROT
+            | serverbound::MOVE_PLAYER_STATUS_ONLY => Some(self.move_player(id, packet.id, body)),
+            serverbound::CONTAINER_CLICK => Some(self.container_click(id, body)),
+            serverbound::CONTAINER_CLOSE => Some(self.container_close(id, body)),
+            serverbound::USE_ITEM => Some(self.use_item(id, body)),
+            serverbound::CHAT => Some(self.chat(id, body)),
+            serverbound::CLIENT_COMMAND => Some(self.client_command(id, body)),
+            serverbound::CHAT_COMMAND | serverbound::CHAT_COMMAND_SIGNED => {
+                Some(self.chat_command(id, packet.id, body))
+            }
             _ => None,
         };
         if let Some(result) = routed {
@@ -337,11 +428,19 @@ impl Game {
                     .map_err(|_| reason::TIMED_OUT),
                 Err(_) => Err(reason::BAD_PACKET),
             },
-            serverbound::ACCEPT_TELEPORTATION => match read_varint(body) {
-                Ok(Some((teleport, n))) if n == body.len() => {
-                    if player.awaiting_teleport == Some(teleport) {
+            serverbound::ACCEPT_TELEPORTATION => match AcceptTeleportation::decode(body) {
+                Ok(confirmed) => {
+                    if player.awaiting_teleport == u32::try_from(confirmed.teleport_id).ok() {
                         player.awaiting_teleport = None;
                     }
+                    Ok(())
+                }
+                Err(_) => Err(reason::BAD_PACKET),
+            },
+            serverbound::PLAYER_ABILITIES => match body {
+                [flags] => {
+                    let allowed = player.game_mode.ability_flags() & ability::ALLOW_FLYING != 0;
+                    player.flying = allowed && flags & ability::FLYING != 0;
                     Ok(())
                 }
                 _ => Err(reason::BAD_PACKET),
@@ -363,7 +462,9 @@ impl Game {
     fn tick(&mut self) {
         self.tick += 1;
         self.sync_journal();
-        self.day_time = (self.day_time + 1) % TICKS_PER_DAY;
+        // The day clock counts on past one day, as vanilla's does; clients
+        // and queries take it modulo a day.
+        self.day_time = self.day_time.saturating_add(1);
         let tick = self.tick;
         let mut dropped = Vec::new();
         for (id, player) in &mut self.players {
@@ -399,8 +500,15 @@ impl Game {
             self.remove_player(id, text);
         }
         self.track_players();
+        self.tick_drops();
+        self.tick_health();
         if tick.is_multiple_of(self.config.autosave_interval_seconds * TICKS_PER_SECOND) {
             self.save_all();
+        }
+        if tick.is_multiple_of(CANCEL_INTERVAL_TICKS) {
+            let players = &self.players;
+            self.store
+                .cancel_unviewed(|position| players.values().any(|p| p.view.touches(position)));
         }
         if tick.is_multiple_of(UNLOAD_INTERVAL_TICKS) {
             let players = &self.players;

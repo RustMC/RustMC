@@ -3,14 +3,18 @@
 //!
 //! Why: the discovery listener and preview session serve isolated, read-only
 //! players; this module is the server players actually share.
-//! Done: see submodules. Not done: see `docs/STATUS.md`.
+//! Done: see submodules. Not done: see `docs/STAGE.md`.
 
 pub mod config;
 pub mod connection;
+pub mod console;
 pub mod game;
+pub mod items;
 pub mod join;
+pub mod launch;
 pub mod listener;
 pub mod log;
+pub mod ops;
 pub mod world;
 
 use std::fmt;
@@ -21,6 +25,7 @@ use std::sync::mpsc::sync_channel;
 use std::thread;
 
 use config::ServerConfig;
+use config::TerrainKind;
 use game::Game;
 use world::store::ChunkStore;
 use world::terrain::TerrainPalette;
@@ -43,11 +48,15 @@ pub const EVENTS_PER_PLAYER: usize = 64;
 /// Why the server could not start or stopped with an error.
 #[derive(Debug)]
 pub enum ServerError {
+    /// The vanilla generator could not load its data.
+    Worldgen(String),
     Manifest(String),
     /// The registry table is missing, invalid or lacks a default-terrain name.
     Registry(String),
     /// The world directory could not be read or written.
     Storage(StorageError),
+    /// The operator list could not be read.
+    Ops(String),
     Key(crate::net::crypto::CryptoError),
     Bind(std::io::Error),
     Accept(std::io::Error),
@@ -56,9 +65,11 @@ pub enum ServerError {
 impl fmt::Display for ServerError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Ops(error) => write!(f, "operator list: {error}"),
             Self::Manifest(error) => write!(f, "registry manifest: {error}"),
             Self::Registry(error) => write!(f, "registry table: {error}"),
             Self::Storage(error) => write!(f, "world storage: {error}"),
+            Self::Worldgen(error) => write!(f, "world generation data: {error}"),
             Self::Key(error) => write!(f, "server key: {error}"),
             Self::Bind(error) => write!(f, "cannot listen: {error}"),
             Self::Accept(error) => write!(f, "accept failed: {error}"),
@@ -121,6 +132,30 @@ pub fn run(
             game::PLAYER_ENTITY_TYPE
         )));
     }
+    let items = items::ItemTable::load(&config.item_components)
+        .map_err(|error| ServerError::Registry(error.to_string()))?;
+    let loot = if config
+        .loot_data
+        .join("minecraft")
+        .join("loot_table")
+        .is_dir()
+    {
+        Some(
+            crate::loot::LootTables::load(&config.loot_data)
+                .map_err(|error| ServerError::Registry(error.to_string()))?,
+        )
+    } else {
+        log::event(
+            "loot_tables_missing",
+            &[
+                ("path", &config.loot_data.display()),
+                ("effect", &"blocks drop nothing"),
+            ],
+        );
+        None
+    };
+    let ops =
+        ops::Ops::load(&config.ops_file).map_err(|error| ServerError::Ops(error.to_string()))?;
     let key = Arc::new(ServerKey::generate().map_err(ServerError::Key)?);
     let verifier =
         verifier.unwrap_or_else(|| Arc::new(HttpSessionServer::new(&config.session_server)));
@@ -136,6 +171,24 @@ pub fn run(
         key,
         verifier,
     });
+    let (events, queue) = sync_channel(config.max_players * EVENTS_PER_PLAYER);
+    let results = events.clone();
+    // Loaded before the port opens: nobody can connect to a server that then
+    // fails to start, and an error leaves no thread behind that listens.
+    let workers = match config.terrain {
+        TerrainKind::Simple => {
+            ChunkWorkers::spawn(config.generation_workers, Arc::clone(&source), results)
+                .map_err(ServerError::Bind)?
+        }
+        TerrainKind::Vanilla => ChunkWorkers::spawn_vanilla(
+            config.generation_workers,
+            &config.worldgen_data,
+            level.seed,
+            Arc::clone(&source),
+            results,
+        )
+        .map_err(ServerError::Worldgen)?,
+    };
     let listener = TcpListener::bind(config.address).map_err(ServerError::Bind)?;
     let address = listener.local_addr().map_err(ServerError::Bind)?;
     log::event(
@@ -147,8 +200,9 @@ pub fn run(
         ],
     );
     on_bound(address);
-    let (events, queue) = sync_channel(config.max_players * EVENTS_PER_PLAYER);
-    let results = events.clone();
+    if config.console {
+        console::spawn(events.clone()).map_err(ServerError::Bind)?;
+    }
     let accept = {
         let config = Arc::clone(&config);
         let shutdown = Arc::clone(&shutdown);
@@ -157,8 +211,6 @@ pub fn run(
             .spawn(move || listener::accept_loop(listener, config, context, events, shutdown))
             .map_err(ServerError::Bind)?
     };
-    let workers = ChunkWorkers::spawn(config.generation_workers, Arc::clone(&source), results)
-        .map_err(ServerError::Bind)?;
     let store = ChunkStore::new(workers, tables);
     let mut game = Game::new(
         Arc::clone(&config),
@@ -170,9 +222,11 @@ pub fn run(
             journal,
             level,
         },
+        game::Rules { ops, items, loot },
         ids,
     );
-    game.recover(&replay).map_err(ServerError::Storage)?;
+    game.recover(&replay, &queue)
+        .map_err(ServerError::Storage)?;
     game.run(&queue, &shutdown);
     let result = accept
         .join()

@@ -1487,3 +1487,115 @@ The ignored test `vanilla_save_chunks_decode_with_the_real_registry_table`
 decodes every chunk of the save's region `r.0.0` with the provisioned 26.3
 registry table and checks that re-encoding gives back the same blocks and
 biomes. Loading a RustMC-written world in vanilla has not been tried yet.
+
+## Player actions (16 December 2026)
+
+The status numbers of the serverbound Player Action packet were checked because
+blocks did not break in Survival with the official 26.3 client.
+
+- A relay between the official client and RustMC recorded 0 when a dig starts, 2
+  when the button is released early, 3 when the block breaks, 5 for the drop key,
+  4 for the drop key with Control, and 7 for the off-hand key.
+- A bot sent each number to the official 26.3 server. Only 0 followed by 3
+  broke a block; 1 or 2 in between ended the dig; 4 threw the whole stack, 5 one
+  item, and 7 swapped the hands.
+
+The minecraft.wiki page `Java Edition protocol/Packets` lists "cancelled" as 1
+and every later status one lower, which does not match protocol 777.
+## Chunk engine (16 December 2026)
+
+`crates/rustmc-server/src/worldgen/` is a new implementation of the 26.3
+Overworld written for this project. Its inputs are the official data
+generator's output provided by the operator, the facts recorded in sessions 1
+to 13 above, and the minecraft.wiki pages named in each module's header. No
+code or design was taken from another server; other servers were only run to
+measure their loading time.
+
+Where the wiki describes a feature but not the order and ranges of its random
+draws (icebergs, for example), the code follows the behaviour of the official
+game as generally known, written anew here. These parts are only checked by how
+well finished chunks match official worlds.
+
+On 16 December 2026 every Rust file was compared, without comments, with the
+sources of SteelMC (9142c96) and Pumpkin (d952984). Runs of 30 or more identical
+tokens cover 0.17% and 0.26% of RustMC; SteelMC and Pumpkin share more with each
+other. The longest runs are lists the game fixes: colour names, directions and
+offset tables. Both projects use copyleft licences (AGPL-3.0 and GPL-3.0), so
+none of their code may enter this repository.
+
+It was checked in two ways, both as ignored tests that need the operator's
+data:
+
+- `density_and_fluids_match_the_reference`: 0 of 38,016 sampled positions
+  differ from the older generator in `crate::vanilla`, which works formulas
+  out block by block.
+- `official_worlds_have_the_same_blocks`: finished chunks are compared with
+  worlds the official 26.3 server generated locally for seeds 2026 and 12345
+  (324 chunks each, structures off). Results are in [PARITY.md](PARITY.md).
+
+Two facts learned from those worlds: surface rules and the biome filter of
+features use the biome after the per-block blur, not the biome of the 4x4x4
+cell; and everything except `#minecraft:uncarvable` is open to carvers.
+A chunk's decoration can depend on whether its neighbours were decorated
+first, which in the official server follows loading order, so a complete match
+is not possible where features of neighbouring chunks meet.
+
+## Player files (16 December 2026)
+
+A bot joined the official 26.3 server on a local flat world, was given items
+from the server console with each component RustMC models, was damaged, and the
+world was saved. The player file and the packets the bot received showed:
+
+- Stacks are `id`, `count` and `components`; a count of 1 is written. Inventory
+  entries add `Slot` as a byte, 0 to 35. Armor and the off hand are in
+  `equipment` under `feet`, `legs`, `chest`, `head` and `offhand`.
+- A component equal to the item's default is left out (a goat horn with the
+  default instrument has no `components`).
+- `Health` and `foodSaturationLevel` are floats, `foodLevel` and
+  `SelectedItemSlot` ints, `fall_distance` a double, and `flying` is a byte in
+  `abilities`.
+- While joining, the server sends Set Held Item and later Set Container Content
+  for window 0 with 46 slots and the cursor.
+
+The ignored test `an_official_player_file_survives_a_load_and_a_save` loads and
+saves such a file and requires every tag to be unchanged. No game data or saved
+file is in the repository.
+
+## Inventory clicks and thrown items (16 December 2026)
+
+Measured on the official 26.3 server with bots, as a black box.
+
+- **Clicks.** Two servers, the official one and RustMC, got the same random
+  inventory and the same random clicks: left, right, shift, number keys, the
+  off-hand key, the drop keys, double clicks and drags, on every slot but the
+  crafting ones. All 46 slots and the cursor were compared after each click. 30
+  rounds with 1,837 clicks showed no difference. Two earlier runs had found that
+  shift-clicking a stack of wearable items wears one and moves the rest, and that
+  a creative menu item above its stack size is not stored.
+- **Thrown items** (52 throws) start 0.3 below the eyes with 0.3 blocks per tick
+  along the view and 0.1 upwards. The upward part varies by up to 0.1 (standard
+  deviation 0.041), the sideways part by up to 0.02.
+- **Block drops** (60) start within 0.25 of the middle of the block on each axis,
+  lowered by half the item's height, with 0.2 upwards and up to 0.1 to each
+  side.
+- **Velocities** in Spawn Entity use the compact vector described in
+  `protocol/entity_spawn/velocity.rs`.
+
+## Biome placement from the official report (16 December 2026)
+
+The official 26.3 data generator writes
+`reports/biome_parameters/minecraft/overworld.json`. Its 7,594 entries were
+compared with the table captured in session 6: same order, same biomes, and every
+parameter equal after multiplying by 10,000 and rounding. The server now reads the
+report, so operators need no captured table; the captured format is still read when
+present.
+
+## Items held at death (16 December 2026)
+
+Measured with a bot on the official 26.3 server: a player with 5 sand in the
+hotbar, 10 stone in the 2x2 grid and 7 dirt on the cursor was killed. After the
+respawn three item entities lay within 50 blocks, and two with
+`keep_inventory` on, when the sand stayed with the player. The grid and the
+cursor therefore always drop. The client was sent only the sand at the moment
+of death; the other two appeared by the respawn. RustMC drops all of them at
+the moment of death.

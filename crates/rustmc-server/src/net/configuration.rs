@@ -34,6 +34,21 @@ impl From<WireError> for PackListError {
     }
 }
 
+/// The server's name on the client's debug screen (F3): bold and red, with
+/// the client's own formatting codes, so it is easy to spot.
+pub const SERVER_NAME: &str = "§c§lRustMC§r";
+
+/// Clientbound Custom Payload on the `minecraft:brand` channel.
+pub fn server_name() -> Packet {
+    let mut body = Vec::new();
+    put_string("minecraft:brand", &mut body);
+    put_string(SERVER_NAME, &mut body);
+    Packet {
+        id: clientbound::CUSTOM_PAYLOAD,
+        body,
+    }
+}
+
 /// Select Known Packs offering only the vanilla core pack of this version.
 pub fn known_packs() -> Packet {
     let mut body = Vec::new();

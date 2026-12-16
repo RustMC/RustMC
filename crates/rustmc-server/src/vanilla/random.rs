@@ -308,6 +308,12 @@ impl LegacyRandom {
         self.next_bits(24) as f32 * FLOAT_UNIT
     }
 
+    /// Java: `((next(26) << 27) + next(27)) * 2^-53`.
+    pub fn next_double(&mut self) -> f64 {
+        let upper = i64::from(self.next_bits(26)) << 27;
+        upper.wrapping_add(i64::from(self.next_bits(27))) as f64 * DOUBLE_UNIT
+    }
+
     /// `WorldgenRandom.setLargeFeatureSeed`: reseed, draw two scale longs,
     /// reseed from `x·a ^ z·b ^ seed`. Returns nothing; the stream is left
     /// exactly where Java leaves it.
@@ -333,6 +339,8 @@ impl LegacyRandom {
 #[derive(Clone)]
 pub struct DecorationRandom {
     delegate: RandomSource,
+    /// The second value of the last normal pair, not handed out yet.
+    spare_gaussian: Option<f64>,
 }
 
 impl DecorationRandom {
@@ -341,6 +349,7 @@ impl DecorationRandom {
     pub fn new(seed: i64) -> Self {
         Self {
             delegate: RandomSource::from_world_seed(seed as u64),
+            spare_gaussian: None,
         }
     }
 
@@ -401,6 +410,26 @@ impl DecorationRandom {
 
     pub fn next_bool(&mut self) -> bool {
         self.next_bits(1) != 0
+    }
+
+    /// A draw from the normal distribution by the polar method (Marsaglia and
+    /// Bray), which makes two values at a time. The spare value survives a
+    /// reseed, as in the game, so a feature may start with the last one of
+    /// the feature before it.
+    pub fn next_gaussian(&mut self) -> f64 {
+        if let Some(spare) = self.spare_gaussian.take() {
+            return spare;
+        }
+        loop {
+            let a = 2.0 * self.next_double() - 1.0;
+            let b = 2.0 * self.next_double() - 1.0;
+            let square = a * a + b * b;
+            if square < 1.0 && square != 0.0 {
+                let scale = (-2.0 * square.ln() / square).sqrt();
+                self.spare_gaussian = Some(b * scale);
+                return a * scale;
+            }
+        }
     }
 
     /// `WorldgenRandom.setDecorationSeed`: two odd scale longs mixed with the

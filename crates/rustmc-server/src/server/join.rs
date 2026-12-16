@@ -16,18 +16,19 @@ use super::super::net::framing::Packet;
 use crate::java_packets::play::clientbound;
 use crate::java_wire::put_varint;
 use crate::preview_data::RegistryManifest;
+use crate::server::game::NORMAL_SPEED;
 
 /// The only dimension the playable server runs.
 pub const OVERWORLD: &str = "minecraft:overworld";
 /// Overworld sea level (`sea_level` of `minecraft:overworld` noise settings).
 pub const SEA_LEVEL: u32 = 63;
-/// Game Event id "Start waiting for chunks", required after every Login (play).
+/// Game Event id "Start waiting for chunks", required after every Login (play) and Respawn.
 pub const GAME_EVENT_START_WAITING_FOR_CHUNKS: u8 = 13;
 /// Default flying speed in Player Abilities ("0.05 by default").
 pub const DEFAULT_FLYING_SPEED: f32 = 0.05;
-/// Field-of-view modifier in Player Abilities: vanilla sends the player's
-/// movement speed attribute, whose default is 0.1.
-pub const DEFAULT_FOV_MODIFIER: f32 = 0.1;
+/// A player's default movement speed attribute. Vanilla sends the same value
+/// as the field-of-view modifier in Player Abilities.
+pub const DEFAULT_MOVEMENT_SPEED: f32 = 0.1;
 
 /// Player Abilities flag bits.
 pub mod ability {
@@ -74,6 +75,8 @@ impl GameMode {
 pub struct Spawn {
     pub entity_id: i32,
     pub game_mode: GameMode,
+    /// Whether a returning player was flying.
+    pub flying: bool,
     pub position: [f64; 3],
     pub yaw: f32,
     pub pitch: f32,
@@ -138,19 +141,7 @@ pub fn login(spawn: &Spawn, manifest: &RegistryManifest) -> Result<Packet, JoinE
     body.push(0); // reduced debug info
     body.push(1); // enable respawn screen
     body.push(0); // do limited crafting
-    put_varint(
-        registry_id(manifest, "minecraft:dimension_type", OVERWORLD)?,
-        &mut body,
-    );
-    put_identifier(OVERWORLD, &mut body);
-    body.extend(0i64.to_be_bytes()); // hashed seed (not shared with clients)
-    put_varint(spawn.game_mode as u32, &mut body);
-    put_varint(0, &mut body); // previous game mode: undefined
-    body.push(0); // is debug
-    body.push(0); // is flat
-    body.push(0); // has death location
-    put_varint(0, &mut body); // portal cooldown
-    put_varint(SEA_LEVEL, &mut body);
+    spawn_info(spawn.game_mode, manifest, &mut body)?;
     body.push(u8::from(spawn.online_mode));
     body.push(0); // enforces secure chat: chat is not signed yet
     Ok(Packet {
@@ -159,11 +150,53 @@ pub fn login(spawn: &Spawn, manifest: &RegistryManifest) -> Result<Packet, JoinE
     })
 }
 
-/// Player Abilities for the player's game mode.
-pub fn abilities(game_mode: GameMode) -> Packet {
-    let mut body = vec![game_mode.ability_flags()];
-    body.extend(DEFAULT_FLYING_SPEED.to_be_bytes());
-    body.extend(DEFAULT_FOV_MODIFIER.to_be_bytes());
+/// The dimension and game mode block Login and Respawn share: dimension
+/// type and name, hashed seed, game mode, previous game mode, debug and flat
+/// flags, death location, portal cooldown and sea level.
+fn spawn_info(
+    game_mode: GameMode,
+    manifest: &RegistryManifest,
+    body: &mut Vec<u8>,
+) -> Result<(), JoinError> {
+    put_varint(
+        registry_id(manifest, "minecraft:dimension_type", OVERWORLD)?,
+        body,
+    );
+    put_identifier(OVERWORLD, body);
+    body.extend(0i64.to_be_bytes()); // hashed seed (not shared with clients)
+    put_varint(game_mode as u32, body);
+    put_varint(0, body); // previous game mode: undefined
+    body.push(0); // is debug
+    body.push(0); // is flat
+    body.push(0); // has death location
+    put_varint(0, body); // portal cooldown
+    put_varint(SEA_LEVEL, body);
+    Ok(())
+}
+
+/// Respawn into the overworld after death, keeping no data (vanilla's
+/// choice for respawns after death).
+pub fn respawn(game_mode: GameMode, manifest: &RegistryManifest) -> Result<Packet, JoinError> {
+    let mut body = Vec::new();
+    spawn_info(game_mode, manifest, &mut body)?;
+    body.push(0); // data kept: nothing
+    Ok(Packet {
+        id: clientbound::RESPAWN,
+        body,
+    })
+}
+
+/// Player Abilities for the player's game mode; `speed` multiplies the
+/// normal speeds. `flying` keeps a player in the air where the mode allows
+/// it, since the client takes the flag as an order.
+pub fn abilities(game_mode: GameMode, flying: bool, speed: f32) -> Packet {
+    let mut flags = game_mode.ability_flags();
+    if flying && flags & ability::ALLOW_FLYING != 0 {
+        flags |= ability::FLYING;
+    }
+    let mut body = vec![flags];
+    body.extend((DEFAULT_FLYING_SPEED * speed).to_be_bytes());
+    body.extend((DEFAULT_MOVEMENT_SPEED * speed).to_be_bytes());
     Packet {
         id: clientbound::PLAYER_ABILITIES,
         body,
@@ -175,13 +208,22 @@ pub const CLOCK_RATE_NORMAL: f32 = 1.0;
 
 /// Set Time with the overworld clock running at normal speed.
 pub fn time(spawn: &Spawn, manifest: &RegistryManifest) -> Result<Packet, JoinError> {
-    let mut body = (spawn.world_age as i64).to_be_bytes().to_vec();
+    set_time(spawn.world_age, spawn.day_time, manifest)
+}
+
+/// Set Time from the world's age and the overworld day clock.
+pub fn set_time(
+    world_age: u64,
+    day_time: u64,
+    manifest: &RegistryManifest,
+) -> Result<Packet, JoinError> {
+    let mut body = (world_age as i64).to_be_bytes().to_vec();
     put_varint(1, &mut body); // one clock
     put_varint(
         registry_id(manifest, "minecraft:world_clock", OVERWORLD)?,
         &mut body,
     );
-    crate::java_wire::put_varlong(spawn.day_time, &mut body);
+    crate::java_wire::put_varlong(day_time, &mut body);
     body.extend(0f32.to_be_bytes()); // fractional time
     body.extend(CLOCK_RATE_NORMAL.to_be_bytes());
     Ok(Packet {
@@ -197,6 +239,17 @@ pub fn chunk_cache_center(chunk_x: i32, chunk_z: i32) -> Packet {
     put_varint(chunk_z as u32, &mut body);
     Packet {
         id: clientbound::SET_CHUNK_CACHE_CENTER,
+        body,
+    }
+}
+
+/// The game event that lets the client leave its loading screen once chunks
+/// arrive. Without it the client stays there, after a respawn as after a join.
+pub fn wait_for_chunks() -> Packet {
+    let mut body = vec![GAME_EVENT_START_WAITING_FOR_CHUNKS];
+    body.extend(0f32.to_be_bytes());
+    Packet {
+        id: clientbound::GAME_EVENT,
         body,
     }
 }
@@ -224,17 +277,12 @@ pub fn teleport(teleport_id: u32, position: [f64; 3], yaw: f32, pitch: f32) -> P
 pub fn join_packets(spawn: &Spawn, manifest: &RegistryManifest) -> Result<Vec<Packet>, JoinError> {
     let chunk_x = (spawn.position[0].floor() as i32).div_euclid(16);
     let chunk_z = (spawn.position[2].floor() as i32).div_euclid(16);
-    let mut wait = vec![GAME_EVENT_START_WAITING_FOR_CHUNKS];
-    wait.extend(0f32.to_be_bytes());
     Ok(vec![
         login(spawn, manifest)?,
-        abilities(spawn.game_mode),
+        abilities(spawn.game_mode, spawn.flying, NORMAL_SPEED),
         time(spawn, manifest)?,
         chunk_cache_center(chunk_x, chunk_z),
-        Packet {
-            id: clientbound::GAME_EVENT,
-            body: wait,
-        },
+        wait_for_chunks(),
         teleport(spawn.teleport_id, spawn.position, spawn.yaw, spawn.pitch),
     ])
 }

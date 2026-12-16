@@ -259,3 +259,120 @@ and verified to decode back to the exact original packet payloads.
 
 This measures local send-time CPU compression and wire byte sizes only; it does
 not measure socket I/O, network transport, or real-client decoding latency.
+
+## Playable server under bot load (22 November 2026)
+
+Release build of commit `a06ff8f` with Rust 1.98.1 on Linux 7.0.12-201.fc44.x86_64,
+13th Gen Intel Core i7-13650HX (20 logical CPUs), 23 GiB RAM; server and bots on
+the same machine over loopback. Server configuration: offline mode, Creative,
+view distance 10, compression threshold 256, a fresh default-terrain world (seed
+2026) for each run, the real 26.3 registry files. One 60-second run per row.
+
+Client mix: `load_test` bots (`rustmc-tools`). Every bot joins at once, walks a
+circle of radius 8 around the spawn at walking speed (4.317 blocks/s, one
+position packet per tick), sends a chat message every 10 s, acknowledges chunk
+batches and answers keep-alives. All bots stay within 16 blocks of each other,
+so every bot sees every other one move every tick: the clustered,
+movement-heavy case. Bots do not build, there are no other entities, and the
+world is otherwise idle. Tick times come from the server's own `tick_stats`
+events (two 30-second intervals per run); CPU and memory from `/proc`.
+
+| Bots | Login p50 / max (ms) | First chunk batch p50 (ms) | Others' updates per bot per s | Mean tick (ms) | Worst tick (ms) | Ticks over 50 ms | Server CPU (% of one core) | Server RSS (MiB) | Disconnects |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 28.9 / 28.9 | 133.8 | 0 | 0.04 | 0.26 | 0 | 19.2 | 126.7 | 0 |
+| 10 | 27.0 / 27.3 | 131.8 | 165.8 | 0.41 | 0.84 | 0 | 21.5 | 126.8 | 0 |
+| 20 | 26.9 / 29.2 | 134.0 | 350.1 | 0.95 | 7.27 | 0 | 39.8 | 133.2 | 0 |
+| 50 | 41.7 / 56.3 | 148.4 | 977.2 | 3.03 | 7.75 | 0 | 126.0 | 152.8 | 0 |
+
+Every bot received about 868 chunks (the 441 of its view plus those entered while
+walking). No bot was teleported back by the movement checks. Before movement
+packets were shared between viewers, the same 20- and 50-bot runs measured a
+mean tick of 2.1 and 11 ms.
+
+What this does not show: capacity with players spread over the world (more
+chunks loaded and generated), with building, mobs or redstone, over real
+networks, or with real clients. One run per row is not enough for tail
+latencies; the worst-tick column is the largest of 1,200 ticks. Tick time grows
+faster than linearly with clustered players because each moved player is sent to
+every other one.
+
+## Chunk engine of the playable server (16 December 2026)
+
+Release build with fat LTO and `-C target-cpu=x86-64-v3`, Rust 1.98.1, Linux
+7.3.6, 13th Gen Intel Core i7-13650HX (6 performance and 8 efficiency cores,
+20 threads), 23 GiB RAM. The machine ran in its `low-power` platform profile
+with turbo off (at most 2.6 GHz), so these are not the processor's best
+numbers. Seed 2026, `terrain = "vanilla"`, nothing generated beforehand.
+
+**Engine alone** (ignored test `engine_speed`): from the request to the last
+encoded packet, including terrain, decoration, light and encoding, and the
+margin of three chunks around the view that decoration and light need.
+
+| Workers | Chunks | Chunks per second |
+| ---: | ---: | ---: |
+| 1 | 2,401 | 223 |
+| 20 | 625 | 2,030 to 2,077 |
+| 20 | 2,401 | 2,566 to 2,582 |
+
+The same test in the `performance` profile with turbo on (up to 4.9 GHz on the
+fastest cores), three runs in a row on battery:
+
+| Workers | Chunks | Chunks per second |
+| ---: | ---: | ---: |
+| 1 | 169 | 245 to 249 |
+| 20 | 625 | 3,537 to 3,599 |
+| 20 | 2,401 | 3,734 to 4,448 |
+
+Each of these runs lasts under a second and the processor reached 97 °C, so
+they show a burst, not a rate held for minutes.
+
+The generator this replaces, in the `low-power` profile, reached 115 chunks per second with 16 workers on
+the same machine, without trees or light.
+
+## Servers compared (16 December 2026)
+
+The same machine in the `performance` profile with turbo on. Every server ran
+under the same limits: 4 GB of memory without swap (Java with a 3 GB heap),
+seed 2026, view distance 12, an empty world on a memory disk, default settings
+otherwise. One bot, on two threads the server could not use, joins and waits
+for its whole view, then flies straight ahead at 40 blocks per second for 30
+seconds. Servers took turns in a changed order, with 20 seconds of rest.
+Medians; CPU time and memory are the whole server process.
+
+With 18 threads, three runs each:
+
+| Server | Full view | CPU time | Peak memory | Ready after | CPU when idle | CPU time of the flight |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| RustMC, vanilla terrain | 0.53 s | 3.7 s | 461 MB | 0.1 s | 0.1% | 8.7 s |
+| SteelMC 0.17.2 | 0.92 s | 11.4 s | 679 MB | 0.4 s | 4.2% | 32.9 s |
+| Official server 26.3 | 7.95 s | 64.0 s | 1,648 MB | 6.9 s | 14.0% | 93.4 s |
+| CanvasMC 26.3 build 1063 | 9.20 s | 53.2 s | 2,012 MB | 7.2 s | 25.0% | 58.8 s |
+| Pumpkin 0.2.0 (d952984) | 23.24 s | 210.2 s | 498 MB | 0.2 s | 9.6% | 170.4 s |
+
+With 4 threads (two performance cores), two runs each. "Complete in flight" is
+the share of ticks with every chunk within 8 of the player loaded:
+
+| With 4 threads | Full view | CPU time | Peak memory | Complete in flight |
+| --- | ---: | ---: | ---: | ---: |
+| RustMC, vanilla terrain | 1.0 s | 3.0 s | 420 MB | 100% |
+| SteelMC 0.17.2 | 3.0 s | 10.4 s | 390 MB | 100% |
+| Official server 26.3 | 14.5 s | 61.4 s | 1,477 MB | 100% |
+| CanvasMC 26.3 build 1063 | 15.0 s | 47.7 s | 1,688 MB | 40% |
+| Pumpkin 0.2.0 (d952984) | 27.3 s | 56.2 s | 475 MB | 62% |
+
+With 18 threads every server except Pumpkin (63%) kept the view complete. Two
+other seeds took RustMC 0.51 and 0.55 s. RustMC was built without options for
+the processor; with `-C target-cpu=x86-64-v3` one run took 0.52 s.
+
+What this does not show:
+
+- The other servers also create structures, run mobs and redstone and more,
+  which RustMC does not. The official server without structures and mobs took
+  7.2 s instead of 7.95 s, so this explains little of the loading time, but it
+  matters for the idle numbers.
+- An unrelated program kept one thread busy during all runs, and the processor
+  was at 90 to 98 °C.
+- The bot unpacks only the position of a chunk. A real client also needs time
+  to build what it draws.
+- RustMC has no simulation distance; the Java servers used 5, SteelMC and
+  Pumpkin their defaults.

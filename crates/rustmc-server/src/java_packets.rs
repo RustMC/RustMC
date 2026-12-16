@@ -58,6 +58,7 @@ pub mod configuration {
         pub const SELECT_KNOWN_PACKS: u32 = 7;
     }
     pub mod clientbound {
+        pub const CUSTOM_PAYLOAD: u32 = 1;
         pub const DISCONNECT: u32 = 2;
         pub const FINISH_CONFIGURATION: u32 = 3;
         pub const REGISTRY_DATA: u32 = 7;
@@ -77,8 +78,10 @@ pub mod play {
         pub const CHAT: u32 = 9;
         pub const CHAT_SESSION_UPDATE: u32 = 10;
         pub const CHUNK_BATCH_RECEIVED: u32 = 11;
+        pub const CLIENT_COMMAND: u32 = 12;
         pub const CLIENT_TICK_END: u32 = 13;
         pub const CLIENT_INFORMATION: u32 = 14;
+        pub const CONTAINER_CLICK: u32 = 18;
         pub const CONTAINER_CLOSE: u32 = 19;
         pub const CUSTOM_PAYLOAD: u32 = 22;
         pub const KEEP_ALIVE: u32 = 28;
@@ -106,9 +109,12 @@ pub mod play {
         pub const BLOCK_UPDATE: u32 = 8;
         pub const CHUNK_BATCH_FINISHED: u32 = 11;
         pub const CHUNK_BATCH_START: u32 = 12;
+        pub const COMMANDS: u32 = 16;
+        pub const CONTAINER_SET_CONTENT: u32 = 18;
         pub const CONTAINER_SET_DATA: u32 = 19;
         pub const CONTAINER_SET_SLOT: u32 = 20;
         pub const DISCONNECT: u32 = 32;
+        pub const ENTITY_EVENT: u32 = 34;
         pub const ENTITY_POSITION_SYNC: u32 = 35;
         pub const FORGET_LEVEL_CHUNK: u32 = 38;
         pub const GAME_EVENT: u32 = 39;
@@ -116,15 +122,21 @@ pub mod play {
         pub const LEVEL_CHUNK_WITH_LIGHT: u32 = 46;
         pub const LOGIN: u32 = 50;
         pub const PLAYER_ABILITIES: u32 = 65;
+        pub const PLAYER_COMBAT_KILL: u32 = 69;
         pub const PLAYER_INFO_REMOVE: u32 = 70;
         pub const PLAYER_INFO_UPDATE: u32 = 71;
         pub const PLAYER_POSITION: u32 = 73;
         pub const REMOVE_ENTITIES: u32 = 78;
+        pub const RESPAWN: u32 = 84;
         pub const ROTATE_HEAD: u32 = 85;
         pub const SET_CHUNK_CACHE_CENTER: u32 = 96;
+        pub const SET_ENTITY_DATA: u32 = 101;
+        pub const SET_HEALTH: u32 = 106;
+        pub const SET_HELD_SLOT: u32 = 107;
         pub const SET_TIME: u32 = 115;
         pub const SYSTEM_CHAT: u32 = 124;
         pub const TAKE_ITEM_ENTITY: u32 = 127;
+        pub const UPDATE_ATTRIBUTES: u32 = 134;
     }
 }
 

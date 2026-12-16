@@ -95,6 +95,18 @@ impl Game {
         }
     }
 
+    /// Tells every player a player's new game mode.
+    pub(super) fn announce_game_mode(&mut self, id: ConnectionId) {
+        if let Some(entry) = self.info_entry(id)
+            && let Some(packet) = info_packet(PlayerInfoUpdatePacket::single(
+                PlayerInfoAction::UPDATE_GAME_MODE,
+                entry,
+            ))
+        {
+            self.broadcast(packet);
+        }
+    }
+
     /// Tells the remaining players that `uuid` (entity `entity_id`) left.
     pub(super) fn depart(&mut self, uuid: [u8; 16], entity_id: i32) {
         let mut body = Vec::new();
@@ -123,19 +135,23 @@ impl Game {
         let snapshot: Vec<(ConnectionId, Snapshot)> = self
             .players
             .iter()
+            // A dead player's entity is gone until they respawn.
+            .filter(|(_, p)| !p.health.dead)
             .map(|(id, p)| {
-                (
-                    *id,
-                    Snapshot {
-                        entity_id: p.entity_id,
-                        uuid: p.profile.uuid,
-                        position: p.position,
-                        yaw: p.yaw,
-                        pitch: p.pitch,
-                        on_ground: p.on_ground,
-                        moved: p.moved,
-                    },
-                )
+                let mut snapshot = Snapshot {
+                    entity_id: p.entity_id,
+                    uuid: p.profile.uuid,
+                    position: p.position,
+                    yaw: p.yaw,
+                    pitch: p.pitch,
+                    on_ground: p.on_ground,
+                    movement: None,
+                };
+                // Built once per moved player and shared by every viewer.
+                if p.moved {
+                    snapshot.movement = Some(movement_packets(&snapshot).map(Arc::new));
+                }
+                (*id, snapshot)
             })
             .collect();
         for (viewer_id, viewer) in &mut self.players {
@@ -157,9 +173,9 @@ impl Game {
                     viewer
                         .handle
                         .send(Outgoing::Packet(remove_entity(other.entity_id)));
-                } else if visible && other.moved {
-                    for packet in movement_packets(other) {
-                        viewer.handle.send(Outgoing::Packet(packet));
+                } else if visible && let Some(movement) = &other.movement {
+                    for packet in movement {
+                        viewer.handle.send(Outgoing::Shared(Arc::clone(packet)));
                     }
                 }
             }
@@ -178,7 +194,8 @@ struct Snapshot {
     yaw: f32,
     pitch: f32,
     on_ground: bool,
-    moved: bool,
+    /// This tick's movement packets, when the player moved.
+    movement: Option<[Arc<Packet>; 2]>,
 }
 
 fn info_packet(packet: PlayerInfoUpdatePacket) -> Option<Packet> {

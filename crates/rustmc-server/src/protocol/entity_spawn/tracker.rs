@@ -49,6 +49,7 @@ impl TrackedEntityState {
             uuid: self.uuid,
             entity_type: self.entity_type,
             position: self.position,
+            velocity: [0.0; 3],
             pitch: self.pitch,
             yaw: self.yaw,
             head_yaw: self.head_yaw,

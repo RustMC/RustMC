@@ -1,8 +1,10 @@
 //! Player inventory container and deterministic slot transactions.
 //!
-//! Manages 36 slots:
+//! Manages 41 slots:
 //! - 9 hotbar slots (`0..=8`)
 //! - 27 main inventory slots (`9..=35`)
+//! - 4 armor slots, feet to head (`36..=39`), and the off hand (`40`);
+//!   picked-up items never go there
 //! - Active hotbar index (`0..=8`)
 //! - Monotonic transaction revision counter (`revision: u64`)
 //!
@@ -35,6 +37,19 @@ pub const MAIN_SLOT_COUNT: usize = 27;
 /// Total number of inventory slots (slots 0..=35).
 pub const TOTAL_SLOT_COUNT: usize = 36;
 
+/// Armor and off-hand slots, after the 36 that items are stored in.
+pub const FEET_SLOT: u8 = 36;
+pub const LEGS_SLOT: u8 = 37;
+pub const CHEST_SLOT: u8 = 38;
+pub const HEAD_SLOT: u8 = 39;
+pub const OFF_HAND_SLOT: u8 = 40;
+
+/// Number of armor and off-hand slots.
+pub const EQUIPMENT_SLOT_COUNT: usize = 5;
+
+/// Closed range of every slot index, armor and off hand included.
+pub const ALL_SLOTS: std::ops::RangeInclusive<u8> = 0..=OFF_HAND_SLOT;
+
 /// Closed range of valid hotbar slot indices.
 pub const HOTBAR_SLOTS: std::ops::RangeInclusive<u8> = 0..=8;
 
@@ -65,7 +80,7 @@ pub const WINDOW_CREATIVE_DROP_SLOT: i16 = -1;
 /// Errors returned by inventory transactions.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InventoryError {
-    /// Slot index is outside the valid inventory range `0..=35`.
+    /// Slot index is outside the valid inventory range `0..=40`.
     InvalidSlot(u8),
     /// Slot index is outside the valid hotbar range `0..=8`.
     InvalidHotbarSlot(u8),
@@ -83,7 +98,7 @@ impl fmt::Display for InventoryError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::InvalidSlot(slot) => {
-                write!(f, "inventory slot {slot} is out of bounds (0..=35)")
+                write!(f, "inventory slot {slot} is out of bounds (0..=40)")
             }
             Self::InvalidHotbarSlot(slot) => {
                 write!(f, "hotbar slot {slot} is out of bounds (0..=8)")
@@ -104,10 +119,12 @@ impl fmt::Display for InventoryError {
 
 impl std::error::Error for InventoryError {}
 
-/// Player inventory managing 36 slots (9 hotbar, 27 main inventory) and active hotbar selection.
+/// Player inventory: 36 storage slots (9 hotbar, 27 main inventory), armor, the
+/// off hand and the active hotbar selection.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlayerInventory {
     slots: [Option<ItemStack>; TOTAL_SLOT_COUNT],
+    equipment: [Option<ItemStack>; EQUIPMENT_SLOT_COUNT],
     held_slot: u8,
     revision: u64,
 }
@@ -123,6 +140,7 @@ impl PlayerInventory {
     pub const fn new() -> Self {
         Self {
             slots: [const { None }; TOTAL_SLOT_COUNT],
+            equipment: [const { None }; EQUIPMENT_SLOT_COUNT],
             held_slot: 0,
             revision: 0,
         }
@@ -158,9 +176,8 @@ impl PlayerInventory {
 
     /// Returns the total count of all items across all 36 inventory slots.
     pub fn total_item_count(&self) -> u64 {
-        self.slots
-            .iter()
-            .filter_map(|s| s.as_ref())
+        self.all_slots()
+            .flatten()
             .map(|s| u64::from(s.count()))
             .sum()
     }
@@ -183,11 +200,7 @@ impl PlayerInventory {
     /// Gets a reference to the item stack in the given slot, or `None` if empty
     /// or if `slot` is out of bounds (`slot >= 36`).
     pub fn get_slot(&self, slot: u8) -> Option<&ItemStack> {
-        if (slot as usize) < TOTAL_SLOT_COUNT {
-            self.slots[slot as usize].as_ref()
-        } else {
-            None
-        }
+        self.all_slots().nth(usize::from(slot))?.as_ref()
     }
 
     /// Maps a protocol player inventory window slot (`9..=35` main inventory,
@@ -197,16 +210,45 @@ impl PlayerInventory {
     #[must_use]
     pub const fn window_slot_to_index(window_slot: i16) -> Option<u8> {
         match window_slot {
+            5 => Some(HEAD_SLOT),
+            6 => Some(CHEST_SLOT),
+            7 => Some(LEGS_SLOT),
+            8 => Some(FEET_SLOT),
             9..=35 => Some(window_slot as u8),
             36..=44 => Some((window_slot - 36) as u8),
+            45 => Some(OFF_HAND_SLOT),
             _ => None,
         }
     }
 
+    /// The player inventory window slot that shows slot `index`.
+    #[must_use]
+    pub const fn index_to_window_slot(index: u8) -> Option<i16> {
+        match index {
+            0..=8 => Some(index as i16 + 36),
+            9..=35 => Some(index as i16),
+            FEET_SLOT..=HEAD_SLOT => Some(8 - (index - FEET_SLOT) as i16),
+            OFF_HAND_SLOT => Some(45),
+            _ => None,
+        }
+    }
+
+    /// Every slot in index order, armor and off hand last.
+    pub fn all_slots(&self) -> impl Iterator<Item = &Option<ItemStack>> {
+        self.slots.iter().chain(&self.equipment)
+    }
+
+    fn slot_mut(&mut self, index: u8) -> Option<&mut Option<ItemStack>> {
+        self.slots
+            .iter_mut()
+            .chain(&mut self.equipment)
+            .nth(usize::from(index))
+    }
+
     /// Applies Set Creative Mode Slot: `Slot` (Short) then `Clicked Item`
-    /// (Slot). Main inventory (`9..=35`) and hotbar (`36..=44`) window slots are
-    /// stored; drops (`-1`), crafting, armor and offhand slots are accepted and
-    /// not stored. An item carrying a component RustMC does not model yet is
+    /// (Slot). Armor (`5..=8`), main inventory (`9..=35`), hotbar (`36..=44`) and
+    /// off-hand (`45`) window slots are stored; drops (`-1`) and crafting slots
+    /// are accepted and not stored. An item carrying a component RustMC does not model yet is
     /// valid creative input: the slot is cleared rather than the player kicked.
     ///
     /// Sources: minecraft.wiki `Java Edition protocol/Packets` (Set Creative
@@ -217,6 +259,7 @@ impl PlayerInventory {
         body: &[u8],
         ids: &ProtocolIds,
         dynamic: &DynamicRegistryIds,
+        max_stack: impl Fn(&str) -> Option<u16>,
     ) -> Result<(), CreativeSlotError> {
         let (window_slot, rest) = read_i16_be(body).map_err(|_| CreativeSlotError::Malformed)?;
         if window_slot != WINDOW_CREATIVE_DROP_SLOT && !WINDOW_PLAYER_SLOTS.contains(&window_slot) {
@@ -227,8 +270,22 @@ impl PlayerInventory {
             Err(SlotError::UnsupportedComponent(_)) => None,
             _ => return Err(CreativeSlotError::Malformed),
         };
+        // The packet does not say how many fit in a stack; more than that is
+        // not stored, as on the official server.
+        let stack = match decoded {
+            Some(stack) => {
+                let Some(max_stack) = max_stack(stack.item()) else {
+                    return Ok(());
+                };
+                match stack.with_max_stack(max_stack) {
+                    Ok(stack) => Some(stack),
+                    Err(_) => return Ok(()),
+                }
+            }
+            None => None,
+        };
         if let Some(index) = Self::window_slot_to_index(window_slot) {
-            self.set_slot(index, decoded)
+            self.set_slot(index, stack)
                 .map_err(|_| CreativeSlotError::Malformed)?;
         }
         Ok(())
@@ -242,35 +299,40 @@ impl PlayerInventory {
         Self::window_slot_to_index(window_slot).and_then(|slot| self.get_slot(slot))
     }
 
-    /// Sets the item stack in a specific slot (`0..=35`).
+    /// Sets the item stack in a specific slot (`0..=40`).
     ///
     /// On success, the revision counter increments.
     /// On rejection (slot out of bounds or revision exhausted), state and revision are untouched.
     pub fn set_slot(&mut self, slot: u8, stack: Option<ItemStack>) -> Result<(), InventoryError> {
-        if (slot as usize) >= TOTAL_SLOT_COUNT {
-            return Err(InventoryError::InvalidSlot(slot));
-        }
-        let next_revision = self.next_revision()?;
-        self.slots[slot as usize] = stack;
+        let next_revision = self.next_revision();
+        let target = self
+            .slot_mut(slot)
+            .ok_or(InventoryError::InvalidSlot(slot))?;
+        let next_revision = next_revision?;
+        *target = stack;
         self.revision = next_revision;
         Ok(())
     }
 
-    /// Deterministically swaps the contents of two slots (`0..=35`).
+    /// Deterministically swaps the contents of two slots (`0..=40`).
     ///
     /// Strictly atomic: if either slot index is out of bounds or revision is exhausted,
     /// no modification is performed, no items are lost or duplicated, and an error is returned.
     /// On success, revision is incremented.
     pub fn swap_slots(&mut self, slot_a: u8, slot_b: u8) -> Result<(), InventoryError> {
-        if (slot_a as usize) >= TOTAL_SLOT_COUNT {
-            return Err(InventoryError::InvalidSlot(slot_a));
-        }
-        if (slot_b as usize) >= TOTAL_SLOT_COUNT {
-            return Err(InventoryError::InvalidSlot(slot_b));
+        for slot in [slot_a, slot_b] {
+            if !ALL_SLOTS.contains(&slot) {
+                return Err(InventoryError::InvalidSlot(slot));
+            }
         }
         let next_revision = self.next_revision()?;
-
-        self.slots.swap(slot_a as usize, slot_b as usize);
+        let first = self.slot_mut(slot_a).and_then(Option::take);
+        let second = self
+            .slot_mut(slot_b)
+            .and_then(|slot| std::mem::replace(slot, first.clone()));
+        if let Some(slot) = self.slot_mut(slot_a) {
+            *slot = if slot_a == slot_b { first } else { second };
+        }
         self.revision = next_revision;
         Ok(())
     }
@@ -363,44 +425,41 @@ impl PlayerInventory {
         Ok(remainder)
     }
 
-    /// Consumes `count` items from the currently active held hotbar slot (`held_slot`).
-    ///
-    /// Strictly atomic: if the held slot is empty or contains fewer items than `count`,
-    /// `count == 0`, or revision is exhausted, the transaction fails, no items are
-    /// consumed, and revision is not incremented.
-    ///
-    /// On success, returns the consumed `ItemStack`, updates the held slot (clearing
-    /// to `None` if all items were consumed), and increments the revision counter.
+    /// Takes `count` items from the active hotbar slot; see [`Self::consume`].
     pub fn consume_held(&mut self, count: u16) -> Result<ItemStack, InventoryError> {
+        self.consume(self.held_slot, count)
+    }
+
+    /// Takes `count` items from a slot and returns them, leaving the rest.
+    ///
+    /// Strictly atomic: when the slot holds fewer items, `count` is 0 or the
+    /// revision is exhausted, nothing changes.
+    pub fn consume(&mut self, slot: u8, count: u16) -> Result<ItemStack, InventoryError> {
         if count == 0 {
             return Err(InventoryError::InvalidCount(0));
         }
-
-        let held_idx = usize::from(self.held_slot);
-        let available = self.slots[held_idx].as_ref().map_or(0, ItemStack::count);
-        if available < count {
-            return Err(InventoryError::InsufficientItems {
-                requested: count,
-                available,
-            });
-        }
-
-        let next_revision = self.next_revision()?;
-        let Some(stack) = self.slots[held_idx].take() else {
-            return Err(InventoryError::InsufficientItems {
-                requested: count,
-                available: 0,
-            });
+        let next_revision = self.next_revision();
+        let target = self
+            .slot_mut(slot)
+            .ok_or(InventoryError::InvalidSlot(slot))?;
+        let available = target.as_ref().map_or(0, ItemStack::count);
+        let insufficient = InventoryError::InsufficientItems {
+            requested: count,
+            available,
         };
-
+        if available < count {
+            return Err(insufficient);
+        }
+        let next_revision = next_revision?;
+        let stack = target.take().ok_or(insufficient)?;
         match stack.split(count) {
-            Ok((taken, remainder)) => {
-                self.slots[held_idx] = remainder;
+            Ok((taken, rest)) => {
+                *target = rest;
                 self.revision = next_revision;
                 Ok(taken)
             }
-            Err(original) => {
-                self.slots[held_idx] = Some(original);
+            Err(stack) => {
+                *target = Some(stack);
                 Err(InventoryError::InvalidCount(count))
             }
         }
@@ -440,10 +499,10 @@ mod tests {
         // 1. Invalid slot rejected without modifying revision
         assert_eq!(
             inv.set_slot(
-                36,
+                41,
                 Some(ItemStack::try_new("minecraft:apple", 2, DEFAULT_MAX_STACK).unwrap())
             ),
-            Err(InventoryError::InvalidSlot(36))
+            Err(InventoryError::InvalidSlot(41))
         );
         assert_eq!(inv.revision(), initial_rev);
 

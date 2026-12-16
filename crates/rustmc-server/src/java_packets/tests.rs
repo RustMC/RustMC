@@ -98,6 +98,12 @@ fn every_packet_id_matches_the_official_report() {
         ),
         (
             "configuration",
+            "clientbound",
+            "minecraft:custom_payload",
+            configuration::clientbound::CUSTOM_PAYLOAD,
+        ),
+        (
+            "configuration",
             "serverbound",
             "minecraft:finish_configuration",
             configuration::serverbound::FINISH_CONFIGURATION,
@@ -326,6 +332,42 @@ fn every_packet_id_matches_the_official_report() {
         ),
         (
             "play",
+            "serverbound",
+            "minecraft:client_command",
+            play::serverbound::CLIENT_COMMAND,
+        ),
+        (
+            "play",
+            "clientbound",
+            "minecraft:player_combat_kill",
+            play::clientbound::PLAYER_COMBAT_KILL,
+        ),
+        (
+            "play",
+            "clientbound",
+            "minecraft:respawn",
+            play::clientbound::RESPAWN,
+        ),
+        (
+            "play",
+            "clientbound",
+            "minecraft:set_health",
+            play::clientbound::SET_HEALTH,
+        ),
+        (
+            "play",
+            "clientbound",
+            "minecraft:set_entity_data",
+            play::clientbound::SET_ENTITY_DATA,
+        ),
+        (
+            "play",
+            "clientbound",
+            "minecraft:entity_event",
+            play::clientbound::ENTITY_EVENT,
+        ),
+        (
+            "play",
             "clientbound",
             "minecraft:entity_position_sync",
             play::clientbound::ENTITY_POSITION_SYNC,
@@ -461,6 +503,36 @@ fn every_packet_id_matches_the_official_report() {
             "clientbound",
             "minecraft:take_item_entity",
             play::clientbound::TAKE_ITEM_ENTITY,
+        ),
+        (
+            "play",
+            "clientbound",
+            "minecraft:update_attributes",
+            play::clientbound::UPDATE_ATTRIBUTES,
+        ),
+        (
+            "play",
+            "clientbound",
+            "minecraft:commands",
+            play::clientbound::COMMANDS,
+        ),
+        (
+            "play",
+            "serverbound",
+            "minecraft:container_click",
+            play::serverbound::CONTAINER_CLICK,
+        ),
+        (
+            "play",
+            "clientbound",
+            "minecraft:container_set_content",
+            play::clientbound::CONTAINER_SET_CONTENT,
+        ),
+        (
+            "play",
+            "clientbound",
+            "minecraft:set_held_slot",
+            play::clientbound::SET_HELD_SLOT,
         ),
     ];
     let mismatches: Vec<String> = ids

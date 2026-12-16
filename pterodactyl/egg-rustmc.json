@@ -1,0 +1,45 @@
+{
+    "_comment": "Import this file in the admin area of Pterodactyl, under Nests.",
+    "meta": {
+        "version": "PTDL_v2",
+        "update_url": null
+    },
+    "exported_at": "2026-12-16T00:00:00+00:00",
+    "name": "RustMC",
+    "author": "neonjava@users.noreply.github.com",
+    "description": "RustMC, a Minecraft Java server written in Rust.",
+    "features": [
+        "eula",
+        "pid_limit"
+    ],
+    "docker_images": {
+        "Java 25": "ghcr.io/pterodactyl/yolks:java_25"
+    },
+    "file_denylist": [],
+    "startup": "./rustmc-server nogui",
+    "config": {
+        "files": "{\n    \"server.properties\": {\n        \"parser\": \"properties\",\n        \"find\": {\n            \"server-ip\": \"0.0.0.0\",\n            \"server-port\": \"{{server.build.default.port}}\"\n        }\n    }\n}",
+        "startup": "{\n    \"done\": \")! For help, type \"\n}",
+        "logs": "{}",
+        "stop": "stop"
+    },
+    "scripts": {
+        "installation": {
+            "script": "#!/bin/bash\n# Downloads a RustMC release from GitHub.\nset -euo pipefail\napt-get update -qq\napt-get install -y -qq curl jq ca-certificates\ncd /mnt/server\nreleases=https://api.github.com/repos/RustMC/RustMC/releases\nif [ \"${RUSTMC_VERSION}\" = latest ]; then\n    release=$(curl -fsSL \"$releases\" | jq '.[0]')\nelse\n    release=$(curl -fsSL \"$releases/tags/${RUSTMC_VERSION}\")\nfi\nurl=$(jq -r '.assets[] | select(.name | endswith(\"linux-x86_64.tar.gz\")) | .browser_download_url' <<< \"$release\")\necho \"Downloading $url\"\ncurl -fsSL \"$url\" -o rustmc.tar.gz\ncurl -fsSL \"$url.sha256\" | awk '{print $1 \"  rustmc.tar.gz\"}' | sha256sum -c -\ntar -xzf rustmc.tar.gz --strip-components=1\nrm rustmc.tar.gz\nchmod +x rustmc-server\necho \"RustMC is installed.\"\n",
+            "container": "ghcr.io/pterodactyl/installers:debian",
+            "entrypoint": "bash"
+        }
+    },
+    "variables": [
+        {
+            "name": "RustMC version",
+            "description": "A release such as v0.1.0-mc26.3, or latest for the newest one.",
+            "env_variable": "RUSTMC_VERSION",
+            "default_value": "latest",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|string|max:40",
+            "field_type": "text"
+        }
+    ]
+}

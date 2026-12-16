@@ -11,7 +11,7 @@ fn uniform_sections_promote_on_first_different_write() {
     assert_eq!(column.set(1, 64, 2, 7), Some(0));
     assert_eq!(column.get(1, 64, 2), Some(7));
     assert_eq!(column.get(1, 65, 2), Some(0));
-    assert_eq!(column.memory_bytes(), SECTION_CELLS * 4 + CHUNK_BIOMES * 4);
+    assert_eq!(column.memory_bytes(), SECTION_CELLS * 2 + CHUNK_BIOMES * 4);
 }
 
 #[test]

@@ -12,6 +12,7 @@ pub mod item;
 pub mod java_packets;
 pub mod java_preview;
 pub mod java_wire;
+pub mod loot;
 pub mod net;
 pub mod preview_cache;
 pub mod preview_data;
@@ -21,6 +22,7 @@ pub mod server;
 pub mod storage;
 pub mod vanilla;
 pub mod world;
+pub mod worldgen;
 
 use std::{net::IpAddr, ops::RangeInclusive, path::Path};
 
@@ -482,6 +484,16 @@ fn preview_seed(table: &toml::map::Map<String, toml::Value>) -> Result<u64, Stri
 }
 
 /// Parse and validate a configuration document without exposing raw values in errors.
+/// This server's version and the commit it was built from.
+pub fn version() -> String {
+    format!(
+        "RustMC {} ({}) for Minecraft Java {}",
+        env!("CARGO_PKG_VERSION"),
+        env!("RUSTMC_COMMIT"),
+        chunk_adapter::SUPPORTED_VERSION
+    )
+}
+
 pub fn parse_config(input: &str) -> Result<Config, String> {
     let value: toml::Value =
         toml::from_str(input).map_err(|_| "malformed TOML; check syntax and quoting".to_owned())?;

@@ -37,15 +37,23 @@ pub fn is_valid_block_pos(x: i32, y: i32, z: i32) -> bool {
 }
 
 /// The status phase or action of a PlayerAction packet from the client.
+///
+/// The numbers were read from the official 26.3 client and checked against the
+/// official server (docs/PROVENANCE.md, player actions); they are one higher
+/// than minecraft.wiki lists from "cancelled" on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PlayerActionStatus {
     StartedDigging = 0,
-    CancelledDigging = 1,
-    FinishedDigging = 2,
-    DropItemStack = 3,
-    DropItem = 4,
-    ShootArrowOrFinishEating = 5,
-    SwapItemInHand = 6,
+    /// Also ends a dig without breaking the block; the official client was
+    /// not seen sending it.
+    StoppedDigging = 1,
+    CancelledDigging = 2,
+    FinishedDigging = 3,
+    DropItemStack = 4,
+    DropItem = 5,
+    ShootArrowOrFinishEating = 6,
+    SwapItemInHand = 7,
+    Stab = 8,
 }
 
 impl TryFrom<u32> for PlayerActionStatus {
@@ -54,12 +62,14 @@ impl TryFrom<u32> for PlayerActionStatus {
     fn try_from(value: u32) -> Result<Self, Self::Error> {
         match value {
             0 => Ok(Self::StartedDigging),
-            1 => Ok(Self::CancelledDigging),
-            2 => Ok(Self::FinishedDigging),
-            3 => Ok(Self::DropItemStack),
-            4 => Ok(Self::DropItem),
-            5 => Ok(Self::ShootArrowOrFinishEating),
-            6 => Ok(Self::SwapItemInHand),
+            1 => Ok(Self::StoppedDigging),
+            2 => Ok(Self::CancelledDigging),
+            3 => Ok(Self::FinishedDigging),
+            4 => Ok(Self::DropItemStack),
+            5 => Ok(Self::DropItem),
+            6 => Ok(Self::ShootArrowOrFinishEating),
+            7 => Ok(Self::SwapItemInHand),
+            8 => Ok(Self::Stab),
             _ => Err(Error::Malformed),
         }
     }

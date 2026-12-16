@@ -3,8 +3,8 @@
 //! Why: running a shared world needs its own settings (address, online mode,
 //! player limit, MOTD, compression, view distance) and connection limits.
 //! Done: parsing with defaults and named bounds; key names follow vanilla's
-//! `server.properties` (`online-mode` becomes `online_mode`). Not done: a
-//! literal `server.properties` file (planned with the server features track).
+//! `server.properties` (`online-mode` becomes `online_mode`). A literal
+//! `server.properties` is read by `launch`. Not done: nothing known.
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::ops::RangeInclusive;
@@ -55,12 +55,31 @@ pub const AUTOSAVE_INTERVAL_SECONDS: RangeInclusive<u64> = 10..=3_600;
 pub const DEFAULT_AUTOSAVE_INTERVAL_SECONDS: u64 = 300;
 /// Default `world_dir`, relative to the working directory.
 pub const DEFAULT_WORLD_DIR: &str = "world";
+/// Default `ops_file`, vanilla's operator list, relative to the working
+/// directory.
+pub const DEFAULT_OPS_FILE: &str = "ops.json";
+/// Where the per-item component reports sit relative to the directory of
+/// `registries.json` in the official data-generator output.
+pub const ITEM_COMPONENTS_BESIDE_REPORT: &str = "minecraft/components/item";
+/// Where the data generator's `data` output (loot tables, predicates, tags)
+/// sits relative to the directory of `registries.json`.
+pub const DATA_BESIDE_REPORTS: &str = "../data";
 
 /// Allowed `generation_workers`: chunk generation threads.
 pub const GENERATION_WORKERS: RangeInclusive<usize> = 1..=64;
 
 /// Longest MOTD accepted, in bytes.
 pub const MAX_MOTD_BYTES: usize = 256;
+
+/// Which generator makes new chunks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TerrainKind {
+    /// Built-in hills that need no operator data.
+    #[default]
+    Simple,
+    /// The official Overworld from the operator's own data files.
+    Vanilla,
+}
 
 /// Settings of the playable server.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -79,8 +98,21 @@ pub struct ServerConfig {
     pub registry_table: PathBuf,
     /// The official 26.3 `reports/registries.json` (item and entity ids).
     pub registries_report: PathBuf,
-    /// World seed for the default terrain.
+    /// The official per-item component reports (stack sizes).
+    pub item_components: PathBuf,
+    /// The official data directory holding `minecraft/loot_table`; without
+    /// it, broken blocks drop nothing.
+    pub loot_data: PathBuf,
+    /// The operator list, in vanilla's `ops.json` format.
+    pub ops_file: PathBuf,
+    /// Read commands from standard input; set by the binary, not the file.
+    pub console: bool,
+    /// World seed.
     pub seed: i64,
+    pub terrain: TerrainKind,
+    /// The official data-generator output used by vanilla terrain: holds
+    /// `data`, `reports` and the biome placement table.
+    pub worldgen_data: PathBuf,
     /// Chunk generation threads.
     pub generation_workers: usize,
     /// Directory holding the saved world.
@@ -110,7 +142,21 @@ impl ServerConfig {
             game_mode: GameMode::Survival,
             registry_manifest,
             registry_table,
+            item_components: registries_report
+                .parent()
+                .map_or_else(PathBuf::new, |reports| {
+                    reports.join(ITEM_COMPONENTS_BESIDE_REPORT)
+                }),
+            loot_data: registries_report
+                .parent()
+                .map_or_else(PathBuf::new, |reports| reports.join(DATA_BESIDE_REPORTS)),
+            worldgen_data: registries_report
+                .parent()
+                .map_or_else(PathBuf::new, |reports| reports.join("..")),
+            terrain: TerrainKind::default(),
             registries_report,
+            ops_file: PathBuf::from(DEFAULT_OPS_FILE),
+            console: false,
             seed: 0,
             generation_workers: default_workers(),
             world_dir: PathBuf::from(DEFAULT_WORLD_DIR),
@@ -132,7 +178,9 @@ pub fn default_workers() -> usize {
         .clamp(*GENERATION_WORKERS.start(), *GENERATION_WORKERS.end())
 }
 
-const KEYS: [&str; 20] = [
+const KEYS: [&str; 25] = [
+    "terrain",
+    "worldgen_data",
     "bind_address",
     "port",
     "online_mode",
@@ -147,6 +195,9 @@ const KEYS: [&str; 20] = [
     "seed",
     "generation_workers",
     "world_dir",
+    "item_components",
+    "loot_data",
+    "ops_file",
     "autosave_interval_seconds",
     "session_server",
     "max_packet_bytes",
@@ -226,6 +277,28 @@ pub fn parse_server(value: &toml::Value) -> Result<ServerConfig, String> {
             return Err("`server.world_dir` must not be empty".to_owned());
         }
         config.world_dir = PathBuf::from(dir);
+    }
+    if let Some(kind) = text(table, "terrain")? {
+        config.terrain = match kind {
+            "simple" => TerrainKind::Simple,
+            "vanilla" => TerrainKind::Vanilla,
+            _ => return Err("`server.terrain` must be simple or vanilla".to_owned()),
+        };
+    }
+    if let Some(dir) = text(table, "worldgen_data")? {
+        config.worldgen_data = PathBuf::from(dir);
+    }
+    if let Some(dir) = text(table, "item_components")? {
+        config.item_components = PathBuf::from(dir);
+    }
+    if let Some(dir) = text(table, "loot_data")? {
+        config.loot_data = PathBuf::from(dir);
+    }
+    if let Some(file) = text(table, "ops_file")? {
+        if file.is_empty() {
+            return Err("`server.ops_file` must not be empty".to_owned());
+        }
+        config.ops_file = PathBuf::from(file);
     }
     config.autosave_interval_seconds = integer(
         table,

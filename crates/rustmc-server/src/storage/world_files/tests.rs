@@ -74,34 +74,6 @@ fn a_chunk_filed_under_another_slot_is_an_error() {
 }
 
 #[test]
-fn saving_a_vanilla_player_keeps_the_tags_rustmc_does_not_model() {
-    let world = TempWorld::new();
-    let files = WorldFiles::new(&world.0);
-    let uuid = [0xcd; 16];
-    let path = world
-        .0
-        .join("players/data/cdcdcdcd-cdcd-cdcd-cdcd-cdcdcdcdcdcd.dat");
-    let vanilla = compound(&[
-        ("Health", Tag::Float(17.0)),
-        ("XpLevel", Tag::Int(30)),
-        ("playerGameType", Tag::Int(0)),
-    ]);
-    write_gzip_nbt(&path, &vanilla).expect("write");
-    let player = PlayerData {
-        position: [1.0, 2.0, 3.0],
-        yaw: 0.0,
-        pitch: 0.0,
-        game_mode: GameMode::Creative,
-    };
-    files.save_player(&uuid, &player).expect("save");
-    let saved = read_gzip_nbt(&path).expect("read").expect("file");
-    assert_eq!(saved.get("Health"), Some(&Tag::Float(17.0)));
-    assert_eq!(saved.get("XpLevel"), Some(&Tag::Int(30)));
-    assert_eq!(saved.get("playerGameType"), Some(&Tag::Int(1)));
-    assert_eq!(files.load_player(&uuid).expect("load"), Some(player));
-}
-
-#[test]
 fn rewriting_a_chunk_keeps_its_unmodelled_tags() {
     let world = TempWorld::new();
     let files = WorldFiles::new(&world.0);
@@ -139,20 +111,10 @@ fn rewriting_a_chunk_keeps_its_unmodelled_tags() {
 }
 
 #[test]
-fn players_and_level_data_round_trip_and_missing_files_are_none() {
+fn level_data_round_trips_and_a_missing_file_is_none() {
     let world = TempWorld::new();
     let files = WorldFiles::new(&world.0);
-    let uuid = [0xab; 16];
-    assert_eq!(files.load_player(&uuid).expect("load"), None);
     assert_eq!(files.load_level().expect("load"), None);
-    let player = PlayerData {
-        position: [10.5, 70.0, -3.25],
-        yaw: 90.0,
-        pitch: -15.0,
-        game_mode: GameMode::Creative,
-    };
-    files.save_player(&uuid, &player).expect("save");
-    assert_eq!(files.load_player(&uuid).expect("load"), Some(player));
     let level = LevelData {
         seed: -42,
         world_age: 12_345,
@@ -160,12 +122,6 @@ fn players_and_level_data_round_trip_and_missing_files_are_none() {
     };
     files.save_level(&level).expect("save");
     assert_eq!(files.load_level().expect("load"), Some(level));
-    assert!(
-        world
-            .0
-            .join("players/data/abababab-abab-abab-abab-abababababab.dat")
-            .exists()
-    );
 }
 
 #[test]
@@ -206,33 +162,4 @@ fn a_vanilla_save_supplies_its_seed_and_age_and_its_level_dat_is_kept() {
         files.load_level().expect("load").map(|l| l.world_age),
         Some(800)
     );
-}
-
-#[test]
-fn positions_beyond_the_world_border_are_malformed() {
-    let world = TempWorld::new();
-    let files = WorldFiles::new(&world.0);
-    let uuid = [0xee; 16];
-    let player = PlayerData {
-        position: [MAX_SAVED_COORDINATE * 100.0, 64.0, 0.0],
-        yaw: 0.0,
-        pitch: 0.0,
-        game_mode: GameMode::Survival,
-    };
-    files.save_player(&uuid, &player).expect("save");
-    assert!(matches!(
-        files.load_player(&uuid),
-        Err(StorageError::Malformed(_, "Pos"))
-    ));
-}
-
-#[test]
-fn damaged_player_files_are_errors_not_defaults() {
-    let world = TempWorld::new();
-    let files = WorldFiles::new(&world.0);
-    let uuid = [1; 16];
-    let path = files.player_path(&uuid);
-    std::fs::create_dir_all(path.parent().expect("dir")).expect("dir");
-    std::fs::write(&path, b"not gzip").expect("write");
-    assert!(files.load_player(&uuid).is_err());
 }
