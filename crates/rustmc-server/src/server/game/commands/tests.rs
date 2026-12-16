@@ -117,3 +117,26 @@ fn levels_follow_the_vanilla_command_pages() {
     assert_eq!(required_level("stop"), Some(4));
     assert_eq!(required_level("nope"), None);
 }
+
+#[test]
+fn every_command_has_the_level_listed_for_its_name() {
+    let lines = [
+        "help",
+        "list",
+        "say hi",
+        "gamemode creative",
+        "teleport 1 2 3",
+        "give @s stone",
+        "time query day",
+        "kick Alex",
+        "op Alex",
+        "deop Alex",
+        "stop",
+    ];
+    let names: Vec<&str> = lines
+        .iter()
+        .map(|line| parse(line).expect(line).name())
+        .collect();
+    let listed: Vec<&str> = COMMANDS.iter().map(|(name, _, _)| *name).collect();
+    assert_eq!(names, listed);
+}

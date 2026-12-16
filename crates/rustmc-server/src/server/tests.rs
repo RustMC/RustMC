@@ -830,6 +830,15 @@ fn operators_run_commands_others_are_refused_and_chat_reaches_everyone() {
         next_message(&mut guest),
         "You do not have permission to use /stop"
     );
+    // No way of writing it gets around the permission.
+    for hidden in [" stop", "/stop", " /stop", "//stop", "/ stop", "/ /stop"] {
+        run_command(&mut guest, hidden);
+        let reply = next_message(&mut guest);
+        assert!(
+            reply.starts_with("You do not have permission") || reply.starts_with("Unknown command"),
+            "{hidden:?}: {reply}"
+        );
+    }
     run_command(&mut guest, "list");
     assert_eq!(
         next_message(&mut guest),

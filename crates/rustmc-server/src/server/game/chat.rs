@@ -19,7 +19,7 @@
 use std::sync::Arc;
 
 use super::Game;
-use super::commands::{self, required_level};
+use super::commands::{self, Command, required_level};
 use crate::java_packets::play::clientbound;
 use crate::java_wire::read_varint;
 use crate::net::framing::Packet;
@@ -143,11 +143,15 @@ impl Game {
             "command",
             &[("sender", &self.name_of(sender)), ("command", &line)],
         );
+        let parsed = commands::parse(line);
+        // What was parsed decides, not the text: any difference between how
+        // the two are read would be a way around the check.
+        let name = parsed.as_ref().map_or(name, Command::name);
         let allowed = required_level(name).is_none_or(|level| self.level_of(sender) >= level);
         let reply = if !allowed {
             format!("You do not have permission to use /{name}")
         } else {
-            match commands::parse(line) {
+            match parsed {
                 Ok(command) => match self.execute(sender, command) {
                     Ok(text) | Err(text) => text,
                 },
