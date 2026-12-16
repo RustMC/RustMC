@@ -21,7 +21,7 @@
 //! Acknowledge Block Change); `Attribute` (`block_interaction_range` 4.5,
 //! plus 0.5 in Creative); `Player` (eye height 1.62, hitbox 0.6 × 1.8).
 
-use super::Game;
+use super::{Game, Player};
 use crate::chunk_adapter::StateKind;
 use crate::discovery_java::actions::{
     PlayerActionStatus, decode_player_action, decode_use_item_on,
@@ -110,6 +110,13 @@ fn acknowledge(sequence: u32) -> Packet {
     }
 }
 
+impl Player {
+    /// Tells the client that its action `sequence` was handled.
+    pub(super) fn acknowledge(&self, sequence: u32) {
+        self.handle.send(Outgoing::Packet(acknowledge(sequence)));
+    }
+}
+
 impl Game {
     /// Set Creative Mode Slot; ignored outside Creative, as the client should
     /// not send it there.
@@ -126,7 +133,9 @@ impl Game {
         }
         player
             .inventory
-            .apply_creative_slot(body, &self.ids, &self.dynamic_ids)
+            .apply_creative_slot(body, &self.ids, &self.dynamic_ids, |item| {
+                self.items.max_stack(item)
+            })
             .map_err(|_| MALFORMED)
     }
 
@@ -154,6 +163,12 @@ impl Game {
         body: &[u8],
     ) -> Result<(), &'static str> {
         let action = decode_player_action(body).map_err(|_| MALFORMED)?;
+        match action.status {
+            PlayerActionStatus::DropItem => self.drop_held(id, false),
+            PlayerActionStatus::DropItemStack => self.drop_held(id, true),
+            PlayerActionStatus::SwapItemInHand => self.swap_hands(id),
+            _ => {}
+        }
         let Some(player) = self.players.get(&id) else {
             return Ok(());
         };
@@ -172,9 +187,7 @@ impl Game {
                     | PlayerActionStatus::CancelledDigging
                     | PlayerActionStatus::FinishedDigging
             ) {
-                player
-                    .handle
-                    .send(Outgoing::Packet(acknowledge(action.sequence)));
+                player.acknowledge(action.sequence);
             }
             return Ok(());
         }
@@ -258,7 +271,7 @@ impl Game {
     ) -> bool {
         let changed = change.is_some_and(|state| self.set_block(pos, state));
         if let Some(player) = self.players.get(&actor) {
-            player.handle.send(Outgoing::Packet(acknowledge(sequence)));
+            player.acknowledge(sequence);
             if !changed && let Some(current) = self.store.block(pos.0, pos.1, pos.2) {
                 player
                     .handle

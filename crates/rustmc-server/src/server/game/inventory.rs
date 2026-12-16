@@ -3,7 +3,7 @@
 //! Why: the server owns every inventory; a client only sees what it is told.
 //! Done: the whole inventory and the selected slot after joining and
 //! respawning, and single slots after a change.
-//! Not done: moving items by clicking in the inventory window.
+//! Not done: other windows. Clicks are handled in `clicks`.
 //!
 //! Sources: minecraft.wiki `Java Edition protocol/Packets` (Set Container
 //! Content, Set Container Slot, Set Held Item) and `Java Edition
@@ -18,10 +18,12 @@ use crate::net::framing::Packet;
 use crate::protocol::ids::{DynamicRegistryIds, ProtocolIds};
 use crate::protocol::slot::encode_slot;
 use crate::server::connection::{ConnectionId, Outgoing};
-use crate::world::inventory::{ALL_SLOTS, PlayerInventory, WINDOW_PLAYER_SLOTS};
+use crate::world::inventory::{ALL_SLOTS, PlayerInventory};
 
 /// Player inventory window id.
 pub const PLAYER_WINDOW: u32 = 0;
+/// State ids count up and start again after 15 bits.
+const WINDOW_STATES: u32 = 1 << 15;
 
 /// Appends a slot; a stack that cannot be encoded shows as empty.
 fn put_slot(
@@ -37,32 +39,10 @@ fn put_slot(
     }
 }
 
-/// Set Container Content for the player inventory window, with nothing held
-/// by the cursor.
-fn content(inventory: &PlayerInventory, ids: &ProtocolIds, dynamic: &DynamicRegistryIds) -> Packet {
-    let mut body = Vec::new();
-    put_varint(PLAYER_WINDOW, &mut body);
-    put_varint(inventory.revision() as u32, &mut body);
-    put_varint(WINDOW_PLAYER_SLOTS.count() as u32, &mut body);
-    for window_slot in WINDOW_PLAYER_SLOTS {
-        put_slot(
-            inventory.get_window_slot(window_slot),
-            ids,
-            dynamic,
-            &mut body,
-        );
-    }
-    put_slot(None, ids, dynamic, &mut body);
-    Packet {
-        id: clientbound::CONTAINER_SET_CONTENT,
-        body,
-    }
-}
-
 impl Game {
     /// Sends a player their whole inventory and selected slot.
-    pub(super) fn send_inventory(&self, id: ConnectionId) {
-        let Some(player) = self.players.get(&id) else {
+    pub(super) fn send_inventory(&mut self, id: ConnectionId) {
+        let Some(player) = self.players.get_mut(&id) else {
             return;
         };
         let mut held = Vec::new();
@@ -71,11 +51,7 @@ impl Game {
             id: clientbound::SET_HELD_SLOT,
             body: held,
         }));
-        player.handle.send(Outgoing::Packet(content(
-            &player.inventory,
-            &self.ids,
-            &self.dynamic_ids,
-        )));
+        player.send_window(&self.ids, &self.dynamic_ids);
     }
 }
 
@@ -87,28 +63,60 @@ impl Player {
 
     /// Sends Set Container Slot for every slot that differs from `before`.
     pub(super) fn sync_changed_slots(
-        &self,
+        &mut self,
         before: &[Option<ItemStack>],
         ids: &ProtocolIds,
         dynamic: &DynamicRegistryIds,
     ) {
-        let slots = ALL_SLOTS.zip(self.inventory.all_slots()).zip(before);
-        for ((index, now), before) in slots {
-            let Some(window_slot) = PlayerInventory::index_to_window_slot(index) else {
-                continue;
-            };
-            if now == before {
-                continue;
+        for (index, (now, before)) in ALL_SLOTS.zip(self.slots().iter().zip(before)) {
+            if now != before
+                && let Some(window_slot) = PlayerInventory::index_to_window_slot(index)
+            {
+                self.send_window_slot(window_slot, now.as_ref(), ids, dynamic);
             }
-            let mut body = Vec::new();
-            put_varint(PLAYER_WINDOW, &mut body);
-            put_varint(self.inventory.revision() as u32, &mut body);
-            body.extend(window_slot.to_be_bytes());
-            put_slot(now.as_ref(), ids, dynamic, &mut body);
-            self.handle.send(Outgoing::Packet(Packet {
-                id: clientbound::CONTAINER_SET_SLOT,
-                body,
-            }));
         }
+    }
+
+    /// Set Container Content for the player inventory window, with the grid
+    /// and the stack on the cursor.
+    fn send_window(&mut self, ids: &ProtocolIds, dynamic: &DynamicRegistryIds) {
+        let mut body = Vec::new();
+        put_varint(PLAYER_WINDOW, &mut body);
+        put_varint(self.next_window_state(), &mut body);
+        let slots = self.window_slots();
+        put_varint(slots.len() as u32, &mut body);
+        for stack in slots.iter().chain([&self.held.cursor]) {
+            put_slot(stack.as_ref(), ids, dynamic, &mut body);
+        }
+        self.handle.send(Outgoing::Packet(Packet {
+            id: clientbound::CONTAINER_SET_CONTENT,
+            body,
+        }));
+    }
+
+    /// The number that marks the next change of the window; the client sends
+    /// the last one it saw with each click.
+    fn next_window_state(&mut self) -> u32 {
+        self.window_state = (self.window_state + 1) % WINDOW_STATES;
+        self.window_state
+    }
+
+    /// Set Container Slot for the player inventory window.
+    pub(super) fn send_window_slot(
+        &mut self,
+        window_slot: i16,
+        stack: Option<&ItemStack>,
+        ids: &ProtocolIds,
+        dynamic: &DynamicRegistryIds,
+    ) {
+        let mut body = Vec::new();
+        put_varint(PLAYER_WINDOW, &mut body);
+        put_varint(self.next_window_state(), &mut body);
+        body.extend(window_slot.to_be_bytes());
+        put_slot(stack, ids, dynamic, &mut body);
+        self.handle.send(Outgoing::Packet(Packet {
+            id: clientbound::CONTAINER_SET_SLOT,
+            body,
+        }));
     }
 }

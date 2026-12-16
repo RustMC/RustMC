@@ -113,13 +113,14 @@ fn test_spawn_entity_packet_payload_and_framing() {
         Err(EntityProtocolError::TrailingData)
     );
 
-    // A nonzero LpVec3 has no model here and must not be misread as angles.
-    let mut moving = fixture;
-    moving[42] = 0x01;
-    assert_eq!(
-        SpawnEntityPacket::decode_payload(&moving),
-        Err(EntityProtocolError::UnsupportedVelocity)
-    );
+    let moving = SpawnEntityPacket::decode_payload(&fixture)
+        .expect("fixture")
+        .with_velocity([0.0, 1.0, 0.0]);
+    let mut bytes = Vec::new();
+    moving.encode_payload(&mut bytes);
+    let read = SpawnEntityPacket::decode_payload(&bytes).expect("moving");
+    assert_eq!(read.velocity[1], 1.0);
+    assert_eq!(read.head_yaw, moving.head_yaw, "angles follow the velocity");
 
     assert_eq!(
         SpawnEntityPacket::decode(&[0x02, 0x7F, 0x00]),

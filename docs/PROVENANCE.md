@@ -1560,3 +1560,23 @@ world was saved. The player file and the packets the bot received showed:
 The ignored test `an_official_player_file_survives_a_load_and_a_save` loads and
 saves such a file and requires every tag to be unchanged. No game data or saved
 file is in the repository.
+
+## Inventory clicks and thrown items (16 December 2026)
+
+Measured on the official 26.3 server with bots, as a black box.
+
+- **Clicks.** Two servers, the official one and RustMC, got the same random
+  inventory and the same random clicks: left, right, shift, number keys, the
+  off-hand key, the drop keys, double clicks and drags, on every slot but the
+  crafting ones. All 46 slots and the cursor were compared after each click. 30
+  rounds with 1,837 clicks showed no difference. Two earlier runs had found that
+  shift-clicking a stack of wearable items wears one and moves the rest, and that
+  a creative menu item above its stack size is not stored.
+- **Thrown items** (52 throws) start 0.3 below the eyes with 0.3 blocks per tick
+  along the view and 0.1 upwards. The upward part varies by up to 0.1 (standard
+  deviation 0.041), the sideways part by up to 0.02.
+- **Block drops** (60) start within 0.25 of the middle of the block on each axis,
+  lowered by half the item's height, with 0.2 upwards and up to 0.1 to each
+  side.
+- **Velocities** in Spawn Entity use the compact vector described in
+  `protocol/entity_spawn/velocity.rs`.

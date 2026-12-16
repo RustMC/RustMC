@@ -13,6 +13,8 @@
 - Fixed blocks not breaking in Survival with the official client, which numbers "finished digging" differently than documented.
 - Fixed falls without damage when the client reports the landing without a position.
 - Players keep their inventory, armor, off hand, selected slot, health and food when they leave, in the official player file format. Items RustMC cannot read yet stay in the file unchanged.
+- Items can be moved in the inventory window, thrown, swapped with the off hand and worn. 1,837 random clicks gave the same result as on the official server.
+- Items from the creative menu no longer stack beyond their stack size.
 - New players appear on grass near the origin, and chunks changed by players are lit again before they are sent.
 - Added `/speed <multiplier> [<target>]` (0.1 to 20) for walking and flying, RustMC's own command; changing game mode in the air no longer stops a creative player flying.
 - The whole view is requested at once and chunk packets are compressed at the fast zlib level, so a view distance of 12 loads in about 0.6 s over loopback on the test laptop.

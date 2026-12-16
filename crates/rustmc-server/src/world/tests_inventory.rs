@@ -142,13 +142,13 @@ fn test_inventory_atomic_swap_and_count_conservation() {
     let snapshot_rev = inv.revision();
 
     // slot_b out of bounds
-    assert_eq!(inv.swap_slots(0, 36), Err(InventoryError::InvalidSlot(36)));
+    assert_eq!(inv.swap_slots(0, 41), Err(InventoryError::InvalidSlot(41)));
     assert_eq!(inv.revision(), snapshot_rev);
     assert_eq!(inv.slots(), snapshot_slots.as_slice());
     assert_eq!(inv.total_item_count(), initial_total);
 
     // slot_a out of bounds
-    assert_eq!(inv.swap_slots(40, 2), Err(InventoryError::InvalidSlot(40)));
+    assert_eq!(inv.swap_slots(41, 2), Err(InventoryError::InvalidSlot(41)));
     assert_eq!(inv.revision(), snapshot_rev);
     assert_eq!(inv.slots(), snapshot_slots.as_slice());
     assert_eq!(inv.total_item_count(), initial_total);

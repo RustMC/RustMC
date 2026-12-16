@@ -506,6 +506,12 @@ fn every_packet_id_matches_the_official_report() {
         ),
         (
             "play",
+            "serverbound",
+            "minecraft:container_click",
+            play::serverbound::CONTAINER_CLICK,
+        ),
+        (
+            "play",
             "clientbound",
             "minecraft:container_set_content",
             play::clientbound::CONTAINER_SET_CONTENT,

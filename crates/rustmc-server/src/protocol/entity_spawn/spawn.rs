@@ -1,5 +1,6 @@
 //! Spawn Entity and Remove Entities packet codecs.
 
+use super::velocity::{put_velocity, read_velocity};
 use super::*;
 
 /// Core placement and identity fields shared by [`SpawnEntityPacket`] and [`TrackedEntityState`].
@@ -35,6 +36,8 @@ pub struct SpawnEntityPacket {
     pub uuid: [u8; 16],
     pub entity_type: i32,
     pub position: [f64; 3],
+    /// Blocks per tick.
+    pub velocity: [f64; 3],
     pub pitch: u8,
     pub yaw: u8,
     pub head_yaw: u8,
@@ -52,6 +55,7 @@ impl SpawnEntityPacket {
             uuid: fields.uuid,
             entity_type: fields.entity_type,
             position: fields.position,
+            velocity: [0.0; 3],
             pitch: fields.pitch,
             yaw: fields.yaw,
             head_yaw: fields.head_yaw,
@@ -73,6 +77,13 @@ impl SpawnEntityPacket {
         })
     }
 
+    /// The same entity, moving.
+    #[must_use]
+    pub fn with_velocity(mut self, velocity: [f64; 3]) -> Self {
+        self.velocity = velocity;
+        self
+    }
+
     /// Encodes the packet payload (without outer packet length or packet ID frame).
     pub fn encode_payload(&self, out: &mut Vec<u8>) {
         write_varint(self.entity_id, out);
@@ -81,7 +92,7 @@ impl SpawnEntityPacket {
         out.extend_from_slice(&self.position[0].to_be_bytes());
         out.extend_from_slice(&self.position[1].to_be_bytes());
         out.extend_from_slice(&self.position[2].to_be_bytes());
-        out.push(ZERO_LP_VEC3);
+        put_velocity(self.velocity, out);
         out.push(self.pitch);
         out.push(self.yaw);
         out.push(self.head_yaw);
@@ -133,13 +144,11 @@ impl SpawnEntityPacket {
         );
         cursor += 8;
 
-        if data.len() < cursor + 4 {
+        let (velocity, n) = read_velocity(&data[cursor..])?;
+        cursor += n;
+        if data.len() < cursor + 3 {
             return Err(EntityProtocolError::UnexpectedEof);
         }
-        if data[cursor] != ZERO_LP_VEC3 {
-            return Err(EntityProtocolError::UnsupportedVelocity);
-        }
-        cursor += 1;
         let pitch = data[cursor];
         cursor += 1;
         let yaw = data[cursor];
@@ -164,6 +173,7 @@ impl SpawnEntityPacket {
             head_yaw,
             data: data_val,
         })
+        .map(|spawn| spawn.with_velocity(velocity))
     }
 
     /// Decodes a framed `SpawnEntityPacket` from network wire bytes.

@@ -80,6 +80,7 @@ pub mod play {
         pub const CLIENT_COMMAND: u32 = 12;
         pub const CLIENT_TICK_END: u32 = 13;
         pub const CLIENT_INFORMATION: u32 = 14;
+        pub const CONTAINER_CLICK: u32 = 18;
         pub const CONTAINER_CLOSE: u32 = 19;
         pub const CUSTOM_PAYLOAD: u32 = 22;
         pub const KEEP_ALIVE: u32 = 28;

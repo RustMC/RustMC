@@ -259,6 +259,7 @@ impl PlayerInventory {
         body: &[u8],
         ids: &ProtocolIds,
         dynamic: &DynamicRegistryIds,
+        max_stack: impl Fn(&str) -> Option<u16>,
     ) -> Result<(), CreativeSlotError> {
         let (window_slot, rest) = read_i16_be(body).map_err(|_| CreativeSlotError::Malformed)?;
         if window_slot != WINDOW_CREATIVE_DROP_SLOT && !WINDOW_PLAYER_SLOTS.contains(&window_slot) {
@@ -269,8 +270,22 @@ impl PlayerInventory {
             Err(SlotError::UnsupportedComponent(_)) => None,
             _ => return Err(CreativeSlotError::Malformed),
         };
+        // The packet does not say how many fit in a stack; more than that is
+        // not stored, as on the official server.
+        let stack = match decoded {
+            Some(stack) => {
+                let Some(max_stack) = max_stack(stack.item()) else {
+                    return Ok(());
+                };
+                match stack.with_max_stack(max_stack) {
+                    Ok(stack) => Some(stack),
+                    Err(_) => return Ok(()),
+                }
+            }
+            None => None,
+        };
         if let Some(index) = Self::window_slot_to_index(window_slot) {
-            self.set_slot(index, decoded)
+            self.set_slot(index, stack)
                 .map_err(|_| CreativeSlotError::Malformed)?;
         }
         Ok(())
@@ -299,21 +314,25 @@ impl PlayerInventory {
         Ok(())
     }
 
-    /// Deterministically swaps the contents of two slots (`0..=35`).
+    /// Deterministically swaps the contents of two slots (`0..=40`).
     ///
     /// Strictly atomic: if either slot index is out of bounds or revision is exhausted,
     /// no modification is performed, no items are lost or duplicated, and an error is returned.
     /// On success, revision is incremented.
     pub fn swap_slots(&mut self, slot_a: u8, slot_b: u8) -> Result<(), InventoryError> {
-        if (slot_a as usize) >= TOTAL_SLOT_COUNT {
-            return Err(InventoryError::InvalidSlot(slot_a));
-        }
-        if (slot_b as usize) >= TOTAL_SLOT_COUNT {
-            return Err(InventoryError::InvalidSlot(slot_b));
+        for slot in [slot_a, slot_b] {
+            if !ALL_SLOTS.contains(&slot) {
+                return Err(InventoryError::InvalidSlot(slot));
+            }
         }
         let next_revision = self.next_revision()?;
-
-        self.slots.swap(slot_a as usize, slot_b as usize);
+        let first = self.slot_mut(slot_a).and_then(Option::take);
+        let second = self
+            .slot_mut(slot_b)
+            .and_then(|slot| std::mem::replace(slot, first.clone()));
+        if let Some(slot) = self.slot_mut(slot_a) {
+            *slot = if slot_a == slot_b { first } else { second };
+        }
         self.revision = next_revision;
         Ok(())
     }

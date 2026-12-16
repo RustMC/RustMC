@@ -898,6 +898,19 @@ impl ItemStack {
         self.max_stack
     }
 
+    /// The same stack with another stack size, if its count fits.
+    pub fn with_max_stack(self, max_stack: u16) -> Result<Self, ItemStackError> {
+        let Self {
+            item,
+            count,
+            components,
+            ..
+        } = self;
+        let mut stack = Self::try_new(item, count, max_stack)?;
+        stack.components = components;
+        Ok(stack)
+    }
+
     /// Returns the stack's typed data components.
     #[must_use]
     pub fn components(&self) -> &ItemComponents {
@@ -933,6 +946,14 @@ impl ItemStack {
         self.item == other.item
             && self.max_stack == other.max_stack
             && self.components() == other.components()
+    }
+
+    /// Whether the curse of binding keeps this item on its wearer.
+    #[must_use]
+    pub fn is_bound(&self) -> bool {
+        self.components()
+            .enchantments()
+            .contains_key("minecraft:binding_curse")
     }
 
     /// Adds as many items as fit under `max_stack` and returns the overflow.

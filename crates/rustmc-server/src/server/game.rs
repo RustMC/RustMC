@@ -11,6 +11,7 @@
 
 mod blocks;
 mod chat;
+mod clicks;
 mod command_run;
 mod commands;
 mod drops;
@@ -102,6 +103,9 @@ struct Player {
     /// Walking and flying speed, as a multiple of the normal one.
     speed: f32,
     inventory: PlayerInventory,
+    held: clicks::Held,
+    /// The last window state id sent.
+    window_state: u32,
     /// Saved stacks RustMC cannot read, written back unchanged.
     kept: Vec<KeptStack>,
     view: View,
@@ -260,6 +264,7 @@ impl Game {
             Event::Packet { id, packet } => self.packet(id, packet),
             Event::Console(line) => self.run_command(chat::Sender::Console, &line),
             Event::Left { id, reason } => {
+                self.put_held_back(id);
                 if let Some(player) = self.players.remove(&id) {
                     self.online.store(self.players.len(), Ordering::Relaxed);
                     self.save_player(&player);
@@ -358,6 +363,8 @@ impl Game {
                 health: health::Health::restored(&data, position[1]),
                 inventory: data.inventory,
                 kept: data.kept,
+                held: clicks::Held::default(),
+                window_state: 0,
                 view: View::new(chunk_of(position[0], position[2]), view_distance),
                 entity_id,
                 on_ground: false,
@@ -383,6 +390,9 @@ impl Game {
             | serverbound::MOVE_PLAYER_POS_ROT
             | serverbound::MOVE_PLAYER_ROT
             | serverbound::MOVE_PLAYER_STATUS_ONLY => Some(self.move_player(id, packet.id, body)),
+            serverbound::CONTAINER_CLICK => Some(self.container_click(id, body)),
+            serverbound::CONTAINER_CLOSE => Some(self.container_close(id, body)),
+            serverbound::USE_ITEM => Some(self.use_item(id, body)),
             serverbound::CHAT => Some(self.chat(id, body)),
             serverbound::CLIENT_COMMAND => Some(self.client_command(id, body)),
             serverbound::CHAT_COMMAND | serverbound::CHAT_COMMAND_SIGNED => {

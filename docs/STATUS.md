@@ -65,8 +65,9 @@ effort.
   loot tables give, players pick items up, and health, fall and void damage,
   death and respawning work. Inventories with armor and
   off hand, the selected slot, health and food are saved in the official player
-  file format. Not done: putting armor on by hand, moving items in the inventory
-  window, experience, hunger, dig times, crafting and other sources of damage.
+  file format. Every click and key in
+  the inventory window, the drop and off-hand keys and putting armor on work.
+  Not done: crafting results, experience, hunger, dig times, crafting and other sources of damage.
 
 - **Phase 5, vanilla-accurate terrain.** A new chunk engine generates the 26.3
   Overworld with caves, ores, trees, plants and light for the playable server
