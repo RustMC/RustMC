@@ -361,7 +361,8 @@ impl Game {
             serverbound::USE_ITEM_ON => Some(self.use_item_on(id, body)),
             serverbound::MOVE_PLAYER_POS
             | serverbound::MOVE_PLAYER_POS_ROT
-            | serverbound::MOVE_PLAYER_ROT => Some(self.move_player(id, packet.id, body)),
+            | serverbound::MOVE_PLAYER_ROT
+            | serverbound::MOVE_PLAYER_STATUS_ONLY => Some(self.move_player(id, packet.id, body)),
             serverbound::CHAT => Some(self.chat(id, body)),
             serverbound::CLIENT_COMMAND => Some(self.client_command(id, body)),
             serverbound::CHAT_COMMAND | serverbound::CHAT_COMMAND_SIGNED => {

@@ -1056,9 +1056,11 @@ fn a_long_fall_kills_and_the_player_respawns_with_full_health() {
         move_to(
             &mut client,
             [spawn[0], spawn[1] + 9.0 * f64::from(step), spawn[2]],
-            step == 0,
+            false,
         );
     }
+    // The landing itself comes without a position.
+    client.send(play::serverbound::MOVE_PLAYER_STATUS_ONLY, &[1]);
     let kill = receive_until(&mut client, play::clientbound::PLAYER_COMBAT_KILL);
     assert!(!kill.body.is_empty(), "the respawn screen");
     assert_eq!(next_message(&mut client), "Faller fell from a high place");

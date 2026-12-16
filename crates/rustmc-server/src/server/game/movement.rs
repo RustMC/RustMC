@@ -45,7 +45,7 @@ pub(super) fn in_world([x, y, z]: [f64; 3]) -> bool {
 }
 
 impl Game {
-    /// Handles the three serverbound movement packets.
+    /// Handles the four serverbound movement packets.
     pub(super) fn move_player(
         &mut self,
         id: ConnectionId,
@@ -64,6 +64,9 @@ impl Game {
                 Ok(ServerboundMovementPacket::Rot(p)) => {
                     (player.position, Some((p.yaw, p.pitch)), p.on_ground)
                 }
+                // Only the ground changed: a landing on the very spot where
+                // the last packet was sent.
+                Ok(ServerboundMovementPacket::Status(p)) => (player.position, None, p.on_ground),
                 _ => return Err(reason::BAD_PACKET),
             };
         let rotation_ok = rotation.is_none_or(|(yaw, pitch)| yaw.is_finite() && pitch.is_finite());
