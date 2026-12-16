@@ -1,3 +1,67 @@
 # Contributing to RustMC
 
-RustMC original source is licensed under [Apache-2.0](LICENSE). External contributions remain paused until a private security route and contribution process are approved. Contributions must be submitted with rights compatible with the project license. For future contributions, open a focused issue or PR describing scope, exact version if relevant, reproduction, expected behavior, tests, and provenance. Every change needs review, meaningful tests, and source/license attribution regardless of authoring tools. Avoid copying competing server source or architecture, decompiled proprietary code, and unapproved game assets. Claims of compatibility or speed need reproducible evidence. Run the commands in [development](docs/DEVELOPMENT.md); document unsupported platforms. PRs should be small enough to review and preserve existing history. See [provenance](docs/PROVENANCE.md) and [security](SECURITY.md).
+Help is welcome: bug reports, testing, documentation and code. You do not need
+to know the whole project to start.
+
+## Ways to help
+
+- **Report a problem.** [Open an issue](https://github.com/RustMC/RustMC/issues/new/choose)
+  and say what you did, what happened and what the official server does.
+- **Test.** Join with the normal client and compare with the official server.
+- **Write code.** Pick an [open issue](https://github.com/RustMC/RustMC/issues),
+  or open one first for anything larger than a small fix, so nobody does the
+  same work twice. Comment on the issue when you start.
+
+Security problems are the exception: report them privately, as described in
+[SECURITY.md](SECURITY.md).
+
+## Set up
+
+You need [Rust](https://rustup.rs); the right version installs itself.
+
+```sh
+git clone https://github.com/RustMC/RustMC
+cd RustMC
+git switch dev/26.3
+cargo test --workspace --locked
+```
+
+[DEVELOPMENT.md](docs/DEVELOPMENT.md) explains the rest.
+
+## Send a change
+
+1. Fork the repository and make a branch from `dev/26.3`.
+2. Keep it to one topic and add tests for what changes.
+3. Run the checks that CI runs:
+
+   ```sh
+   cargo fmt --all --check
+   cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+   cargo test --workspace --locked
+   ```
+
+4. Open a pull request to `dev/26.3`. Say what changed, how you tested it and
+   where your facts about Minecraft come from.
+
+Every change is reviewed before it is merged.
+
+## Rules
+
+- **Do not copy code** from other Minecraft servers, and do not decompile
+  Mojang's. Use public documentation, the official data reports, and what you
+  can observe in the game. [PROVENANCE.md](docs/PROVENANCE.md) records the sources.
+- **Do not add Minecraft's files**, such as textures, sounds, data or the server.
+- **Claims need evidence.** If you say something is faster or matches the
+  official game, show how you measured it.
+- **You understand what you send** and have the right to share it.
+
+Your contribution is licensed under [Apache 2.0](LICENSE), like the rest of
+RustMC. Everyone here follows the [code of conduct](CODE_OF_CONDUCT.md).
+
+## Branches and versions
+
+- `main` is always the latest released version.
+- `dev/26.3` is where work happens, named after the Minecraft version it is for.
+- A release merges `dev/26.3` into `main` and is tagged
+  `v<version>-mc<Minecraft version>`, for example `v0.1.0-mc26.3`.
+- For a new Minecraft version a new `dev/<version>` branch starts from the old one.

@@ -1,17 +1,16 @@
-name: Feature proposal
-description: Propose a scoped RustMC feature.
+name: Idea or missing feature
+description: Something RustMC should be able to do.
+labels: [enhancement]
 body:
   - type: textarea
-    id: need
+    id: what
     attributes:
-      label: User need and proposed behavior
+      label: What should RustMC do?
+      description: If the official server does it, describe how it works there.
     validations:
       required: true
-  - type: input
-    id: version
-    attributes:
-      label: Relevant Java or Bedrock version, if applicable
   - type: textarea
-    id: evidence
+    id: more
     attributes:
-      label: Acceptance tests, compatibility impact, and source provenance
+      label: Anything else?
+      description: Links, pictures, or whether you would like to work on it.

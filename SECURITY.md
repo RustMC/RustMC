@@ -1,3 +1,19 @@
-# Security policy
+# Security
 
-RustMC is pre-alpha and not a playable server. A private vulnerability-reporting route has not yet been approved. Do not post vulnerabilities, account/session secrets, or private world data in public issues. Public releases and external contributions remain pending until the maintainer establishes and publishes a working private route. No response-time or supported-release promise exists yet.
+RustMC is at an early stage. Run it only for people you trust, and keep backups.
+
+## Report a problem privately
+
+Please do not open a public issue for a security problem. Use
+[Report a vulnerability](https://github.com/RustMC/RustMC/security/advisories/new)
+instead; only the maintainer can read it.
+
+Tell me which version or commit you used, what an attacker can do and how to
+repeat it. Leave out passwords, login tokens and other people's data.
+
+I work on this in my own time, so I cannot promise how fast I answer. When the
+problem is fixed, the advisory is published and you are credited if you like.
+
+## Supported versions
+
+Only the newest version gets fixes.

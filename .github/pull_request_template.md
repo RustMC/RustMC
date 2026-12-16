@@ -1,8 +1,11 @@
-## Scope
-Describe the change and its milestone.
+## What changes
 
-## Evidence
-List checks run and actual outcomes. Note relevant edition/version compatibility and limitations.
+<!-- What does this do, and which issue does it close? -->
 
-## Provenance
-Identify external sources, fixtures/data origin, dependencies, and licenses. Confirm review and meaningful tests are included.
+## How it was tested
+
+<!-- The checks you ran, and what you saw in the game if it changes play. -->
+
+## Sources
+
+<!-- Where the facts about Minecraft come from. No code from other servers. -->
