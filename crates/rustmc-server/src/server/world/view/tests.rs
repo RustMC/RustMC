@@ -25,6 +25,7 @@ fn recentering_moves_the_cache_centre_and_forgets_far_chunks() {
     let mut view = View::new((0, 0), 2);
     assert!(view.contains((2, -2)));
     assert!(!view.contains((3, 0)));
+    assert!(view.touches((3, 3)) && !view.touches((4, 0)));
     view.sent.insert((-2, 0));
     view.sent.insert((2, 0));
     assert!(view.recenter((0, 0)).is_empty());

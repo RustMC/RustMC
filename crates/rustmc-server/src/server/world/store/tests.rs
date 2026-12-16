@@ -54,14 +54,38 @@ fn an_edit_at_the_edge_lights_the_next_chunk_and_outlives_unloading() {
     let (beside, far) = ((1, 0), (-1, 0));
     let (beside_before, far_before) = (body(&mut store, beside), body(&mut store, far));
     assert!(store.set_block(15, 200, 8, u32::from(lamp)).is_some());
-    let beside_after = body(&mut store, beside);
-    assert_ne!(beside_after, beside_before, "the lamp shines next door");
-    assert_eq!(body(&mut store, far), far_before, "but not 16 blocks away");
+    assert!(
+        body(&mut store, beside) != beside_before,
+        "shines next door"
+    );
+    assert!(body(&mut store, far) == far_before, "not 16 blocks away");
 
-    store.mark_saved(&[(0, 0)]);
+    // At the edge of what is loaded, the light has to wait for the rest.
+    let edge = (RADIUS, 0);
+    let edge_before = body(&mut store, edge);
+    let next_to_edge = RADIUS * 16 - 1;
+    assert!(
+        store
+            .set_block(next_to_edge, 200, 8, u32::from(lamp))
+            .is_some()
+    );
+    assert!(store.packet(edge).is_none(), "three chunks are missing");
+    for _ in 0..3 {
+        match inbox.recv_timeout(Duration::from_secs(60)).expect("chunk") {
+            Event::ChunkReady(ready) => store.insert(*ready),
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+    assert!(body(&mut store, edge) != edge_before);
+
+    let edited = body(&mut store, beside);
+    store.mark_saved(&[(0, 0), (1, 0)]);
     store.unload_unviewed(|_| false);
     assert!(store.block(15, 200, 8).is_none(), "unloaded");
     load(&mut store, &inbox);
     assert_eq!(store.block(15, 200, 8), Some(u32::from(lamp)));
-    assert_eq!(body(&mut store, beside), beside_after);
+    assert!(
+        body(&mut store, beside) == edited,
+        "the same from the engine"
+    );
 }

@@ -20,6 +20,10 @@ use crate::worldgen::chunk::CELLS;
 use crate::worldgen::encode::{EncodeScratch, encode as encode_lit};
 use crate::worldgen::light::{LightScratch, Shade, light_shades};
 
+/// Columns that may wait to be made at once, for all players together: the
+/// largest view of one player. The rest is asked for as these arrive.
+const MAX_REQUESTED: usize = 65 * 65;
+
 /// A column a worker finished.
 #[derive(Debug)]
 pub struct ReadyChunk {
@@ -131,9 +135,13 @@ impl ChunkStore {
         }
     }
 
-    /// Asks for a column unless it is loaded or already requested.
+    /// Asks for a column unless it is loaded, already requested, or too many
+    /// are; callers ask again until it is there.
     pub fn request(&mut self, position: (i32, i32)) {
-        if self.columns.contains_key(&position) || self.requested.contains(&position) {
+        if self.requested.len() >= MAX_REQUESTED
+            || self.columns.contains_key(&position)
+            || self.requested.contains(&position)
+        {
             return;
         }
         if self.workers.request(position) {
@@ -180,22 +188,31 @@ impl ChunkStore {
         });
     }
 
-    /// The shared chunk packet, encoded again after an edit in it, and after
-    /// one beside it as soon as all chunks around are there to light it.
+    /// The shared chunk packet, encoded again after an edit in it or beside
+    /// it. Lighting it needs all chunks around: while one is missing, it is
+    /// asked for and there is no packet yet.
     pub fn packet(&mut self, position: (i32, i32)) -> Option<Arc<Packet>> {
         let stored = self.columns.get(&position)?;
-        let relit =
-            stored.light_outdated && around(position).all(|near| self.columns.contains_key(&near));
-        if stored.packet.is_some() && !relit {
+        if stored.packet.is_some() && !stored.light_outdated {
             return stored.packet.clone();
         }
-        let packet = match &mut self.relight {
-            Some(relight) => relight.packet(&self.columns, position),
-            None => encode(&stored.column, &self.tables),
+        let packet = if self.relight.is_some() {
+            let missing: Vec<_> = around(position)
+                .filter(|near| !self.columns.contains_key(near))
+                .collect();
+            if !missing.is_empty() {
+                for near in missing {
+                    self.request(near);
+                }
+                return None;
+            }
+            self.relight.as_mut()?.packet(&self.columns, position)
+        } else {
+            encode(&stored.column, &self.tables)
         };
         let stored = self.columns.get_mut(&position)?;
         stored.packet.clone_from(&packet);
-        stored.light_outdated &= !relit;
+        stored.light_outdated = false;
         packet
     }
 

@@ -469,7 +469,7 @@ impl Game {
         if tick.is_multiple_of(CANCEL_INTERVAL_TICKS) {
             let players = &self.players;
             self.store
-                .cancel_unviewed(|position| players.values().any(|p| p.view.contains(position)));
+                .cancel_unviewed(|position| players.values().any(|p| p.view.touches(position)));
         }
         if tick.is_multiple_of(UNLOAD_INTERVAL_TICKS) {
             let players = &self.players;

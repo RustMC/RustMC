@@ -75,6 +75,12 @@ impl View {
         (x - self.center.0).abs() <= self.radius && (z - self.center.1).abs() <= self.radius
     }
 
+    /// Whether a chunk is in the view or beside it, where it may be needed to
+    /// light one in the view.
+    pub fn touches(&self, (x, z): (i32, i32)) -> bool {
+        (-1..=1).any(|dz| (-1..=1).any(|dx| self.contains((x + dx, z + dz))))
+    }
+
     /// Whether the client already has `position`.
     pub fn has_sent(&self, position: (i32, i32)) -> bool {
         self.sent.contains(&position)
