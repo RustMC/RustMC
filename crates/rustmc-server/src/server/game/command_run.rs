@@ -134,6 +134,27 @@ impl Game {
         }
     }
 
+    /// The online player called `name`. Offline mode allows names that differ
+    /// only in case, so the exact spelling wins and a guess is refused.
+    fn named(&self, name: &str) -> Result<Option<ConnectionId>, String> {
+        let mut similar = Vec::new();
+        for (id, player) in &self.players {
+            if player.profile.name == name {
+                return Ok(Some(*id));
+            }
+            if player.profile.name.eq_ignore_ascii_case(name) {
+                similar.push(*id);
+            }
+        }
+        match similar.as_slice() {
+            [] => Ok(None),
+            [only] => Ok(Some(*only)),
+            _ => Err(format!(
+                "Several players are called {name}; use the exact spelling"
+            )),
+        }
+    }
+
     /// The players a selector names.
     fn resolve_targets(
         &self,
@@ -149,11 +170,7 @@ impl Game {
         let found = match selector {
             TargetSelector::AllPlayers => by_name.iter().map(|(_, id)| *id).collect(),
             TargetSelector::Self_ => vec![self.sender_player(sender)?],
-            TargetSelector::Named(name) => by_name
-                .iter()
-                .filter(|(other, _)| other.eq_ignore_ascii_case(name))
-                .map(|(_, id)| *id)
-                .collect(),
+            TargetSelector::Named(name) => self.named(name)?.into_iter().collect(),
             TargetSelector::NearestPlayer => {
                 let origin = self
                     .players
@@ -355,10 +372,9 @@ impl Game {
 
     fn op(&mut self, name: &str, grant: bool) -> Outcome {
         let online = self
-            .players
-            .iter()
-            .find(|(_, player)| player.profile.name.eq_ignore_ascii_case(name))
-            .map(|(id, player)| (*id, player.profile.uuid, player.profile.name.clone()));
+            .named(name)?
+            .and_then(|id| Some((id, self.players.get(&id)?)))
+            .map(|(id, player)| (id, player.profile.uuid, player.profile.name.clone()));
         let (id, uuid, name) = match online {
             Some((id, uuid, name)) => (Some(id), uuid, name),
             None if !self.config.online_mode => (None, offline_uuid(name), name.to_owned()),

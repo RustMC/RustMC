@@ -124,8 +124,14 @@ impl Ops {
             .collect();
         let text = serde_json::to_string_pretty(&list)
             .map_err(|error| OpsError::Malformed(self.path.clone(), error.to_string()))?;
-        replace_atomically(&self.path, &[text.as_bytes()])
-            .map_err(|error| OpsError::Io(self.path.clone(), error))?;
+        if let Err(error) = replace_atomically(&self.path, &[text.as_bytes()]) {
+            // The last step, making the new name durable, can fail after the
+            // file was replaced: what the file says now is what counts.
+            if let Ok(saved) = Self::load(&self.path) {
+                self.operators = saved.operators;
+            }
+            return Err(OpsError::Io(self.path.clone(), error));
+        }
         self.operators = operators;
         Ok(())
     }

@@ -895,6 +895,32 @@ fn operators_run_commands_others_are_refused_and_chat_reaches_everyone() {
 }
 
 #[test]
+fn names_that_differ_only_in_case_need_the_exact_spelling() {
+    let dir = temp_dir();
+    std::fs::create_dir_all(&dir).expect("dir");
+    let uuid = crate::net::identity::uuid_text(&offline_uuid("Alex"));
+    std::fs::write(
+        dir.join("ops.json"),
+        format!(r#"[{{"uuid":"{uuid}","name":"Alex","level":4,"bypassesPlayerLimit":false}}]"#),
+    )
+    .expect("ops");
+    let server = start_in(&dir, false, None);
+    let mut upper = join_playing(server.address, "Alex");
+    receive_until(&mut upper, play::clientbound::CHUNK_BATCH_FINISHED);
+    run_command(&mut upper, "gamemode creative ALEX");
+    expect_message(&mut upper, "Set game mode to Creative Mode for Alex");
+    let _lower = join_playing(server.address, "alex");
+    wait_for_online(server.address, 2);
+    run_command(&mut upper, "gamemode creative ALEX");
+    expect_message(
+        &mut upper,
+        "Several players are called ALEX; use the exact spelling",
+    );
+    run_command(&mut upper, "gamemode creative alex");
+    expect_message(&mut upper, "Set game mode to Creative Mode for alex");
+}
+
+#[test]
 fn a_new_world_records_its_seed_before_anyone_joins() {
     let dir = temp_dir();
     let server = start_in(&dir, false, None);
