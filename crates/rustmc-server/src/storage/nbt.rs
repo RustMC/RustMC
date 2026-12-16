@@ -109,7 +109,7 @@ impl<'a> Reader<'a> {
     fn string(&mut self) -> Result<String, String> {
         let len = usize::from(self.u16()?);
         let b = self.take(len)?;
-        String::from_utf8(b.to_vec()).map_err(|e| format!("invalid utf8 in NBT: {e}"))
+        read_text(b).ok_or_else(|| "invalid text in NBT".to_string())
     }
     fn u16(&mut self) -> Result<u16, String> {
         let b = self.take(2)?;
@@ -197,6 +197,62 @@ impl<'a> Reader<'a> {
     }
 }
 
+/// Reads Java's modified UTF-8: U+0000 takes two bytes, and characters beyond
+/// U+FFFF (emoji, for example) are two surrogates of three bytes each. Plain
+/// UTF-8 is accepted too, which is the same for all other text.
+///
+/// Source: the Java SE documentation of `java.io.DataInput`, "Modified UTF-8".
+fn read_text(bytes: &[u8]) -> Option<String> {
+    if let Ok(text) = std::str::from_utf8(bytes) {
+        return Some(text.to_owned());
+    }
+    let mut units = Vec::with_capacity(bytes.len());
+    let mut rest = bytes;
+    while let [first, tail @ ..] = rest {
+        let length = match first {
+            0x00..=0x7f => 0,
+            0xc0..=0xdf => 1,
+            0xe0..=0xef => 2,
+            _ => return None,
+        };
+        let (more, next) = tail.split_at_checked(length)?;
+        let mut unit = u16::from(first & [0x7f, 0x1f, 0x0f][length]);
+        for byte in more {
+            if byte & 0xc0 != 0x80 {
+                return None;
+            }
+            unit = unit << 6 | u16::from(byte & 0x3f);
+        }
+        units.push(unit);
+        rest = next;
+    }
+    String::from_utf16(&units).ok()
+}
+
+/// Appends a length and the text in Java's modified UTF-8; see [`read_text`].
+fn write_text(text: &str, out: &mut Vec<u8>) {
+    let start = out.len();
+    out.extend_from_slice(&[0, 0]);
+    if text.chars().all(|c| c != '\0' && c <= '\u{ffff}') {
+        out.extend_from_slice(text.as_bytes());
+    } else {
+        for unit in text.encode_utf16() {
+            let low = 0x80 | (unit & 0x3f) as u8;
+            match unit {
+                0x01..=0x7f => out.push(unit as u8),
+                0x00 | 0x80..=0x7ff => out.extend([0xc0 | (unit >> 6) as u8, low]),
+                _ => out.extend([
+                    0xe0 | (unit >> 12) as u8,
+                    0x80 | (unit >> 6 & 0x3f) as u8,
+                    low,
+                ]),
+            }
+        }
+    }
+    let length = (out.len() - start - 2) as u16;
+    out[start..start + 2].copy_from_slice(&length.to_be_bytes());
+}
+
 pub fn write_root(compound: &Tag, out: &mut Vec<u8>) {
     out.push(10);
     out.extend_from_slice(&0u16.to_be_bytes());
@@ -216,8 +272,7 @@ pub fn write_payload(tag: &Tag, out: &mut Vec<u8>) {
             out.extend(v.iter().map(|b| *b as u8));
         }
         Tag::String(v) => {
-            out.extend_from_slice(&(v.len() as u16).to_be_bytes());
-            out.extend_from_slice(v.as_bytes());
+            write_text(v, out);
         }
         Tag::List(items) => {
             let kind = match items.first() {
@@ -233,10 +288,8 @@ pub fn write_payload(tag: &Tag, out: &mut Vec<u8>) {
                 Some(Tag::IntArray(_)) => 11,
                 Some(Tag::LongArray(_)) => 12,
                 Some(Tag::List(_)) => 9,
-                None => {
-                    out.extend_from_slice(&[0, 0, 0, 0]);
-                    return;
-                }
+                // An empty list still has its element type and length.
+                None => 0,
             };
             out.push(kind);
             out.extend_from_slice(&(items.len() as i32).to_be_bytes());
@@ -247,8 +300,7 @@ pub fn write_payload(tag: &Tag, out: &mut Vec<u8>) {
         Tag::Compound(map) => {
             for (name, value) in map {
                 out.push(tag_kind(value));
-                out.extend_from_slice(&(name.len() as u16).to_be_bytes());
-                out.extend_from_slice(name.as_bytes());
+                write_text(name, out);
                 write_payload(value, out);
             }
             out.push(0);
@@ -296,6 +348,47 @@ pub fn compound(pairs: &[(&str, Tag)]) -> Tag {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn empty_lists_round_trip_wherever_they_stand() {
+        let tag = compound(&[
+            ("EnderItems", Tag::List(Vec::new())),
+            ("Health", Tag::Float(20.0)),
+            (
+                "nested",
+                Tag::List(vec![Tag::List(Vec::new()), Tag::List(vec![Tag::Int(1)])]),
+            ),
+        ]);
+        let mut bytes = Vec::new();
+        write_root(&tag, &mut bytes);
+        assert_eq!(parse_root(&bytes), Ok(tag));
+        let mut empty = Vec::new();
+        write_payload(&Tag::List(Vec::new()), &mut empty);
+        assert_eq!(empty, [0, 0, 0, 0, 0], "element type and length");
+    }
+
+    #[test]
+    fn text_uses_javas_modified_utf8() {
+        let mut bytes = Vec::new();
+        write_payload(&Tag::String("a\0é☃🦀".to_owned()), &mut bytes);
+        // The crab is U+1F980, the surrogates D83E and DD80.
+        let expected = [
+            0x00, 0x0e, b'a', 0xc0, 0x80, 0xc3, 0xa9, 0xe2, 0x98, 0x83, 0xed, 0xa0, 0xbe, 0xed,
+            0xb6, 0x80,
+        ];
+        assert_eq!(bytes, expected);
+        assert_eq!(read_text(&bytes[2..]).as_deref(), Some("a\0é☃🦀"));
+        assert_eq!(read_text("🦀".as_bytes()).as_deref(), Some("🦀"));
+        for damaged in [
+            &[0xff][..],
+            &[0xc3],
+            &[0xe2, 0x98],
+            &[0xed, 0xa0, 0xbe],
+            &[0xc3, 0x41],
+        ] {
+            assert_eq!(read_text(damaged), None);
+        }
+    }
 
     #[test]
     fn round_trips_every_supported_tag() {
