@@ -35,8 +35,8 @@ Out of scope: inventory, item use, block hardness/break timing beyond instant
 Creative removal, drops and loot, redstone, scheduled/random ticks, fluid
 simulation, block entities, structures, entity movement and AI, authenticated
 identity, Bedrock, multiplayer fairness studies, and any performance claim. Each
-excluded area stays unchecked in the [README
-checklist](../../README.md#development-checklist).
+excluded area stays unchecked in the [development
+checklist](../CHECKLIST.md).
 
 ## 2. Requirements this slice must satisfy
 

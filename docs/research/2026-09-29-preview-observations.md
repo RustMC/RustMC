@@ -8,7 +8,7 @@ server performance comparison.
 
 The owner's [34-second client recording](../../assets/demos/rustmc-java-26.3-preview-2026-09-29.mp4)
 shows original terrain appearing during Creative flight, with a visible loading
-delay. The [README preview](../../README.md#world-generation-and-client-join-work--29-september-2026)
+delay. The [README preview](../CHECKLIST.md#world-generation-and-client-join-work--29-september-2026)
 is an inline animated excerpt of that same recording. The client was Java 26.3;
 the server used a configured view radius of 32 chunks. The recording is visual
 evidence of rendering, not a timed throughput measurement.
