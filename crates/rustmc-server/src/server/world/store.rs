@@ -11,9 +11,14 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use super::column::Column;
-use super::workers::{ChunkWorkers, encode};
+use super::workers::{ChunkWorkers, EditedChunks, encode};
 use crate::chunk_adapter::RegistryTables;
+use crate::java_packets::play::clientbound::LEVEL_CHUNK_WITH_LIGHT;
 use crate::net::framing::Packet;
+use crate::worldgen::BlockTable;
+use crate::worldgen::chunk::CELLS;
+use crate::worldgen::encode::{EncodeScratch, encode as encode_lit};
+use crate::worldgen::light::{LightScratch, Shade, light_shades};
 
 /// A column a worker finished.
 #[derive(Debug)]
@@ -41,11 +46,75 @@ pub struct ChunkStore {
     requested: HashSet<(i32, i32)>,
     workers: ChunkWorkers,
     tables: Arc<RegistryTables>,
+    edited: EditedChunks,
+    /// Present with the vanilla engine, whose packets carry real light.
+    relight: Option<Relight>,
+}
+
+/// What it takes to light and encode a chunk again after an edit.
+struct Relight {
+    blocks: Arc<BlockTable>,
+    light: LightScratch,
+    packets: EncodeScratch,
+    /// Stands in for neighbours that are not loaded: lets no light through.
+    solid: Shade,
+}
+
+impl Relight {
+    fn new(blocks: &Arc<BlockTable>, biome_count: usize) -> Option<Self> {
+        let stone = blocks.default_state("minecraft:stone")?;
+        Some(Self {
+            light: LightScratch::default(),
+            packets: EncodeScratch::new(blocks, biome_count),
+            solid: Shade::of(blocks, &vec![stone; CELLS]),
+            blocks: Arc::clone(blocks),
+        })
+    }
+
+    fn packet(
+        &mut self,
+        columns: &HashMap<(i32, i32), Stored>,
+        (x, z): (i32, i32),
+    ) -> Option<Arc<Packet>> {
+        let shades: [Option<Shade>; 9] = std::array::from_fn(|i| {
+            let position = (x + i as i32 % 3 - 1, z + i as i32 / 3 - 1);
+            let stored = columns.get(&position)?;
+            Some(Shade::of(&self.blocks, &stored.column.cells()))
+        });
+        let around = std::array::from_fn(|i| shades[i].as_ref().unwrap_or(&self.solid));
+        let light = light_shades(around, &mut self.light);
+        let column = &columns.get(&(x, z))?.column;
+        let biomes: Vec<u16> = column
+            .biomes()
+            .iter()
+            .map(|id| u16::try_from(*id).unwrap_or(0))
+            .collect();
+        let mut body = Vec::new();
+        encode_lit(
+            &self.blocks,
+            x,
+            z,
+            &column.cells(),
+            &biomes,
+            &light,
+            &mut self.packets,
+            &mut body,
+        );
+        Some(Arc::new(Packet {
+            id: LEVEL_CHUNK_WITH_LIGHT,
+            body,
+        }))
+    }
 }
 
 impl ChunkStore {
-    pub fn new(workers: ChunkWorkers, tables: Arc<RegistryTables>) -> Self {
+    pub fn new(workers: ChunkWorkers, tables: Arc<RegistryTables>, edited: EditedChunks) -> Self {
+        let relight = workers
+            .vanilla_blocks()
+            .and_then(|blocks| Relight::new(blocks, tables.biome_count() as usize));
         Self {
+            edited,
+            relight,
             columns: HashMap::new(),
             requested: HashSet::new(),
             workers,
@@ -63,6 +132,11 @@ impl ChunkStore {
         }
     }
 
+    /// A column near the origin with dry ground, when the world has seas.
+    pub fn dry_chunk(&self) -> Option<(i32, i32)> {
+        self.workers.dry_chunk()
+    }
+
     /// Stores a finished column.
     pub fn insert(&mut self, ready: ReadyChunk) {
         let position = (ready.column.x, ready.column.z);
@@ -78,11 +152,16 @@ impl ChunkStore {
 
     /// The shared chunk packet, re-encoding after an edit.
     pub fn packet(&mut self, position: (i32, i32)) -> Option<Arc<Packet>> {
-        let stored = self.columns.get_mut(&position)?;
-        if stored.packet.is_none() {
-            stored.packet = encode(&stored.column, &self.tables);
+        let stored = self.columns.get(&position)?;
+        if stored.packet.is_some() {
+            return stored.packet.clone();
         }
-        stored.packet.clone()
+        let packet = match &mut self.relight {
+            Some(relight) => relight.packet(&self.columns, position),
+            None => encode(&stored.column, &self.tables),
+        };
+        self.columns.get_mut(&position)?.packet.clone_from(&packet);
+        packet
     }
 
     pub fn column(&self, position: (i32, i32)) -> Option<&Column> {
@@ -103,6 +182,7 @@ impl ChunkStore {
         )?;
         if previous != state {
             stored.packet = None;
+            self.edited.insert((x.div_euclid(16), z.div_euclid(16)));
             if stored.damaged {
                 stored.journal_only = true;
             } else {

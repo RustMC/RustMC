@@ -173,7 +173,9 @@ fn frame_compressed_parts(
             });
         };
         let data_len_u32 = data_len_i32 as u32;
-        let mut encoder = ZlibEncoder::new(Vec::new(), Compression::default());
+        // The fast level: a player's chunks are compressed on one thread, and
+        // at the default level that takes longer than generating them.
+        let mut encoder = ZlibEncoder::new(Vec::new(), Compression::fast());
         encoder
             .write_all(parts[0])
             .map_err(|_| WireError::InvalidCompression)?;

@@ -124,6 +124,8 @@ pub struct Game {
     random: RandomSource,
     players: HashMap<ConnectionId, Player>,
     next_entity_id: i32,
+    /// Where new and respawning players appear.
+    spawn: [f64; 3],
     seed: i64,
     tick: u64,
     day_time: u64,
@@ -145,6 +147,20 @@ pub struct Rules {
     pub loot: Option<LootTables>,
 }
 
+/// The spawn point on the simple terrain, whose height is a formula.
+fn simple_spawn(source: &ColumnSource) -> [f64; 3] {
+    let [x, z] = SPAWN_XZ;
+    [
+        x,
+        f64::from(surface_y(
+            source.generator,
+            x.floor() as i64,
+            z.floor() as i64,
+        )),
+        z,
+    ]
+}
+
 impl Game {
     pub fn new(
         config: Arc<ServerConfig>,
@@ -160,6 +176,7 @@ impl Game {
             journal,
             level,
         } = world;
+        let spawn = simple_spawn(&source);
         let dynamic_ids = DynamicRegistryIds::from_manifest(&manifest);
         let player_entity_type = ids.entity_type_id(players::PLAYER_ENTITY_TYPE);
         Self {
@@ -182,6 +199,7 @@ impl Game {
             journal,
             players: HashMap::new(),
             next_entity_id: 1,
+            spawn,
             seed: level.seed,
             tick: level.world_age,
             day_time: level.day_time,
@@ -266,20 +284,7 @@ impl Game {
         let saved = self.load_player(&profile);
         let (position, yaw, pitch, game_mode) = match saved {
             Some(saved) => (saved.position, saved.yaw, saved.pitch, saved.game_mode),
-            None => (
-                [
-                    SPAWN_XZ[0],
-                    f64::from(surface_y(
-                        self.source.generator,
-                        SPAWN_XZ[0].floor() as i64,
-                        SPAWN_XZ[1].floor() as i64,
-                    )),
-                    SPAWN_XZ[1],
-                ],
-                0.0,
-                0.0,
-                self.config.game_mode,
-            ),
+            None => (self.spawn, 0.0, 0.0, self.config.game_mode),
         };
         // Vanilla uses the smaller of the server's and the client's distance.
         let view_distance = match join.settings.view_distance {

@@ -180,7 +180,7 @@ pub fn encode(column: &Column, tables: &RegistryTables, game_time: i64) -> Resul
     for index in 0..SECTIONS {
         let cells: Vec<u32> = match column.section(index) {
             Some(SectionCells::Uniform(state)) => vec![state],
-            Some(SectionCells::Mixed(cells)) => cells.to_vec(),
+            Some(SectionCells::Mixed(cells)) => cells.iter().copied().map(u32::from).collect(),
             None => return Err(ChunkError::Malformed("sections")),
         };
         let (palette, indices) = palette_of(&cells);

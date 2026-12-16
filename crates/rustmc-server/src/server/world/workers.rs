@@ -8,6 +8,8 @@
 //! generated terrain and never saved), results delivered to the game loop's
 //! inbox. Not done: nothing known.
 
+use std::collections::HashSet;
+use std::path::Path;
 use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
@@ -22,10 +24,32 @@ use crate::server::connection::Event;
 use crate::server::log;
 use crate::storage::world_files::{StorageError, WorldFiles};
 use crate::world::Generator;
+use crate::worldgen::BlockTable;
+use crate::worldgen::engine::{Engine, Lookup, Made, Saved, Settings};
 
 /// Requests that may wait for a worker before `request` reports the queue
 /// full; the store retries those positions on a later tick.
 pub const REQUEST_QUEUE: usize = 1_024;
+
+/// Chunks changed by players since the server started.
+#[derive(Debug, Clone, Default)]
+pub struct EditedChunks(Arc<Mutex<HashSet<(i32, i32)>>>);
+
+impl EditedChunks {
+    pub fn insert(&self, position: (i32, i32)) {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(position);
+    }
+
+    pub fn contains(&self, position: (i32, i32)) -> bool {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains(&position)
+    }
+}
 
 /// Where columns come from: the world's saved chunks, else the generator.
 pub struct ColumnSource {
@@ -50,9 +74,11 @@ impl ColumnSource {
     }
 }
 
-/// Handle to the worker pool.
-pub struct ChunkWorkers {
-    requests: SyncSender<(i32, i32)>,
+/// Handle to whatever makes columns: the simple generator's worker pool or
+/// the vanilla chunk engine.
+pub enum ChunkWorkers {
+    Simple(SyncSender<(i32, i32)>),
+    Vanilla(Engine),
 }
 
 impl ChunkWorkers {
@@ -72,15 +98,113 @@ impl ChunkWorkers {
                 .name(format!("chunk-worker-{index}"))
                 .spawn(move || work(&queue, &source, &results))?;
         }
-        Ok(Self { requests })
+        Ok(Self::Simple(requests))
     }
 
     /// Queues a column; `false` when the queue is full.
     pub fn request(&self, position: (i32, i32)) -> bool {
-        !matches!(
-            self.requests.try_send(position),
-            Err(TrySendError::Full(_) | TrySendError::Disconnected(_))
-        )
+        match self {
+            Self::Simple(requests) => !matches!(
+                requests.try_send(position),
+                Err(TrySendError::Full(_) | TrySendError::Disconnected(_))
+            ),
+            Self::Vanilla(engine) => {
+                engine.ask(&[position]);
+                true
+            }
+        }
+    }
+
+    /// Starts the vanilla engine on the official data below `data`.
+    pub fn spawn_vanilla(
+        count: usize,
+        data: &Path,
+        seed: i64,
+        source: Arc<ColumnSource>,
+        edited: EditedChunks,
+        results: SyncSender<Event>,
+    ) -> Result<Self, String> {
+        let tables = Arc::clone(&source.tables);
+        let settings = Settings {
+            data,
+            seed,
+            workers: count,
+            biome_id: &|name| {
+                tables
+                    .biome(name)
+                    .ok()
+                    .and_then(|id| u16::try_from(id).ok())
+            },
+            biome_count: tables.biome_count() as usize,
+        };
+        let files = Arc::clone(&source);
+        let lookup = move |x, z| match files.files.load_column(x, z, &files.tables) {
+            Ok(Some(column)) => Lookup::Saved(Saved {
+                cells: column.cells(),
+                biomes: column
+                    .biomes()
+                    .iter()
+                    .map(|id| u16::try_from(*id).unwrap_or(0))
+                    .collect(),
+            }),
+            Ok(None) => Lookup::New,
+            Err(error) => {
+                log::event(
+                    "chunk_load_failed",
+                    &[("x", &x), ("z", &z), ("error", &error)],
+                );
+                Lookup::Damaged
+            }
+        };
+        let deliver = move |made: Made| {
+            let (x, z) = (made.x, made.z);
+            // The engine may still hold the blocks from before an edit that
+            // was since saved; the file is right then.
+            let stale = edited.contains((x, z));
+            let saved = stale
+                .then(|| {
+                    source
+                        .files
+                        .load_column(x, z, &source.tables)
+                        .ok()
+                        .flatten()
+                })
+                .flatten();
+            let ready = match saved {
+                Some(column) => ReadyChunk {
+                    column,
+                    packet: None,
+                    damaged: false,
+                },
+                None => ReadyChunk {
+                    column: Column::from_cells(x, z, &made.finished.cells, &made.finished.biomes),
+                    packet: Some(Arc::new(Packet {
+                        id: LEVEL_CHUNK_WITH_LIGHT,
+                        body: made.packet,
+                    })),
+                    damaged: made.finished.damaged,
+                },
+            };
+            // Fails only while the server shuts down.
+            let _ = results.send(Event::ChunkReady(Box::new(ready)));
+        };
+        Engine::start(&settings, lookup, deliver).map(Self::Vanilla)
+    }
+
+    /// The block table of the vanilla engine, if that is what runs.
+    pub fn vanilla_blocks(&self) -> Option<&Arc<BlockTable>> {
+        match self {
+            Self::Simple(_) => None,
+            Self::Vanilla(engine) => Some(engine.blocks()),
+        }
+    }
+
+    /// A column near the origin with dry ground for the first players.
+    pub fn dry_chunk(&self) -> Option<(i32, i32)> {
+        match self {
+            Self::Simple(_) => None,
+            Self::Vanilla(engine) => engine.dry_chunk(),
+        }
     }
 }
 

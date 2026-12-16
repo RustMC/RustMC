@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 22 November 2026.
+Last updated: 16 December 2026.
 
 Progress: 1 of 9 plan phases complete (11%).
 
@@ -23,21 +23,19 @@ effort.
 
 ## In progress
 
-- **Phase 1 A, network and sessions** (pull request #141, not merged). Offline
+- **Phase 1 A, network and sessions** (pull request #141, merged). Offline
   and online-mode login with encryption and session-server verification,
   compression, keep-alive, bounded queues and per-connection limits, covered
-  by end-to-end socket tests. Not yet exercised with a real client or the real
-  session server. Merged in pull request #141.
-- **Phase 1 B, world streaming** (branch `feat/world-streaming`, no pull
-  request yet). Default terrain stored as 26.3 block states, a chunk worker
-  pool and per-player streaming with forward priority. Merged in pull request
-  #143; a bot measured 625 chunks in 1.3 s at view distance 12.
-- **Phase 1 C, persistence** (pull request #144). Anvil region files
+  by end-to-end socket tests. Offline mode has been used with the real 26.3
+  client; online mode not yet with the real session server.
+- **Phase 1 B, world streaming** (pull request #143, merged). Default terrain stored as 26.3 block states, a chunk worker
+  pool and per-player streaming with forward priority. A bot measured 625 chunks in 1.3 s at view distance 12.
+- **Phase 1 C, persistence** (pull request #144, merged). Anvil region files
   (DataVersion 5023) written atomically, a checksummed block-edit journal
   replayed on start, player files and level data; vanilla 26.3 saves open
   without losing their seed or player tags. An end-to-end test restarts the
   server and finds players and edits intact.
-- **Phase 1 D, play** (branch `feat/play`). Server-validated block breaking and
+- **Phase 1 D, play** (pull request #145). Server-validated block breaking and
   placing with reach and hitbox checks, broadcast to every player who has the
   chunk; Creative inventory and held slot; players see each other in the tab
   list and as entities that move and disappear; movement is bounded (world
@@ -46,7 +44,7 @@ effort.
   blocks. Not done: collision with blocks (needs per-state collision shapes,
   which the official reports do not include), item drops and pickups (with
   survival, Phase 3).
-- **Phase 1 E, server features** (branch `feat/commands`). Chat relayed to
+- **Phase 1 E, server features**. Chat relayed to
   everyone; commands from players and the console with vanilla permission
   levels and a vanilla-format `ops.json` (see [COMMANDS.md](COMMANDS.md));
   the `[server]` configuration documented in [SERVER.md](SERVER.md); structured
@@ -55,7 +53,7 @@ effort.
   `/stop`. Not done: the command tree for client suggestions, a literal
   `server.properties` file.
 
-- **Phase 2, proof** (branch `feat/proof`). A bot load test (`load_test` in
+- **Phase 2, proof**. A bot load test (`load_test` in
   `rustmc-tools`) and server-side tick timing; 50 clustered, walking bots on
   one machine kept every tick under 8 ms with no disconnects (see
   [BENCHMARKS.md](BENCHMARKS.md)). The Phase 1 exit criterion (bots log in,
@@ -69,17 +67,25 @@ effort.
   start afresh when a player joins), hunger, dig times, crafting and other
   sources of damage.
 
+- **Phase 5, vanilla-accurate terrain.** A new chunk engine generates the 26.3
+  Overworld with caves, ores, trees, plants and light for the playable server
+  (`terrain = "vanilla"`, see [SERVER.md](SERVER.md)). 98.0 to 98.5% of blocks
+  equal worlds made by the official server ([PARITY.md](PARITY.md)), at about
+  2,600 to 4,400 chunks per second on a laptop, depending on its power profile
+  ([BENCHMARKS.md](BENCHMARKS.md)). Joined and looked at with the real 26.3
+  client. Not done: structures, block entities, the Nether and the End.
+
 ## Not done
 
-- Phase 1 C (persistence), D (play: movement checks, block break and place,
-  other players, inventory) and E (chat, commands with permissions, server
-  config, logging). C, D and E are in review (above).
-- Phases 2 to 8.
-- There is no playable world on `main` yet: the server answers status pings
-  and runs the opt-in preview, which is read-only and single-player; this
-  changes when Phase 1 C and D merge.
+- The open points named under each phase above, and phases 4 and 6 to 8: mobs
+  and combat, Bedrock, release hardening and the plugin API.
+- Structures, the Nether and the End.
 
 ## Known bugs
+
+- Fixed: real 26.3 clients were disconnected with
+  "Invalid packet" right after joining, because their teleport confirmation
+  carries a position and rotation the server did not expect.
 
 - The CodeQL check on pull request #141 reports hard-coded keys in test code
   (fixed test vectors); they need triage before that request can merge.
@@ -87,5 +93,4 @@ effort.
 
 ## Next
 
-Finish Phase 1 (tracks C, D and E), then Phase 2: bot-client restart,
-two-client and load tests.
+Structures and their block entities, then the rest of survival (Phase 3).

@@ -28,9 +28,6 @@ pub const INITIAL_BATCH: usize = 9;
 /// Most chunks in one batch, whatever rate the client reports; bounds the
 /// burst a single player can put on the outbound queue.
 pub const MAX_BATCH: usize = 64;
-/// Unsent positions examined per batch, in priority order: ready ones are
-/// sent and missing ones requested, so generation runs ahead of sending.
-pub const REQUEST_AHEAD: usize = 128;
 
 /// One player's view of the world.
 #[derive(Debug)]
@@ -136,11 +133,11 @@ impl View {
             .iter()
             .copied()
             .filter(|p| !self.sent.contains(p))
-            .take(REQUEST_AHEAD)
             .collect();
         // Send in strict priority order: once a position is not generated
         // yet, later ones wait, so nearer chunks never arrive after farther
-        // ones. Missing positions are still requested so generation runs ahead.
+        // ones. The whole view is requested at once, nearest first, so
+        // generation never waits for the client to acknowledge a batch.
         let mut waiting = false;
         for position in unsent {
             match store.packet(position) {

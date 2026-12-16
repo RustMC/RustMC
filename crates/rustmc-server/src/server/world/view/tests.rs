@@ -69,7 +69,7 @@ fn batches_send_generated_chunks_nearest_first_one_batch_at_a_time() {
     });
     let (results, inbox) = sync_channel(64);
     let workers = ChunkWorkers::spawn(2, source, results).expect("workers");
-    let mut store = ChunkStore::new(workers, tables);
+    let mut store = ChunkStore::new(workers, tables, Default::default());
     let mut view = View::new((0, 0), 1);
     assert!(
         view.next_batch(&mut store).is_none(),
