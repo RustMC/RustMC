@@ -223,6 +223,12 @@ fn read_text(bytes: &[u8]) -> Option<String> {
             }
             unit = unit << 6 | u16::from(byte & 0x3f);
         }
+        // Every character has one spelling, or two names could become one;
+        // U+0000 is the only one that takes more bytes than it needs.
+        let shortest = [0, 0x80, 0x800][length];
+        if unit < shortest && (length, unit) != (1, 0) {
+            return None;
+        }
         units.push(unit);
         rest = next;
     }
@@ -391,6 +397,9 @@ mod tests {
             &[0xe2, 0x98],
             &[0xed, 0xa0, 0xbe],
             &[0xc3, 0x41],
+            &[0xc1, 0x81],
+            &[0xe0, 0x81, 0x81],
+            &[0xe0, 0x80, 0x80],
         ] {
             assert_eq!(read_text(damaged), None);
         }
