@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Crafting works in the 2x2 grid of the inventory. All 26.3 crafting recipes are loaded from the official data, also the 3x3 ones for the crafting table that comes next.
+- Items on the ground show their enchantments, names and other components, and items thrown from the creative inventory appear.
+
 ## 0.1.0 for Minecraft Java 26.3 (16 December 2026)
 
 The first version people can download and play on.

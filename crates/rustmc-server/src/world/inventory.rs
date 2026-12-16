@@ -15,7 +15,7 @@
 
 use std::fmt;
 
-use crate::item::ItemStack;
+use crate::item::{ItemStack, ItemStackError};
 use crate::java_wire::read_i16_be;
 use crate::protocol::ids::{DynamicRegistryIds, ProtocolIds};
 use crate::protocol::slot::{SlotError, decode_slot};
@@ -71,6 +71,8 @@ pub const WINDOW_HOTBAR_SLOTS: std::ops::RangeInclusive<i16> = 36..=44;
 /// `0`, 2×2 crafting input `1–4`, armor `5–8`, main `9–35`, hotbar `36–44`, offhand
 /// `45` (`Java Edition protocol/Inventory`, revision 3201379, `== Player Inventory ==`).
 pub const WINDOW_PLAYER_SLOTS: std::ops::RangeInclusive<i16> = 0..=45;
+/// The 2x2 crafting grid in the same window.
+pub const WINDOW_GRID: std::ops::Range<usize> = 1..5;
 
 /// Slot number a creative client sends when it drops an item outside the window
 /// (`Java Edition protocol/Packets`, revision 3868170, `Set Creative Mode Slot`:
@@ -133,6 +135,18 @@ impl Default for PlayerInventory {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// What Set Creative Mode Slot asks for besides a change of the inventory.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CreativeChange {
+    /// Nothing more to do.
+    Done,
+    /// The stack is thrown into the world.
+    Thrown(ItemStack),
+    /// A slot of the 2x2 grid, counted from 0, which is not part of the
+    /// inventory.
+    Grid(usize, Option<ItemStack>),
 }
 
 impl PlayerInventory {
@@ -247,8 +261,9 @@ impl PlayerInventory {
 
     /// Applies Set Creative Mode Slot: `Slot` (Short) then `Clicked Item`
     /// (Slot). Armor (`5..=8`), main inventory (`9..=35`), hotbar (`36..=44`) and
-    /// off-hand (`45`) window slots are stored; drops (`-1`) and crafting slots
-    /// are accepted and not stored. An item carrying a component RustMC does not model yet is
+    /// off-hand (`45`) window slots are stored; crafting slots are accepted and
+    /// not stored; a drop (`-1`) returns the decoded stack so the caller can
+    /// throw it. An item carrying a component RustMC does not model yet is
     /// valid creative input: the slot is cleared rather than the player kicked.
     ///
     /// Sources: minecraft.wiki `Java Edition protocol/Packets` (Set Creative
@@ -260,7 +275,7 @@ impl PlayerInventory {
         ids: &ProtocolIds,
         dynamic: &DynamicRegistryIds,
         max_stack: impl Fn(&str) -> Option<u16>,
-    ) -> Result<(), CreativeSlotError> {
+    ) -> Result<CreativeChange, CreativeSlotError> {
         let (window_slot, rest) = read_i16_be(body).map_err(|_| CreativeSlotError::Malformed)?;
         if window_slot != WINDOW_CREATIVE_DROP_SLOT && !WINDOW_PLAYER_SLOTS.contains(&window_slot) {
             return Err(CreativeSlotError::Malformed);
@@ -268,6 +283,9 @@ impl PlayerInventory {
         let decoded = match decode_slot(rest, ids, dynamic) {
             Ok((stack, consumed)) if consumed == rest.len() => stack,
             Err(SlotError::UnsupportedComponent(_)) => None,
+            Err(SlotError::InvalidStack(ItemStackError::InvalidCount(_))) => {
+                return Ok(CreativeChange::Done);
+            }
             _ => return Err(CreativeSlotError::Malformed),
         };
         // The packet does not say how many fit in a stack; more than that is
@@ -275,20 +293,28 @@ impl PlayerInventory {
         let stack = match decoded {
             Some(stack) => {
                 let Some(max_stack) = max_stack(stack.item()) else {
-                    return Ok(());
+                    return Ok(CreativeChange::Done);
                 };
                 match stack.with_max_stack(max_stack) {
                     Ok(stack) => Some(stack),
-                    Err(_) => return Ok(()),
+                    Err(_) => return Ok(CreativeChange::Done),
                 }
             }
             None => None,
         };
+        if window_slot == WINDOW_CREATIVE_DROP_SLOT {
+            return Ok(stack.map_or(CreativeChange::Done, CreativeChange::Thrown));
+        }
+        if let Ok(slot) = usize::try_from(window_slot)
+            && WINDOW_GRID.contains(&slot)
+        {
+            return Ok(CreativeChange::Grid(slot - WINDOW_GRID.start, stack));
+        }
         if let Some(index) = Self::window_slot_to_index(window_slot) {
             self.set_slot(index, stack)
                 .map_err(|_| CreativeSlotError::Malformed)?;
         }
-        Ok(())
+        Ok(CreativeChange::Done)
     }
 
     /// Gets a reference to the item stack at a protocol player inventory window

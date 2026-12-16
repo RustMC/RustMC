@@ -195,7 +195,8 @@ impl Game {
                 body: kill,
             }));
         }
-        // Everything carried drops where the player died.
+        // Everything carried (inventory, cursor, and 2x2 crafting grid — never
+        // the virtual crafting output preview) drops where the player died.
         let before = player.slots();
         let held = std::mem::take(&mut player.held);
         let carried: Vec<_> = before
@@ -209,6 +210,7 @@ impl Game {
         player.sync_changed_slots(&before, &self.ids, &self.dynamic_ids);
         let at = player.position;
         let entity_id = player.entity_id;
+        self.send_inventory(id);
         for stack in carried {
             self.spawn_item(
                 stack,

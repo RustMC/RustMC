@@ -11,7 +11,7 @@ Version 0.1.0 for Minecraft Java 26.3. Last updated 16 December 2026.
 | 2 | Vanilla-style terrain | Done, without structures |
 | 3 | Inventory, health and saving | Done |
 | 4 | Doors, chests, stairs, water and lava | **Next** |
-| 5 | Crafting, furnaces, tools and hunger | Planned |
+| 5 | Crafting, furnaces, tools and hunger | Started: crafting in the inventory |
 | 6 | Animals, then monsters and fighting | Planned |
 | 7 | Villages and other structures | Planned |
 | 8 | The Nether, then the End | Planned |
@@ -48,7 +48,8 @@ Version 0.1.0 for Minecraft Java 26.3. Last updated 16 December 2026.
 - [x] Mined blocks drop items, and you pick them up
 - [x] The whole inventory, armor slots, off hand and throwing items
 - [ ] Faster and slower tools
-- [ ] Crafting, furnaces, hunger, experience, enchanting and beds
+- [x] Crafting in the 2x2 grid of the inventory, with every recipe that fits
+- [ ] Crafting table, furnaces, hunger, experience, enchanting and beds
 - [ ] Animals, monsters, villagers and fighting
 
 ## Playing together
