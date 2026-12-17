@@ -217,8 +217,9 @@ impl Game {
     }
 
     /// 3D DDA voxel raycast from `origin` along unit vector `dir` up to `reach`.
-    /// When `hit_sources` is true (`ClipContext.Fluid.SOURCE_ONLY`), fluid
-    /// sources stop the ray; otherwise fluids are ignored (`Fluid.NONE`).
+    /// When `hit_sources` is true, fluid sources stop the ray (empty bucket);
+    /// otherwise fluids are skipped so the ray hits solid or waterloggable
+    /// blocks behind them (filled bucket).
     fn raycast_bucket(
         &self,
         origin: [f64; 3],

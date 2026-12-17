@@ -2,18 +2,38 @@
 //! and bucket use.
 //!
 //! Why: fluids are a core part of Minecraft's world rules; every flow level,
-//! timing delay, slope search, mixing outcome and bucket action must match the
-//! official 26.3 server without loading unloaded chunks or stalling the tick.
-//! Done: Overworld water (delay 5, drop-off 1, slope distance 4) and lava
-//! (delay 30, drop-off 2, slope distance 2) spreading down and sideways,
-//! draining when sources disappear, water and rule-gated lava source
-//! conversion, waterlogged block spreading and face occlusion, tag-driven
-//! blocking and washing away with loot drops for water, water+lava mixing into
-//! obsidian, cobblestone and stone with the fizz level event (1501), and
-//! Survival/Creative bucket fill, empty, waterlog and drain via Use Item.
+//! timing delay, drop-off preference, mixing outcome and bucket action must
+//! match the official 26.3 server without loading unloaded chunks or stalling
+//! the tick.
+//!
+//! Measured flow rules:
+//! - Overworld water ticks every 5 game ticks with horizontal drop-off 1 and
+//!   searches up to 5 horizontal steps from a cell for a drop-off (1 step to
+//!   the neighbour plus up to 4 further steps). Overworld lava ticks every 30
+//!   game ticks with horizontal drop-off 2 and searches up to 3 horizontal
+//!   steps (1 + 2).
+//! - A non-source cell updates from its open orthogonal neighbours: if two or
+//!   more adjacent same-kind sources sit beside it over a solid or same-source
+//!   block and source conversion is enabled, it becomes a source; else if the
+//!   same fluid can enter from directly above, it becomes falling (level 8);
+//!   else it takes the highest open horizontal neighbour amount minus drop-off,
+//!   or drains to air if that reaches 0.
+//! - When spreading sideways, each open horizontal neighbour is scored by one
+//!   breadth-first search for the fewest passable horizontal steps to a cell
+//!   whose bottom is open to drop into air, a washable block, or the same
+//!   fluid. If any neighbour can reach a drop-off within the search horizon,
+//!   fluid spreads only into the neighbour(s) tied for the shortest distance;
+//!   otherwise it spreads into all open horizontal neighbours.
+//!
+//! Done: Overworld water and lava flow, draining, source conversion,
+//! waterlogged block face occlusion and spreading, tag-driven blocking and
+//! washing away with water loot drops, water+lava mixing into obsidian,
+//! cobblestone and stone with the fizz world event (1501), and Survival /
+//! Creative bucket fill, empty, waterlog and drain via Use Item.
+//!
 //! Not done: Nether lava rules (delay 10, drop-off 1), sponges, bubble
 //! columns, swimming/drowning/lava damage, snow melting, and `/gamerule`
-//! command wiring (the rules live on `Game` and default to vanilla values).
+//! command wiring (the rules live on `Game` and default to 26.3 values).
 //!
 //! Sources: official 26.3 block tags `minecraft:blocks_fluid_flow`,
 //! `minecraft:washed_away_by_fluids`, `minecraft:blocks_motion` and
@@ -21,7 +41,7 @@
 //! `Java Edition protocol/Packets` (World Event 1501); and direct measurements
 //! on the official 26.3 server (docs/PROVENANCE.md).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 mod buckets;
@@ -43,17 +63,16 @@ pub const LEVEL_EVENT_LAVA_FIZZ: i32 = 1501;
 /// Horizontal drop-off in fluid amount per block for water and Overworld lava.
 const WATER_DROP_OFF: u8 = 1;
 const LAVA_OVERWORLD_DROP_OFF: u8 = 2;
-/// Maximum recursive steps after the first neighbor when searching for a hole.
-const WATER_SLOPE_FIND_DISTANCE: u32 = 4;
-const LAVA_OVERWORLD_SLOPE_FIND_DISTANCE: u32 = 2;
-/// Sentinel slope cost when no drop-off exists within search distance.
-const NO_SLOPE_FOUND: u32 = 1_000;
+/// Maximum additional horizontal steps from a neighbour cell when searching
+/// for a drop-off (1 step to the neighbour + radius = 5 for water, 3 for lava).
+const WATER_DROP_SEARCH_RADIUS: u8 = 4;
+const LAVA_OVERWORLD_DROP_SEARCH_RADIUS: u8 = 2;
 /// Full fluid amount (source or falling).
 const MAX_FLUID_AMOUNT: u8 = 8;
-/// Horizontal directions in vanilla order.
-const HORIZONTAL: [Dir; 4] = [Dir::North, Dir::South, Dir::West, Dir::East];
+/// Compass horizontal directions.
+const COMPASS: [Dir; 4] = [Dir::North, Dir::East, Dir::South, Dir::West];
 /// Directions checked for immediate lava-meets-water mixing (all but Down).
-const MIX_DIRS: [Dir; 5] = [Dir::North, Dir::South, Dir::West, Dir::East, Dir::Up];
+const MIX_DIRS: [Dir; 5] = [Dir::North, Dir::East, Dir::South, Dir::West, Dir::Up];
 
 /// Game rules controlling whether two adjacent fluid sources create a new one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -95,10 +114,10 @@ impl FluidKind {
         }
     }
 
-    fn slope_find_distance(self) -> u32 {
+    fn drop_search_radius(self) -> u8 {
         match self {
-            Self::Water => WATER_SLOPE_FIND_DISTANCE,
-            Self::Lava => LAVA_OVERWORLD_SLOPE_FIND_DISTANCE,
+            Self::Water => WATER_DROP_SEARCH_RADIUS,
+            Self::Lava => LAVA_OVERWORLD_DROP_SEARCH_RADIUS,
         }
     }
 
@@ -529,7 +548,7 @@ impl Game {
             return;
         }
         if !fluid.source {
-            match self.get_new_liquid(pos, fluid.kind) {
+            match self.compute_flowing_state(pos, fluid.kind) {
                 None => {
                     let air = self.source.tables.air_state();
                     self.set_block(pos, air);
@@ -555,12 +574,12 @@ impl Game {
     }
 
     /// Computes what fluid state a non-source cell at `pos` should have based
-    /// on its loaded orthogonal neighbors.
-    fn get_new_liquid(&self, pos: (i32, i32, i32), kind: FluidKind) -> Option<FluidState> {
+    /// on its loaded orthogonal neighbours.
+    fn compute_flowing_state(&self, pos: (i32, i32, i32), kind: FluidKind) -> Option<FluidState> {
         let self_name = self.state_name_at(pos)?;
         let mut max_amount: u8 = 0;
         let mut adjacent_sources: u8 = 0;
-        for dir in HORIZONTAL {
+        for dir in COMPASS {
             let n_pos = dir.step(pos);
             let Some(n_name) = self.state_name_at(n_pos) else {
                 continue;
@@ -636,22 +655,21 @@ impl Game {
             }
             let falling = FluidState::falling(fluid.kind);
             if wall_open && self.can_spread_into(&below_name, below_fluid, falling) {
-                self.spread_to(below_pos, &below_name, falling);
+                self.place_fluid(below_pos, &below_name, falling);
                 if self.source_neighbor_count(pos, fluid.kind) >= 3 {
-                    self.spread_to_sides(pos, fluid);
+                    self.spread_sideways(pos, fluid);
                 }
                 return;
             }
-            let water_hole =
-                self.is_water_hole(pos, &self_name, below_pos, &below_name, fluid.kind);
-            if fluid.source || !water_hole {
-                self.spread_to_sides(pos, fluid);
+            let drops_down = self.can_drop_into(&self_name, &below_name, fluid.kind);
+            if fluid.source || !drops_down {
+                self.spread_sideways(pos, fluid);
             }
         }
     }
 
     fn source_neighbor_count(&self, pos: (i32, i32, i32), kind: FluidKind) -> u8 {
-        HORIZONTAL
+        COMPASS
             .iter()
             .filter(|dir| {
                 self.fluid_at(dir.step(pos))
@@ -667,13 +685,9 @@ impl Game {
         incoming: FluidState,
     ) -> bool {
         if let Some(existing) = target_fluid {
-            if existing.kind != incoming.kind {
+            if existing.kind != incoming.kind || existing.source {
                 return false;
             }
-            if existing.source {
-                return false;
-            }
-            // Don't overwrite a stronger or identical fluid state.
             if existing.falling && incoming.falling {
                 return false;
             }
@@ -685,7 +699,7 @@ impl Game {
         can_hold_any_fluid(target_name, &self.block_tags)
     }
 
-    fn can_pass_through_slope(&self, pos: (i32, i32, i32), kind: FluidKind) -> bool {
+    fn can_search_through(&self, pos: (i32, i32, i32), kind: FluidKind) -> bool {
         let Some(name) = self.state_name_at(pos) else {
             return false;
         };
@@ -695,16 +709,8 @@ impl Game {
         can_hold_any_fluid(name, &self.block_tags)
     }
 
-    fn is_water_hole(
-        &self,
-        pos: (i32, i32, i32),
-        pos_name: &str,
-        below_pos: (i32, i32, i32),
-        below_name: &str,
-        kind: FluidKind,
-    ) -> bool {
-        let _ = (pos, below_pos);
-        if occludes_face(pos_name, Dir::Down) || occludes_face(below_name, Dir::Up) {
+    fn can_drop_into(&self, cell_name: &str, below_name: &str, kind: FluidKind) -> bool {
+        if occludes_face(cell_name, Dir::Down) || occludes_face(below_name, Dir::Up) {
             return false;
         }
         if let Some(below_fluid) = fluid_state_of_name(below_name)
@@ -715,39 +721,103 @@ impl Game {
         can_hold_any_fluid(below_name, &self.block_tags)
     }
 
-    fn is_water_hole_cached(
-        &self,
-        pos: (i32, i32, i32),
-        kind: FluidKind,
-        cache: &mut HashMap<(i32, i32, i32), bool>,
-    ) -> bool {
-        if let Some(&cached) = cache.get(&pos) {
-            return cached;
-        }
-        let result = match (
+    fn can_drop_below(&self, pos: (i32, i32, i32), kind: FluidKind) -> bool {
+        match (
             self.state_name_at(pos),
             self.state_name_at(Dir::Down.step(pos)),
         ) {
-            (Some(name), Some(below_name)) => {
-                self.is_water_hole(pos, name, Dir::Down.step(pos), below_name, kind)
-            }
+            (Some(cell_name), Some(below_name)) => self.can_drop_into(cell_name, below_name, kind),
             _ => false,
-        };
-        cache.insert(pos, result);
-        result
+        }
     }
 
-    fn spread_to_sides(&mut self, pos: (i32, i32, i32), fluid: FluidState) {
-        let next_amount = if fluid.falling {
+    /// Breadth-first search over passable cells on `start`'s horizontal plane
+    /// for the fewest steps (`0..=radius`) to a cell that can drop downward,
+    /// without routing back through `origin`.
+    fn nearest_drop_distance(
+        &self,
+        origin: (i32, i32, i32),
+        start: (i32, i32, i32),
+        kind: FluidKind,
+    ) -> Option<u8> {
+        let radius = kind.drop_search_radius();
+        let mut visited: HashSet<(i32, i32, i32)> = HashSet::new();
+        let mut frontier: VecDeque<((i32, i32, i32), u8)> = VecDeque::new();
+        visited.insert(origin);
+        visited.insert(start);
+        frontier.push_back((start, 0));
+
+        while let Some((cell, dist)) = frontier.pop_front() {
+            if self.can_drop_below(cell, kind) {
+                return Some(dist);
+            }
+            if dist >= radius {
+                continue;
+            }
+            let Some(cell_name) = self.state_name_at(cell) else {
+                continue;
+            };
+            for dir in COMPASS {
+                let next = dir.step(cell);
+                if visited.contains(&next) {
+                    continue;
+                }
+                let Some(next_name) = self.state_name_at(next) else {
+                    continue;
+                };
+                if occludes_face(cell_name, dir) || occludes_face(next_name, dir.opposite()) {
+                    continue;
+                }
+                if !self.can_search_through(next, kind) {
+                    continue;
+                }
+                visited.insert(next);
+                frontier.push_back((next, dist + 1));
+            }
+        }
+        None
+    }
+
+    /// Spreads `fluid` at `pos` into the open horizontal neighbours that tie
+    /// for the shortest path to a drop-off, or into all open horizontal
+    /// neighbours if no drop-off lies within the search horizon.
+    fn spread_sideways(&mut self, pos: (i32, i32, i32), fluid: FluidState) {
+        let outgoing = if fluid.falling {
             MAX_FLUID_AMOUNT.saturating_sub(fluid.kind.drop_off())
         } else {
             fluid.amount.saturating_sub(fluid.kind.drop_off())
         };
-        if next_amount == 0 {
+        if outgoing == 0 {
             return;
         }
-        let dirs = self.best_spread_directions(pos, fluid.kind);
-        for (dir, spread_state) in dirs {
+        let Some(origin_name) = self.state_name_at(pos).map(str::to_owned) else {
+            return;
+        };
+
+        let mut candidates: Vec<(Dir, FluidState, Option<u8>)> = Vec::with_capacity(4);
+        for dir in COMPASS {
+            let nbr = dir.step(pos);
+            let Some(nbr_name) = self.state_name_at(nbr) else {
+                continue;
+            };
+            if occludes_face(&origin_name, dir) || occludes_face(nbr_name, dir.opposite()) {
+                continue;
+            }
+            if !self.can_search_through(nbr, fluid.kind) {
+                continue;
+            }
+            let Some(next_fluid) = self.compute_flowing_state(nbr, fluid.kind) else {
+                continue;
+            };
+            let dist = self.nearest_drop_distance(pos, nbr, fluid.kind);
+            candidates.push((dir, next_fluid, dist));
+        }
+
+        let shortest = candidates.iter().filter_map(|&(_, _, dist)| dist).min();
+        for (dir, next_fluid, dist) in candidates {
+            if shortest.is_some() && dist != shortest {
+                continue;
+            }
             let target = dir.step(pos);
             let Some(target_name) = self.state_name_at(target).map(str::to_owned) else {
                 continue;
@@ -756,101 +826,15 @@ impl Game {
             if target_fluid.is_some_and(|existing| existing.kind == fluid.kind) {
                 continue;
             }
-            if self.can_spread_into(&target_name, target_fluid, spread_state) {
-                self.spread_to(target, &target_name, spread_state);
+            if self.can_spread_into(&target_name, target_fluid, next_fluid) {
+                self.place_fluid(target, &target_name, next_fluid);
             }
         }
-    }
-
-    /// Finds the horizontal directions with the shortest path to a drop-off
-    /// within `slope_find_distance`, paired with each target's computed
-    /// `get_new_liquid` state (matching vanilla `FlowingFluid.getSpread`).
-    fn best_spread_directions(
-        &self,
-        pos: (i32, i32, i32),
-        kind: FluidKind,
-    ) -> Vec<(Dir, FluidState)> {
-        let Some(origin_name) = self.state_name_at(pos) else {
-            return Vec::new();
-        };
-        let mut best_cost = NO_SLOPE_FOUND;
-        let mut chosen = Vec::with_capacity(4);
-        let mut hole_cache = HashMap::new();
-        let max_dist = kind.slope_find_distance();
-        for dir in HORIZONTAL {
-            let n_pos = dir.step(pos);
-            let Some(n_name) = self.state_name_at(n_pos) else {
-                continue;
-            };
-            if occludes_face(origin_name, dir) || occludes_face(n_name, dir.opposite()) {
-                continue;
-            }
-            if !self.can_pass_through_slope(n_pos, kind) {
-                continue;
-            }
-            let Some(new_fluid) = self.get_new_liquid(n_pos, kind) else {
-                continue;
-            };
-            let cost = if self.is_water_hole_cached(n_pos, kind, &mut hole_cache) {
-                0
-            } else {
-                self.slope_distance(n_pos, 1, dir.opposite(), kind, max_dist, &mut hole_cache)
-            };
-            if cost < best_cost {
-                chosen.clear();
-                best_cost = cost;
-            }
-            if cost <= best_cost {
-                chosen.push((dir, new_fluid));
-            }
-        }
-        chosen
-    }
-
-    fn slope_distance(
-        &self,
-        pos: (i32, i32, i32),
-        dist: u32,
-        exclude: Dir,
-        kind: FluidKind,
-        max_dist: u32,
-        hole_cache: &mut HashMap<(i32, i32, i32), bool>,
-    ) -> u32 {
-        let Some(pos_name) = self.state_name_at(pos) else {
-            return NO_SLOPE_FOUND;
-        };
-        let mut best = NO_SLOPE_FOUND;
-        for dir in HORIZONTAL {
-            if dir == exclude {
-                continue;
-            }
-            let next = dir.step(pos);
-            let Some(next_name) = self.state_name_at(next) else {
-                continue;
-            };
-            if occludes_face(pos_name, dir) || occludes_face(next_name, dir.opposite()) {
-                continue;
-            }
-            if !self.can_pass_through_slope(next, kind) {
-                continue;
-            }
-            if self.is_water_hole_cached(next, kind, hole_cache) {
-                return dist;
-            }
-            if dist < max_dist {
-                let candidate =
-                    self.slope_distance(next, dist + 1, dir.opposite(), kind, max_dist, hole_cache);
-                if candidate < best {
-                    best = candidate;
-                }
-            }
-        }
-        best
     }
 
     /// Replaces `target` with `incoming`, washing away non-air/non-fluid blocks
     /// (water drops their loot, lava destroys them with the fizz event).
-    fn spread_to(&mut self, target: (i32, i32, i32), target_name: &str, incoming: FluidState) {
+    fn place_fluid(&mut self, target: (i32, i32, i32), target_name: &str, incoming: FluidState) {
         let Some(new_state) = self.state_id_for_fluid(incoming) else {
             return;
         };
