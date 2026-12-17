@@ -20,6 +20,7 @@ mod crafting;
 mod digging;
 mod drops;
 mod health;
+mod hunger;
 mod inventory;
 mod later;
 mod movement;
@@ -28,6 +29,7 @@ mod speed;
 mod stats;
 mod use_block;
 
+pub use hunger::Difficulty;
 pub use players::PLAYER_ENTITY_TYPE;
 pub use speed::NORMAL_SPEED;
 mod persist;
@@ -109,6 +111,8 @@ struct Player {
     flying: bool,
     /// Sneaking now, as the client last reported via `Player Input`.
     sneaking: bool,
+    /// Sprinting now, as reported via `Player Command` (cleared at food <= 6).
+    sprinting: bool,
     /// Walking and flying speed, as a multiple of the normal one.
     speed: f32,
     inventory: PlayerInventory,
@@ -163,6 +167,7 @@ pub struct Game {
     seed: i64,
     tick: u64,
     day_time: u64,
+    difficulty: hunger::Difficulty,
 }
 
 /// The world a game loop starts with: where columns come from, the columns
@@ -215,6 +220,7 @@ impl Game {
         let spawn = simple_spawn(&source);
         let dynamic_ids = DynamicRegistryIds::from_manifest(&manifest);
         let player_entity_type = ids.entity_type_id(players::PLAYER_ENTITY_TYPE);
+        let difficulty = config.difficulty;
         Self {
             player_entity_type,
             ops: rules.ops,
@@ -244,6 +250,7 @@ impl Game {
             seed: level.seed,
             tick: level.world_age,
             day_time: level.day_time,
+            difficulty,
         }
     }
 
@@ -394,6 +401,7 @@ impl Game {
                 game_mode: data.game_mode,
                 flying: data.flying,
                 sneaking: false,
+                sprinting: false,
                 speed: NORMAL_SPEED,
                 health: health::Health::restored(&data, position[1]),
                 inventory: data.inventory,
@@ -414,6 +422,7 @@ impl Game {
         self.send_permission_level(id);
         self.send_inventory(id);
         self.send_health(id);
+        self.send_difficulty(id);
         self.send_recipe_book(id);
     }
 
@@ -423,6 +432,7 @@ impl Game {
             serverbound::SET_CREATIVE_MODE_SLOT => Some(self.creative_slot(id, body)),
             serverbound::SET_CARRIED_ITEM => Some(self.carried_item(id, body)),
             serverbound::PLAYER_ACTION => Some(self.player_action(id, body)),
+            serverbound::PLAYER_COMMAND => Some(self.player_command(id, body)),
             serverbound::PLAYER_INPUT => Some(self.player_input(id, body)),
             serverbound::USE_ITEM_ON => Some(self.use_item_on(id, body)),
             serverbound::MOVE_PLAYER_POS

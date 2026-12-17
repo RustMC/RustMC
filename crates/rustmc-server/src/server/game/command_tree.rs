@@ -178,6 +178,13 @@ fn all() -> Vec<Node> {
             ],
         ),
         word(
+            "difficulty",
+            ["peaceful", "easy", "normal", "hard"]
+                .map(|name| word(name, vec![]))
+                .into(),
+        )
+        .or_end(),
+        word(
             "kick",
             vec![
                 argument(

@@ -61,6 +61,8 @@ pub struct PlayerData {
     pub health: f32,
     pub food: u32,
     pub saturation: f32,
+    pub exhaustion: f32,
+    pub food_tick_timer: u32,
     pub inventory: PlayerInventory,
     /// Stacks to put back into their slots when saving.
     pub kept: Vec<KeptStack>,
@@ -79,6 +81,8 @@ impl PlayerData {
             health: FULL_HEALTH,
             food: FULL_FOOD,
             saturation: START_SATURATION,
+            exhaustion: 0.0,
+            food_tick_timer: 0,
             inventory: PlayerInventory::new(),
             kept: Vec::new(),
         }
@@ -153,6 +157,14 @@ impl WorldFiles {
             health: optional("Health", fresh.health)?.clamp(0.0, FULL_HEALTH),
             saturation: optional("foodSaturationLevel", fresh.saturation)?
                 .clamp(0.0, FULL_FOOD as f32),
+            exhaustion: optional("foodExhaustionLevel", fresh.exhaustion)?.clamp(0.0, 40.0),
+            food_tick_timer: match tag.get("foodTickTimer") {
+                Some(timer) => timer
+                    .as_i32()
+                    .and_then(|t| u32::try_from(t).ok())
+                    .ok_or_else(|| malformed("foodTickTimer"))?,
+                None => fresh.food_tick_timer,
+            },
             food: match tag.get("foodLevel") {
                 Some(level) => level
                     .as_i32()
@@ -233,6 +245,8 @@ impl WorldFiles {
             ("Health", Tag::Float(player.health)),
             ("foodLevel", Tag::Int(player.food as i32)),
             ("foodSaturationLevel", Tag::Float(player.saturation)),
+            ("foodExhaustionLevel", Tag::Float(player.exhaustion)),
+            ("foodTickTimer", Tag::Int(player.food_tick_timer as i32)),
             (
                 "SelectedItemSlot",
                 Tag::Int(i32::from(player.inventory.held_slot())),

@@ -91,6 +91,16 @@ impl Game {
                 count,
             } => self.give(sender, &targets, &item, count),
             Command::Time(action) => Ok(self.time(action)),
+            Command::Difficulty(None) => {
+                Ok(format!("The difficulty is {}", self.difficulty.title()))
+            }
+            Command::Difficulty(Some(difficulty)) => {
+                self.set_difficulty(difficulty);
+                Ok(format!(
+                    "The difficulty has been set to {}",
+                    difficulty.title()
+                ))
+            }
             Command::Kick { target, reason } => {
                 let targets = self.resolve_targets(sender, &target)?;
                 let reason = reason.unwrap_or_else(|| DEFAULT_KICK_REASON.to_owned());

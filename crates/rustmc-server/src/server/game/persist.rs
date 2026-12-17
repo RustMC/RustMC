@@ -184,6 +184,8 @@ impl Game {
             health: player.health.health.max(0.0),
             food: player.health.food,
             saturation: player.health.saturation,
+            exhaustion: player.health.exhaustion,
+            food_tick_timer: player.health.food_tick_timer,
             inventory: player.inventory.clone(),
             kept: player.kept.clone(),
         };

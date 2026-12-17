@@ -11,6 +11,7 @@
 //! Sources: minecraft.wiki `Commands` and the page of each command (syntax
 //! and required permission level), `Permission level`.
 
+use super::hunger::Difficulty;
 use super::speed::SPEED_RANGE;
 use crate::commands::{
     Coordinates3, GameMode as ModeName, MAX_GIVE_COUNT, TICKS_PER_DAY, TIME_DAY, TIME_MIDNIGHT,
@@ -67,6 +68,7 @@ pub enum Command {
         count: u32,
     },
     Time(TimeAction),
+    Difficulty(Option<Difficulty>),
     Kick {
         target: TargetSelector,
         reason: Option<String>,
@@ -89,6 +91,7 @@ impl Command {
             Self::Speed { .. } => "speed",
             Self::Give { .. } => "give",
             Self::Time(_) => "time",
+            Self::Difficulty(_) => "difficulty",
             Self::Kick { .. } => "kick",
             Self::Op(_) => "op",
             Self::Deop(_) => "deop",
@@ -99,7 +102,7 @@ impl Command {
 
 /// Every command name with its required permission level and usage, in the
 /// order `help` lists them. Levels follow the vanilla command pages.
-pub const COMMANDS: [(&str, u8, &str); 13] = [
+pub const COMMANDS: [(&str, u8, &str); 14] = [
     ("help", 0, "/help"),
     ("version", 0, "/version"),
     ("list", 0, "/list"),
@@ -113,6 +116,7 @@ pub const COMMANDS: [(&str, u8, &str); 13] = [
         2,
         "/time set|add <time> | /time query daytime|gametime|day",
     ),
+    ("difficulty", 2, "/difficulty [<peaceful|easy|normal|hard>]"),
     ("kick", 3, "/kick <target> [<reason>]"),
     ("op", 3, "/op <player>"),
     ("deop", 3, "/deop <player>"),
@@ -195,6 +199,10 @@ pub fn parse(input: &str) -> Result<Command, String> {
             "day" => TimeQuery::Day,
             _ => return Err(usage()),
         })),
+        ("difficulty", []) => Command::Difficulty(None),
+        ("difficulty", [value]) => {
+            Command::Difficulty(Some(Difficulty::parse(value).ok_or_else(usage)?))
+        }
         ("kick", [target, reason @ ..]) => Command::Kick {
             target: selector(target)?,
             reason: (!reason.is_empty()).then(|| reason.join(" ")),

@@ -539,6 +539,7 @@ impl Game {
             self.drop_block_loot(id, pos, old_state);
         }
         self.wear_held_tool(id, base_block);
+        self.add_break_exhaustion(id);
     }
 
     /// Applies tool durability wear after breaking `base_block` in Survival,

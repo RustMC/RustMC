@@ -130,6 +130,7 @@ fn every_command_has_the_level_listed_for_its_name() {
         "speed 2",
         "give @s stone",
         "time query day",
+        "difficulty hard",
         "kick Alex",
         "op Alex",
         "deop Alex",

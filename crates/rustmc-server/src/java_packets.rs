@@ -108,6 +108,7 @@ pub mod play {
         pub const BLOCK_CHANGED_ACK: u32 = 4;
         pub const BLOCK_DESTRUCTION: u32 = 5;
         pub const BLOCK_UPDATE: u32 = 8;
+        pub const CHANGE_DIFFICULTY: u32 = 10;
         pub const CHUNK_BATCH_FINISHED: u32 = 11;
         pub const CHUNK_BATCH_START: u32 = 12;
         pub const COMMANDS: u32 = 16;
