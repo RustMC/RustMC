@@ -82,6 +82,8 @@ pub struct BlockTable {
     flags: Vec<u16>,
     /// Light emitted (high nibble) and absorbed (low nibble) per state.
     light: Vec<u8>,
+    /// Directional 6-face light occlusion for partial blocks (slabs, stairs, etc.).
+    occlusion: Vec<crate::worldgen::light::occlusion::FaceOcclusion>,
     tags: BlockTags,
 }
 
@@ -109,6 +111,7 @@ impl BlockTable {
             owner: vec![0; count],
             flags: vec![0; count],
             light: vec![0; count],
+            occlusion: vec![crate::worldgen::light::occlusion::FaceOcclusion::NONE; count],
             tags,
         };
         for (name, block) in object {
@@ -187,8 +190,14 @@ impl BlockTable {
         for offset in 0..states.len() {
             let state = first + offset as State;
             let key = self.key(state);
-            self.flags[usize::from(state)] = self.classify(name, &key);
+            let flags = self.classify(name, &key);
+            self.flags[usize::from(state)] = flags;
             self.light[usize::from(state)] = self.light_class(name, state);
+            self.occlusion[usize::from(state)] = if flags & FLAG_OPAQUE != 0 {
+                crate::worldgen::light::occlusion::FaceOcclusion::NONE
+            } else {
+                crate::worldgen::light::occlusion::FaceOcclusion::for_block_state(name, &key)
+            };
         }
         Ok(())
     }
@@ -221,7 +230,11 @@ impl BlockTable {
         );
         let solid = crate::vanilla::feature::is_legacy_solid(name, &self.tags);
         set(FLAG_SOLID, solid);
-        set(FLAG_OPAQUE, solid && is_full_opaque(name, key));
+        let full_snow = name == "minecraft:snow" && key.contains("layers=8");
+        set(
+            FLAG_OPAQUE,
+            (solid && is_full_opaque(name, key)) || full_snow,
+        );
         set(
             FLAG_OCEAN_FLOOR,
             HeightmapKind::OceanFloor.matches_block(key, &self.tags),
@@ -558,6 +571,12 @@ impl BlockTable {
     #[inline]
     pub fn emission(&self, state: State) -> u8 {
         self.light[usize::from(state)] >> 4
+    }
+
+    /// Directional face occlusion of `state` (`NONE` for full cubes and open blocks).
+    #[inline]
+    pub fn occlusion(&self, state: State) -> crate::worldgen::light::occlusion::FaceOcclusion {
+        self.occlusion[usize::from(state)]
     }
 }
 

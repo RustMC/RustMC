@@ -1680,3 +1680,26 @@ A script sent the same random clicks to the official 26.3 server and to RustMC:
 and 60 clicks, a third of them on the result. After every click both servers
 sent the whole window. All 47 slots were equal after each of 1,870 clicks
 (seed 7). Creative players may also put items straight into the grid.
+
+## Directional light occlusion for slabs, stairs, and partial blocks (17 December 2026)
+
+Measured directly on the official Java 26.3 server by building enclosed stone
+chambers in chunk `(0, 0)` with sky light above or glowstone outside each of
+the six cardinal faces and reading the resulting `level_chunk_with_light`
+packets:
+
+- **2x2 quadrant face-union rule.** Light stepping from block `A` to adjacent
+  block `B` in direction `dir` is blocked iff the union of `A`'s outgoing face
+  and `B`'s incoming face covers the full `1x1` square (`4/4` quadrants in
+  shared world coordinates). Verified across single blocks and adjacent pairs
+  (e.g., `bottom` slab beside `top` slab seals horizontally while two `bottom`
+  slabs stay open; complementary stairs and `farmland`/`dirt_path` beside `top`
+  slabs seal horizontally).
+- **Snow layers.** Measured live on official 26.3 across `snow[layers=1..=8]`:
+  layers `1..=7` occlude only the full downward face and remain open sideways
+  even beside a `top` slab; `snow[layers=8]` is full opaque.
+- **Comparison.** Compared `796` sky/block probe cells across `71` cases (`53`
+  single blocks covering all 40 `oak_stairs` `half x facing x shape` states,
+  5 `stone_slab` states including waterlogged, and `snow[layers=1..=8]`, plus
+  `18` horizontal/vertical adjacent pairs including `farmland` and `dirt_path`
+  with air above): **796 / 796 matched (0 differences)**.

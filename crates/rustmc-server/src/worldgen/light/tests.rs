@@ -33,12 +33,18 @@ impl Reference {
         for x in 0..SIDE {
             for z in 0..SIDE {
                 let mut direct = true;
+                let mut above_shape = occlusion::FaceOcclusion::NONE;
                 for row in (0..ROWS).rev() {
                     let here = state(x, row, z);
+                    let here_shape = blocks.occlusion(here);
+                    if above_shape.blocks_step(here_shape, occlusion::Dir::Down) {
+                        direct = false;
+                    }
                     direct &= blocks.opacity(here) == 0;
                     sky[at(x, row, z)] = if direct { 15 } else { 0 };
                     block[at(x, row, z)] = blocks.emission(here);
                     states[at(x, row, z)] = here;
+                    above_shape = here_shape;
                 }
             }
         }
@@ -48,8 +54,12 @@ impl Reference {
             while let Some(index) = queue.pop_front() {
                 let (x, z) = (index % SIDE, index / SIDE % SIDE);
                 let row = index / SIDE / SIDE;
-                let mut visit = |inside: bool, next: usize| {
+                let from_shape = blocks.occlusion(states[index]);
+                let mut visit = |inside: bool, next: usize, dir: occlusion::Dir| {
                     if !inside || blocks.is_opaque(states[next]) {
+                        return;
+                    }
+                    if from_shape.blocks_step(blocks.occlusion(states[next]), dir) {
                         return;
                     }
                     let cost = blocks.opacity(states[next]).max(1);
@@ -59,12 +69,16 @@ impl Reference {
                         queue.push_back(next);
                     }
                 };
-                visit(x > 0, index.wrapping_sub(1));
-                visit(x < SIDE - 1, index + 1);
-                visit(z > 0, index.wrapping_sub(SIDE));
-                visit(z < SIDE - 1, index + SIDE);
-                visit(row > 0, index.wrapping_sub(SIDE * SIDE));
-                visit(row < ROWS - 1, index + SIDE * SIDE);
+                visit(x > 0, index.wrapping_sub(1), occlusion::Dir::West);
+                visit(x < SIDE - 1, index + 1, occlusion::Dir::East);
+                visit(z > 0, index.wrapping_sub(SIDE), occlusion::Dir::North);
+                visit(z < SIDE - 1, index + SIDE, occlusion::Dir::South);
+                visit(
+                    row > 0,
+                    index.wrapping_sub(SIDE * SIDE),
+                    occlusion::Dir::Down,
+                );
+                visit(row < ROWS - 1, index + SIDE * SIDE, occlusion::Dir::Up);
             }
         }
         Self { sky, block }
@@ -202,6 +216,240 @@ fn empty_and_full_worlds_have_no_nibbles() {
         Layer::Empty
     );
     assert_eq!(light_of(&blocks, AIR, scratch).sky_at(0, MAX_Y, 0), 15);
+}
+
+#[test]
+fn slabs_stairs_farmland_and_snow_match_reference_in_random_volumes() {
+    let report = serde_json::json!({
+        "minecraft:air": {"states": [{"id": 0, "default": true}]},
+        "minecraft:stone": {"states": [{"id": 1, "default": true}]},
+        "minecraft:glowstone": {"states": [{"id": 2, "default": true}]},
+        "minecraft:stone_slab": {"states": [
+            {"id": 3, "properties": {"type": "bottom", "waterlogged": "false"}, "default": true},
+            {"id": 4, "properties": {"type": "top", "waterlogged": "false"}},
+            {"id": 5, "properties": {"type": "double", "waterlogged": "false"}},
+            {"id": 6, "properties": {"type": "bottom", "waterlogged": "true"}}
+        ]},
+        "minecraft:oak_stairs": {"states": [
+            {"id": 7, "properties": {"facing": "north", "half": "bottom", "shape": "straight", "waterlogged": "false"}, "default": true},
+            {"id": 8, "properties": {"facing": "east", "half": "bottom", "shape": "straight", "waterlogged": "false"}},
+            {"id": 9, "properties": {"facing": "east", "half": "top", "shape": "straight", "waterlogged": "false"}},
+            {"id": 10, "properties": {"facing": "east", "half": "bottom", "shape": "inner_left", "waterlogged": "false"}},
+            {"id": 11, "properties": {"facing": "east", "half": "bottom", "shape": "outer_left", "waterlogged": "false"}},
+            {"id": 12, "properties": {"facing": "north", "half": "top", "shape": "straight", "waterlogged": "false"}}
+        ]},
+        "minecraft:farmland": {"states": [{"id": 13, "default": true}]},
+        "minecraft:dirt_path": {"states": [{"id": 14, "default": true}]},
+        "minecraft:snow": {"states": [
+            {"id": 15, "properties": {"layers": "1"}, "default": true},
+            {"id": 16, "properties": {"layers": "4"}},
+            {"id": 17, "properties": {"layers": "8"}}
+        ]}
+    });
+    let blocks = BlockTable::from_report(&report, BlockTags::default()).expect("table");
+    let scratch = &mut LightScratch::new();
+    let mut rng = Random(0x2026_0317);
+    let palette: [State; 18] = std::array::from_fn(|i| i as State);
+    for round in 0..8 {
+        let mut around = filled(AIR);
+        for chunk in &mut around {
+            for row in 60..72 {
+                for z in 0..16 {
+                    for x in 0..16 {
+                        let pick = rng.below(24) as usize;
+                        chunk[cell(x, row, z)] = if pick < palette.len() {
+                            palette[pick]
+                        } else {
+                            AIR
+                        };
+                    }
+                }
+            }
+        }
+        check(&blocks, &around, scratch, &format!("partial round {round}"));
+    }
+}
+
+#[test]
+#[ignore = "needs RUSTMC_VANILLA_DATA and RUSTMC_LIGHT_OFFICIAL json from official 26.3"]
+fn matches_official_26_3_slab_stair_light_chambers() {
+    let blocks = vanilla_table();
+    let path = std::env::var("RUSTMC_LIGHT_OFFICIAL").expect("set RUSTMC_LIGHT_OFFICIAL");
+    let doc: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).expect("read")).expect("json");
+    let scratch = &mut LightScratch::new();
+
+    let state_of = |key: &str| -> State {
+        blocks
+            .parse(&serde_json::Value::String(key.to_owned()))
+            .unwrap_or_else(|e| panic!("parse {key}: {e}"))
+    };
+
+    let stone = state_of("minecraft:stone");
+    let glow = state_of("minecraft:glowstone");
+
+    let build_base = || -> Vec<Vec<State>> {
+        let mut around = filled(AIR);
+        let c = &mut around[4];
+        let mut fill = |x1: usize, y1: i32, z1: usize, x2: usize, y2: i32, z2: usize, s: State| {
+            for y in y1..=y2 {
+                let row = (y - MIN_Y) as usize;
+                for z in z1..=z2 {
+                    for x in x1..=x2 {
+                        c[cell(x, row, z)] = s;
+                    }
+                }
+            }
+        };
+        // 0: sky down
+        fill(0, 100, 0, 2, 102, 2, stone);
+        fill(1, 101, 1, 1, 101, 1, AIR);
+        // 1: blk down
+        fill(4, 100, 0, 6, 102, 2, stone);
+        fill(5, 101, 1, 5, 101, 1, AIR);
+        fill(5, 103, 1, 5, 103, 1, glow);
+        // 2: blk up
+        fill(8, 101, 0, 10, 103, 2, stone);
+        fill(9, 102, 1, 9, 102, 1, AIR);
+        fill(9, 100, 1, 9, 100, 1, glow);
+        // 3: blk West -> East
+        fill(1, 100, 4, 4, 102, 6, stone);
+        fill(2, 101, 5, 3, 101, 5, AIR);
+        fill(0, 101, 5, 0, 101, 5, glow);
+        // 4: blk East -> West
+        fill(6, 100, 4, 9, 102, 6, stone);
+        fill(7, 101, 5, 8, 101, 5, AIR);
+        fill(10, 101, 5, 10, 101, 5, glow);
+        // 5: blk North -> South
+        fill(0, 100, 9, 2, 102, 12, stone);
+        fill(1, 101, 10, 1, 101, 11, AIR);
+        fill(1, 101, 8, 1, 101, 8, glow);
+        // 6: blk South -> North
+        fill(4, 100, 9, 6, 102, 12, stone);
+        fill(5, 101, 10, 5, 101, 11, AIR);
+        fill(5, 101, 13, 5, 101, 13, glow);
+        around
+    };
+
+    let single_slots: [(usize, i32, usize); 7] = [
+        (1, 102, 1),
+        (5, 102, 1),
+        (9, 101, 1),
+        (1, 101, 5),
+        (9, 101, 5),
+        (1, 101, 9),
+        (5, 101, 12),
+    ];
+    let single_probes: [(usize, i32, usize); 14] = [
+        (1, 102, 1),
+        (1, 101, 1),
+        (5, 102, 1),
+        (5, 101, 1),
+        (9, 101, 1),
+        (9, 102, 1),
+        (1, 101, 5),
+        (2, 101, 5),
+        (9, 101, 5),
+        (8, 101, 5),
+        (1, 101, 9),
+        (1, 101, 10),
+        (5, 101, 12),
+        (5, 101, 11),
+    ];
+
+    let mut checked = 0usize;
+    let mut diffs = Vec::new();
+    for entry in doc["single"].as_array().expect("single") {
+        let blk_name = entry["block"].as_str().expect("block");
+        let st = state_of(blk_name);
+        let mut around = build_base();
+        for &(x, y, z) in &single_slots {
+            around[4][cell(x, (y - MIN_Y) as usize, z)] = st;
+        }
+        let lit = light(
+            &blocks,
+            std::array::from_fn(|i| around[i].as_slice()),
+            scratch,
+        );
+        let expected = entry["probes"].as_array().expect("probes");
+        for (idx, &(x, y, z)) in single_probes.iter().enumerate() {
+            let exp_sky = expected[idx][0].as_u64().expect("sky") as u8;
+            let exp_blk = expected[idx][1].as_u64().expect("blk") as u8;
+            let got = (lit.sky_at(x, y, z), lit.block_at(x, y, z));
+            checked += 1;
+            if got != (exp_sky, exp_blk) {
+                diffs.push(format!(
+                    "single {blk_name} probe[{idx}] ({x},{y},{z}): official=({exp_sky},{exp_blk}) rustmc={got:?}"
+                ));
+            }
+        }
+    }
+
+    for entry in doc["pairs"].as_array().expect("pairs") {
+        let kind = entry["kind"].as_str().expect("kind");
+        let b1 = entry["b1"].as_str().expect("b1");
+        let b2 = entry["b2"].as_str().expect("b2");
+        let mut around = filled(AIR);
+        let c = &mut around[4];
+        let mut fill = |x1: usize, y1: i32, z1: usize, x2: usize, y2: i32, z2: usize, s: State| {
+            for y in y1..=y2 {
+                let row = (y - MIN_Y) as usize;
+                for z in z1..=z2 {
+                    for x in x1..=x2 {
+                        c[cell(x, row, z)] = s;
+                    }
+                }
+            }
+        };
+        let probes: [(usize, i32, usize); 3] = if kind == "horiz" {
+            fill(8, 100, 9, 10, 102, 11, stone);
+            fill(9, 101, 10, 9, 101, 10, AIR);
+            fill(12, 101, 10, 12, 101, 10, glow);
+            fill(11, 101, 10, 11, 101, 10, state_of(b1));
+            fill(10, 101, 10, 10, 101, 10, state_of(b2));
+            [(11, 101, 10), (10, 101, 10), (9, 101, 10)]
+        } else if kind == "vert_sky" {
+            fill(0, 100, 0, 2, 102, 2, stone);
+            fill(1, 101, 1, 1, 101, 1, AIR);
+            fill(1, 102, 1, 1, 102, 1, state_of(b1));
+            [(1, 103, 1), (1, 102, 1), (1, 101, 1)]
+        } else {
+            fill(12, 100, 1, 14, 103, 3, stone);
+            fill(13, 101, 2, 13, 101, 2, AIR);
+            fill(13, 104, 2, 13, 104, 2, glow);
+            fill(13, 103, 2, 13, 103, 2, state_of(b1));
+            fill(13, 102, 2, 13, 102, 2, state_of(b2));
+            [(13, 103, 2), (13, 102, 2), (13, 101, 2)]
+        };
+        let lit = light(
+            &blocks,
+            std::array::from_fn(|i| around[i].as_slice()),
+            scratch,
+        );
+        let expected = entry["probes"].as_array().expect("probes");
+        for (idx, &(x, y, z)) in probes.iter().enumerate() {
+            let exp_sky = expected[idx][0].as_u64().expect("sky") as u8;
+            let exp_blk = expected[idx][1].as_u64().expect("blk") as u8;
+            let got = (lit.sky_at(x, y, z), lit.block_at(x, y, z));
+            checked += 1;
+            if got != (exp_sky, exp_blk) {
+                diffs.push(format!(
+                    "pair({kind}) {b1} + {b2} probe[{idx}] ({x},{y},{z}): official=({exp_sky},{exp_blk}) rustmc={got:?}"
+                ));
+            }
+        }
+    }
+
+    let total_cases =
+        doc["single"].as_array().map_or(0, Vec::len) + doc["pairs"].as_array().map_or(0, Vec::len);
+    eprintln!(
+        "Official 26.3 light comparison: {checked} probe cells across {total_cases} cases, {} differed",
+        diffs.len()
+    );
+    for d in diffs.iter().take(25) {
+        eprintln!("  DIFF {d}");
+    }
+    assert!(diffs.is_empty(), "{} light mismatches", diffs.len());
 }
 
 fn light_of(blocks: &BlockTable, state: State, scratch: &mut LightScratch) -> ChunkLight {
