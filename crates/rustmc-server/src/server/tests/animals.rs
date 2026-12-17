@@ -241,9 +241,11 @@ fn cow_walks_follows_wheat_breeds_milks_and_drops_loot() {
         .iter()
         .filter(|p| p.id == play::clientbound::ENTITY_POSITION_SYNC)
         .filter_map(|p| {
-            let (eid, n) = read_varint(&p.body).ok()??;
+            let (eid, n1) = read_varint(&p.body).ok()??;
+            let (_path, n2) = read_varint(&p.body[n1..]).ok()??;
+            let off = n1 + n2;
             (eid as i32 == cow1_eid)
-                .then(|| f64::from_be_bytes(p.body[n..n + 8].try_into().expect("x")))
+                .then(|| f64::from_be_bytes(p.body[off..off + 8].try_into().expect("x")))
         })
         .next_back()
         .expect("cow moved");

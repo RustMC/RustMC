@@ -123,18 +123,15 @@ pub(super) fn cow_spawn_packets(cow: &Cow, entity_type: i32) -> Option<[Packet; 
 }
 
 pub(super) fn cow_movement_packets(cow: &Cow) -> [Packet; 2] {
-    let mut pos_body = Vec::with_capacity(64);
+    let mut pos_body = Vec::with_capacity(40);
     put_varint(cow.entity_id as u32, &mut pos_body);
+    put_varint(PATH_LINEAR, &mut pos_body);
     for coord in cow.position {
         pos_body.extend(coord.to_be_bytes());
-    }
-    for delta in cow.velocity {
-        pos_body.extend(delta.to_be_bytes());
     }
     pos_body.extend(cow.yaw.to_be_bytes());
     pos_body.extend(cow.pitch.to_be_bytes());
     pos_body.push(u8::from(cow.on_ground));
-    put_varint(PATH_LINEAR, &mut pos_body);
 
     let mut head_body = Vec::new();
     put_varint(cow.entity_id as u32, &mut head_body);
@@ -232,5 +229,36 @@ mod tests {
         let mut atk = Vec::new();
         put_varint(99, &mut atk);
         assert_eq!(decode_attack(&atk), Some(99));
+
+        // Verify 26.3 Entity Position Sync layout matches real client:
+        // eid:VarInt + path:VarInt(0) + xyz(24) + yaw(4) + pitch(4) + on_ground(1) = 35 bytes.
+        let cow = Cow {
+            entity_id: 7,
+            uuid: [0; 16],
+            position: [1.5, 64.0, -2.5],
+            velocity: [0.1, 0.2, 0.3],
+            yaw: 90.0,
+            pitch: 0.0,
+            on_ground: true,
+            health: COW_MAX_HEALTH,
+            age: 0,
+            in_love_ticks: 0,
+            breed_cooldown: 0,
+            mate_ticks: 0,
+            hurt_ticks: 0,
+            panic_ticks: 0,
+            panic_dir: [1.0, 0.0],
+            dying_ticks: None,
+            wander_target: None,
+            idle_ticks: 0,
+            ambient_ticks: 100,
+            moved: true,
+            meta_dirty: false,
+        };
+        let [pos_pkt, head_pkt] = cow_movement_packets(&cow);
+        assert_eq!(pos_pkt.body.len(), 1 + 1 + 24 + 4 + 4 + 1);
+        assert_eq!(pos_pkt.body[0], 7);
+        assert_eq!(pos_pkt.body[1], 0); // PATH_LINEAR
+        assert_eq!(head_pkt.body.len(), 2);
     }
 }
