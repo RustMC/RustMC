@@ -19,8 +19,8 @@
 
 use std::sync::Arc;
 
-use super::blocks::within_reach;
 use super::later::Action;
+use super::reach::{ReachTarget, can_reach_block};
 use super::{Game, reason};
 use crate::discovery_java::actions::UseItemOn;
 use crate::java_packets::play::clientbound;
@@ -401,7 +401,18 @@ impl Game {
         if player.sneaking && holding_anything {
             return false;
         }
-        if !within_reach(player.position, player.game_mode, action.pos) {
+        if !can_reach_block(
+            player.position,
+            player.sneaking,
+            player.game_mode,
+            ReachTarget {
+                pos: action.pos,
+                face: Some(action.face),
+                cursor: Some([action.cursor_x, action.cursor_y, action.cursor_z]),
+                strict_face: false,
+            },
+            |x, y, z| self.occludes_reach_at(x, y, z),
+        ) {
             return false;
         }
         let yaw = player.yaw;

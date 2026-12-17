@@ -7,20 +7,23 @@
 //! Done: creative inventory slots and the held hotbar slot; breaking
 //! (instantly in creative, on finished digging in survival); placing the held
 //! block item against the clicked face of an existing block into air, within
-//! reach and not inside a player; survival placement uses up the item; Block Update to every
+//! reach, with clear line-of-sight (no reaching through walls, #174), and not
+//! inside a player; survival placement uses up the item; Block Update to every
 //! player who has the chunk and Block Changed Ack to the actor.
 //! Not done: dig times and tool rules (survival basics phase), placement
 //! states such as stair facing (the block's default state is placed),
-//! replacing grass and other replaceable blocks, items that place a block of
-//! another name, and a check that
-//! nothing stands between the player and the block: a modified client can act
-//! through walls within reach.
+//! replacing grass and other replaceable blocks, and items that place a block
+//! of another name.
 //!
 //! Sources: minecraft.wiki `Java Edition protocol/Packets` (Player Action,
 //! Use Item On, Set Creative Mode Slot, Set Held Item, Block Update,
 //! Acknowledge Block Change); `Attribute` (`block_interaction_range` 4.5,
 //! plus 0.5 in Creative); `Player` (eye height 1.62, hitbox 0.6 × 1.8).
 
+pub use super::reach::EYE_HEIGHT;
+#[cfg(test)]
+pub use super::reach::within_reach;
+use super::reach::{self, ReachTarget, can_reach_block};
 use super::{Game, Player};
 use crate::chunk_adapter::StateKind;
 use crate::discovery_java::actions::{
@@ -35,15 +38,6 @@ use crate::server::world::view::chunk_of;
 use crate::storage::journal::BlockEdit;
 use crate::world::inventory::{CreativeChange, HOTBAR_SLOTS, OFF_HAND_SLOT};
 
-/// Eye height of a standing player.
-pub const EYE_HEIGHT: f64 = 1.62;
-/// Default `block_interaction_range` attribute.
-pub const SURVIVAL_REACH: f64 = 4.5;
-/// Creative mode adds 0.5 to the interaction range.
-pub const CREATIVE_REACH: f64 = 5.0;
-/// Extra distance allowed for the player moving between the click and the
-/// server applying it; a RustMC choice, not a vanilla value.
-pub const REACH_ALLOWANCE: f64 = 1.0;
 /// Player hitbox width and height.
 pub const PLAYER_WIDTH: f64 = 0.6;
 pub const PLAYER_HEIGHT: f64 = 1.8;
@@ -67,21 +61,6 @@ fn neighbour((x, y, z): (i32, i32, i32), face: u32) -> Option<(i32, i32, i32)> {
         5 => (x + 1, y, z),
         _ => return None,
     })
-}
-
-pub(super) fn within_reach(
-    position: [f64; 3],
-    game_mode: GameMode,
-    (x, y, z): (i32, i32, i32),
-) -> bool {
-    let reach = match game_mode {
-        GameMode::Creative => CREATIVE_REACH,
-        _ => SURVIVAL_REACH,
-    } + REACH_ALLOWANCE;
-    let eye = [position[0], position[1] + EYE_HEIGHT, position[2]];
-    let centre = [f64::from(x) + 0.5, f64::from(y) + 0.5, f64::from(z) + 0.5];
-    let distance_sq: f64 = eye.iter().zip(centre).map(|(a, b)| (a - b) * (a - b)).sum();
-    distance_sq <= reach * reach
 }
 
 /// Whether a block cell overlaps a player's hitbox.
@@ -203,8 +182,19 @@ impl Game {
         }
         let air = self.source.tables.air_state();
         let current = self.store.block(action.pos.0, action.pos.1, action.pos.2);
-        let allowed = within_reach(player.position, player.game_mode, action.pos)
-            && current.is_some_and(|state| self.source.tables.kind(state) != Some(StateKind::Air));
+        let allowed = can_reach_block(
+            player.position,
+            player.sneaking,
+            player.game_mode,
+            ReachTarget {
+                pos: action.pos,
+                face: Some(u32::from(action.face)),
+                cursor: None,
+                strict_face: false,
+            },
+            |x, y, z| self.occludes_reach_at(x, y, z),
+        ) && current
+            .is_some_and(|state| self.source.tables.kind(state) != Some(StateKind::Air));
         let survival = player.game_mode == GameMode::Survival;
         let broken = self.resolve(id, action.pos, allowed.then_some(air), action.sequence);
         if broken
@@ -257,7 +247,18 @@ impl Game {
             && state.is_some()
             && clicked
             && free
-            && within_reach(player.position, player.game_mode, action.pos)
+            && can_reach_block(
+                player.position,
+                player.sneaking,
+                player.game_mode,
+                ReachTarget {
+                    pos: action.pos,
+                    face: Some(action.face),
+                    cursor: Some([action.cursor_x, action.cursor_y, action.cursor_z]),
+                    strict_face: true,
+                },
+                |x, y, z| self.occludes_reach_at(x, y, z),
+            )
             && !self
                 .players
                 .values()
@@ -292,6 +293,18 @@ impl Game {
             }
         }
         changed
+    }
+
+    /// Whether the loaded block at `(x, y, z)` fills the full cube and blocks
+    /// reach line-of-sight.
+    pub(super) fn occludes_reach_at(&self, x: i32, y: i32, z: i32) -> bool {
+        let Some(state) = self.store.block(x, y, z) else {
+            return false;
+        };
+        let Some(name) = self.source.tables.state_name(state) else {
+            return self.source.tables.kind(state) != Some(StateKind::Air);
+        };
+        reach::occludes_reach(name)
     }
 
     /// Changes one block: the journal, the store and every viewer. An edit

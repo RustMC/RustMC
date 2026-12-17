@@ -17,13 +17,13 @@ fn neighbours_follow_the_protocol_face_order() {
 #[test]
 fn reach_is_longer_in_creative_and_measured_from_the_eyes() {
     let feet = [0.5, 64.0, 0.5];
-    // Block centre about 5.7 blocks from the eyes: beyond survival reach
-    // (4.5 + 1.0 allowance), within creative reach (5.0 + 1.0).
-    let target = (5, 67, 2);
-    assert!(!within_reach(feet, GameMode::Survival, target));
-    assert!(within_reach(feet, GameMode::Creative, target));
-    assert!(within_reach(feet, GameMode::Survival, (0, 63, 0)));
-    assert!(!within_reach(feet, GameMode::Creative, (0, 50, 0)));
+    // Closest point on block AABB is ~5.86 blocks from standing eyes: beyond
+    // survival reach (4.5 + 1.0 allowance), within creative reach (5.0 + 1.0).
+    let target = (6, 67, 2);
+    assert!(!within_reach(feet, false, GameMode::Survival, target));
+    assert!(within_reach(feet, false, GameMode::Creative, target));
+    assert!(within_reach(feet, false, GameMode::Survival, (0, 63, 0)));
+    assert!(!within_reach(feet, false, GameMode::Creative, (0, 50, 0)));
 }
 
 #[test]

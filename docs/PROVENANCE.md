@@ -1680,3 +1680,26 @@ A script sent the same random clicks to the official 26.3 server and to RustMC:
 and 60 clicks, a third of them on the result. After every click both servers
 sent the whole window. All 47 slots were equal after each of 1,870 clicks
 (seed 7). Creative players may also put items straight into the grid.
+
+## Block reach distance and wall line-of-sight (17 December 2026)
+
+Measured directly on the official Java 26.3 server with a test client sending
+`player_action` and `use_item_on` packets:
+
+- **AABB reach boundaries.** With a target block at `(10, 101, 5)` and player
+  standing on `y = 100`, Survival accepted `x = 4.51` (distance `5.49` to AABB)
+  and rejected `x = 4.49` (`5.51`); Creative accepted `x = 4.01` (`5.99`) and
+  rejected `x = 3.99` (`6.01`). This confirms Euclidean distance from the eye
+  to the target's unit AABB against `block_interaction_range + 1.0` (`5.5`
+  Survival, `6.0` Creative).
+- **Sneaking eye height.** Overhead target at `y = 107` from `y = 100` was
+  reachable while standing (`eye = 101.62`, distance `5.38`) and rejected while
+  sneaking (`eye = 101.27`, distance `5.73`), while `y = 106` succeeded while
+  sneaking.
+- **Line-of-sight enforcement (#174).** Official 26.3 does not perform a
+  server-side wall raycast (a modified client can break or place blocks behind
+  a 3x3 stone wall within distance). RustMC adds an independent 3D voxel DDA
+  line-of-sight guard (`server/game/reach.rs`) blocking break, place (including
+  back-face clicks on wall blocks), and switchable-block toggles through full
+  cubes, while permitting legitimate corner peeks and clicks through partial
+  blocks (slabs, stairs, fences, panes, doors, torches, plants, fluids).
