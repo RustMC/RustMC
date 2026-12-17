@@ -10,6 +10,7 @@
 //! Not done: movement validation and block play (D), chat and commands (E).
 
 mod about;
+mod animals;
 mod blocks;
 mod chat;
 mod clicks;
@@ -149,8 +150,10 @@ pub struct Game {
     loot: Option<LootTables>,
     recipes: Option<Recipes>,
     drops: HashMap<i32, drops::Dropped>,
+    cows: HashMap<i32, animals::Cow>,
     later: later::Later,
     item_entity_type: Option<u32>,
+    cow_entity_type: Option<u32>,
     random: RandomSource,
     players: HashMap<ConnectionId, Player>,
     next_entity_id: i32,
@@ -221,8 +224,10 @@ impl Game {
             loot: rules.loot,
             recipes: rules.recipes,
             drops: HashMap::new(),
+            cows: HashMap::new(),
             later: later::Later::default(),
             item_entity_type: ids.entity_type_id(drops::ITEM_ENTITY_TYPE),
+            cow_entity_type: ids.entity_type_id(animals::COW_ENTITY_TYPE),
             random: RandomSource::from_world_seed(level.seed as u64),
             ids,
             dynamic_ids,
@@ -423,6 +428,8 @@ impl Game {
             serverbound::CONTAINER_CLICK => Some(self.container_click(id, body)),
             serverbound::CONTAINER_CLOSE => Some(self.container_close(id, body)),
             serverbound::USE_ITEM => Some(self.use_item(id, body)),
+            serverbound::INTERACT => Some(self.interact_entity(id, body)),
+            serverbound::ATTACK => Some(self.attack_entity(id, body)),
             serverbound::CHAT => Some(self.chat(id, body)),
             serverbound::CLIENT_COMMAND => Some(self.client_command(id, body)),
             serverbound::CHAT_COMMAND | serverbound::CHAT_COMMAND_SIGNED => {
@@ -523,6 +530,7 @@ impl Game {
         }
         self.track_players();
         self.tick_drops();
+        self.tick_animals();
         self.tick_later();
         self.tick_health();
         if tick.is_multiple_of(self.config.autosave_interval_seconds * TICKS_PER_SECOND) {

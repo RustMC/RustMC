@@ -124,7 +124,7 @@ fn teleport(name: &'static str) -> Node {
 
 /// Every command, in the order `help` lists them.
 fn all() -> Vec<Node> {
-    use Parser::{GameMode, Item, Message, OnePlayer, Players, Profile, Time};
+    use Parser::{GameMode, Item, Location, Message, OnePlayer, Players, Profile, Time};
     let time_of_day = ["day", "noon", "night", "midnight"].map(|name| word(name, vec![]));
     let questions = ["daytime", "gametime", "day"].map(|name| word(name, vec![]));
     let mut set: Vec<Node> = time_of_day.into();
@@ -175,6 +175,13 @@ fn all() -> Vec<Node> {
                 word("set", set),
                 word("add", vec![argument("time", Time, vec![])]),
                 word("query", questions.into()),
+            ],
+        ),
+        word(
+            "summon",
+            vec![
+                word("cow", vec![argument("pos", Location, vec![])]).or_end(),
+                word("minecraft:cow", vec![argument("pos", Location, vec![])]).or_end(),
             ],
         ),
         word(

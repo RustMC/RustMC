@@ -72,6 +72,7 @@ pub mod configuration {
 pub mod play {
     pub mod serverbound {
         pub const ACCEPT_TELEPORTATION: u32 = 0;
+        pub const ATTACK: u32 = 1;
         pub const CHAT_ACK: u32 = 6;
         pub const CHAT_COMMAND: u32 = 7;
         pub const CHAT_COMMAND_SIGNED: u32 = 8;
@@ -84,6 +85,7 @@ pub mod play {
         pub const CONTAINER_CLICK: u32 = 18;
         pub const CONTAINER_CLOSE: u32 = 19;
         pub const CUSTOM_PAYLOAD: u32 = 22;
+        pub const INTERACT: u32 = 26;
         pub const KEEP_ALIVE: u32 = 28;
         pub const MOVE_PLAYER_POS: u32 = 30;
         pub const MOVE_PLAYER_POS_ROT: u32 = 31;
@@ -113,11 +115,13 @@ pub mod play {
         pub const CONTAINER_SET_CONTENT: u32 = 18;
         pub const CONTAINER_SET_DATA: u32 = 19;
         pub const CONTAINER_SET_SLOT: u32 = 20;
+        pub const DAMAGE_EVENT: u32 = 25;
         pub const DISCONNECT: u32 = 32;
         pub const ENTITY_EVENT: u32 = 34;
         pub const ENTITY_POSITION_SYNC: u32 = 35;
         pub const FORGET_LEVEL_CHUNK: u32 = 38;
         pub const GAME_EVENT: u32 = 39;
+        pub const HURT_ANIMATION: u32 = 43;
         pub const KEEP_ALIVE: u32 = 45;
         pub const LEVEL_CHUNK_WITH_LIGHT: u32 = 46;
         pub const LOGIN: u32 = 50;

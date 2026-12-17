@@ -67,6 +67,10 @@ pub enum Command {
         count: u32,
     },
     Time(TimeAction),
+    Summon {
+        entity: String,
+        position: Option<Coordinates3>,
+    },
     Kick {
         target: TargetSelector,
         reason: Option<String>,
@@ -89,6 +93,7 @@ impl Command {
             Self::Speed { .. } => "speed",
             Self::Give { .. } => "give",
             Self::Time(_) => "time",
+            Self::Summon { .. } => "summon",
             Self::Kick { .. } => "kick",
             Self::Op(_) => "op",
             Self::Deop(_) => "deop",
@@ -99,7 +104,7 @@ impl Command {
 
 /// Every command name with its required permission level and usage, in the
 /// order `help` lists them. Levels follow the vanilla command pages.
-pub const COMMANDS: [(&str, u8, &str); 13] = [
+pub const COMMANDS: [(&str, u8, &str); 14] = [
     ("help", 0, "/help"),
     ("version", 0, "/version"),
     ("list", 0, "/list"),
@@ -113,6 +118,7 @@ pub const COMMANDS: [(&str, u8, &str); 13] = [
         2,
         "/time set|add <time> | /time query daytime|gametime|day",
     ),
+    ("summon", 2, "/summon <entity> [<x> <y> <z>]"),
     ("kick", 3, "/kick <target> [<reason>]"),
     ("op", 3, "/op <player>"),
     ("deop", 3, "/deop <player>"),
@@ -195,6 +201,14 @@ pub fn parse(input: &str) -> Result<Command, String> {
             "day" => TimeQuery::Day,
             _ => return Err(usage()),
         })),
+        ("summon", [entity]) => Command::Summon {
+            entity: normalize_id(entity),
+            position: None,
+        },
+        ("summon", [entity, x, y, z]) => Command::Summon {
+            entity: normalize_id(entity),
+            position: Some(coordinates(x, y, z)?),
+        },
         ("kick", [target, reason @ ..]) => Command::Kick {
             target: selector(target)?,
             reason: (!reason.is_empty()).then(|| reason.join(" ")),
@@ -230,6 +244,14 @@ fn coordinates(x: &str, y: &str, z: &str) -> Result<Coordinates3, String> {
         return Err("Local coordinates (^) are not supported yet".to_owned());
     }
     Ok(coordinates)
+}
+
+fn normalize_id(name: &str) -> String {
+    if name.contains(':') {
+        name.to_owned()
+    } else {
+        format!("minecraft:{name}")
+    }
 }
 
 fn give(targets: TargetSelector, item: &str, count: Option<&&str>) -> Result<Command, String> {

@@ -240,6 +240,31 @@ impl Game {
             .inventory
             .get_slot(slot)
             .map(|stack| stack.item().to_owned());
+        if held.as_deref() == Some(super::animals::COW_SPAWN_EGG)
+            && matches!(player.game_mode, GameMode::Survival | GameMode::Creative)
+            && within_reach(player.position, player.game_mode, action.pos)
+        {
+            let survival = player.game_mode == GameMode::Survival;
+            let spawned = self
+                .spawn_cow(
+                    [
+                        f64::from(target.0) + 0.5,
+                        f64::from(target.1),
+                        f64::from(target.2) + 0.5,
+                    ],
+                    false,
+                )
+                .is_some();
+            if let Some(player) = self.players.get_mut(&id) {
+                player.acknowledge(action.sequence);
+                if spawned && survival {
+                    let before = player.slots();
+                    player.inventory.consume(slot, 1).map_err(|_| MALFORMED)?;
+                    player.sync_changed_slots(&before, &self.ids, &self.dynamic_ids);
+                }
+            }
+            return Ok(());
+        }
         let state = held
             .as_deref()
             .and_then(|item| self.source.tables.state(item).ok())
