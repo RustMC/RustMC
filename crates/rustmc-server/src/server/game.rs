@@ -17,6 +17,7 @@ mod command_run;
 mod command_tree;
 mod commands;
 mod crafting;
+mod digging;
 mod drops;
 mod health;
 mod inventory;
@@ -126,6 +127,8 @@ struct Player {
     health: health::Health,
     /// Creative-mode drop spam counter (decreases by 1 per tick).
     creative_drop_spam: u32,
+    /// Active Survival block-breaking state.
+    digging: Option<digging::ActiveDig>,
 }
 
 /// The world-owning game loop.
@@ -148,6 +151,7 @@ pub struct Game {
     started: Instant,
     loot: Option<LootTables>,
     recipes: Option<Recipes>,
+    block_tags: crate::vanilla::feature::BlockTags,
     drops: HashMap<i32, drops::Dropped>,
     later: later::Later,
     item_entity_type: Option<u32>,
@@ -176,6 +180,7 @@ pub struct Rules {
     pub items: ItemTable,
     pub loot: Option<LootTables>,
     pub recipes: Option<Recipes>,
+    pub block_tags: crate::vanilla::feature::BlockTags,
 }
 
 /// The spawn point on the simple terrain, whose height is a formula.
@@ -220,6 +225,7 @@ impl Game {
             started: Instant::now(),
             loot: rules.loot,
             recipes: rules.recipes,
+            block_tags: rules.block_tags,
             drops: HashMap::new(),
             later: later::Later::default(),
             item_entity_type: ids.entity_type_id(drops::ITEM_ENTITY_TYPE),
@@ -289,6 +295,7 @@ impl Game {
             Event::Packet { id, packet } => self.packet(id, packet),
             Event::Console(line) => self.run_command(chat::Sender::Console, &line),
             Event::Left { id, reason } => {
+                self.cancel_dig(id);
                 self.put_held_back(id);
                 if let Some(player) = self.players.remove(&id) {
                     self.online.store(self.players.len(), Ordering::Relaxed);
@@ -312,6 +319,7 @@ impl Game {
             .map(|(id, _)| *id)
             .collect();
         for id in duplicates {
+            self.cancel_dig(id);
             self.put_held_back(id);
             if let Some(old) = self.players.remove(&id) {
                 disconnect(&old.handle, reason::DUPLICATE);
@@ -398,6 +406,7 @@ impl Game {
                 moved: false,
                 seen: HashSet::new(),
                 creative_drop_spam: 0,
+                digging: None,
             },
         );
         self.online.store(self.players.len(), Ordering::Relaxed);
@@ -522,6 +531,7 @@ impl Game {
             self.remove_player(id, text);
         }
         self.track_players();
+        self.tick_digging();
         self.tick_drops();
         self.tick_later();
         self.tick_health();
@@ -542,6 +552,7 @@ impl Game {
 
     /// Disconnects a player with `text`, saving their state first.
     fn remove_player(&mut self, id: ConnectionId, text: &str) {
+        self.cancel_dig(id);
         self.put_held_back(id);
         if let Some(player) = self.players.remove(&id) {
             disconnect(&player.handle, text);

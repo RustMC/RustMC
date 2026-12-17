@@ -1680,3 +1680,44 @@ A script sent the same random clicks to the official 26.3 server and to RustMC:
 and 60 clicks, a third of them on the result. After every click both servers
 sent the whole window. All 47 slots were equal after each of 1,870 clicks
 (seed 7). Creative players may also put items straight into the grid.
+
+## Survival digging, tools and harvest drops (17 December 2026)
+
+All 1,280 non-air, non-fluid blocks of Minecraft Java 26.3 were measured live
+on the official 26.3 server by timing bare-hand digging (with `Block Destruction`
+stage packets) and probing drops by hand vs. with a Netherite tool:
+
+- **Hardness and tool requirement.** Every one of the 1,280 blocks was assigned
+  its exact hardness (`-1.0` for unbreakable, `0.0` for instant, positive
+  values including 26.3 additions such as `sulfur_*`, `*_wool_slab`,
+  `*_wool_stairs`, and `*_copper_chest`) and `requires_correct_tool_for_drops`
+  flag in `server/game/digging/hardness.rs`: **1,280 / 1,280 matched** (0
+  differences).
+- **Rules measured on official 26.3.**
+  - `FinishedDigging` is `Player Action` status `3` (`CancelledDigging` is `2`).
+  - Early-finish headroom is `0.7` (`oak_log` 60-tick break accepted at tick
+    `41 + 1 = 42` -> `0.70`, refused at tick `38 + 1 = 39` -> `0.65`).
+  - `Block Destruction` (clientbound packet `5`) broadcasts unclamped
+    `floor(delta * (elapsed + 1) * 10)` to viewers within 32 blocks on each
+    stage change, and `255` on cancel/finish.
+  - `minecraft:tool` rules apply the first matching `speed` rule even when a
+    preceding `incorrect_for_*_tool` rule sets `correct_for_drops: false`
+    (which switches the divisor from `30.0` to `100.0` and suppresses drops).
+  - Tool wear uses `damage_per_block` from `minecraft:tool` (`0` on
+    zero-hardness blocks except `minecraft:shears`, which wears `1`), reduced
+    by `minecraft:unbreaking` (`1 / (level + 1)`), and sends `Entity Event 47`
+    to both the digger and viewers when `damage >= max_damage`.
+  - Wall variants (`*_wall_sign`, `*_wall_hanging_sign`, `*_wall_banner`,
+    `*_wall_torch`, `*_wall_head`, `*_wall_skull`, `*_wall_fan`, `wall_torch`)
+    resolve to their standing block's loot table, and `minecraft:dynamic`
+    entries evaluate their conditions before falling through in `alternatives`
+    (needed for uncracked `decorated_pot`).
+- **Live comparison against official 26.3.**
+  - 68 `(block, tool, Efficiency, airborne)` pairs compared live over TCP at
+    20 TPS plus tool-break `Entity Event 47` and crack clear: **68 / 68
+    matched (0 differences)**; events `(True, True, True)` on both servers.
+  - All 1,265 breakable blocks broken once by hand on official 26.3 and
+    compared against RustMC's harvest gating + loot evaluator: **1,264 / 1,265
+    matched** (1,257 deterministic + 7 random-chance pools); 1 known
+    difference (`minecraft:dragon_egg`, which teleports on Survival left-click
+    on official 26.3 instead of being dug).

@@ -169,6 +169,18 @@ pub fn run(
         );
         None
     };
+    let block_tags = config
+        .loot_data
+        .parent()
+        .filter(|root| {
+            root.join("data")
+                .join("minecraft")
+                .join("tags")
+                .join("block")
+                .is_dir()
+        })
+        .and_then(|root| crate::vanilla::feature::BlockTags::load(root).ok())
+        .unwrap_or_default();
     let ops =
         ops::Ops::load(&config.ops_file).map_err(|error| ServerError::Ops(error.to_string()))?;
     let key = Arc::new(ServerKey::generate().map_err(ServerError::Key)?);
@@ -242,6 +254,7 @@ pub fn run(
             items,
             loot,
             recipes,
+            block_tags,
         },
         ids,
     );

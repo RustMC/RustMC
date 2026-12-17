@@ -1,6 +1,7 @@
 //! End-to-end tests of the playable server over real loopback sockets, with
 //! a minimal client written from the same protocol facts.
 
+mod digging;
 mod inventory;
 mod speed;
 mod use_block;
@@ -1001,6 +1002,15 @@ fn blocks_mined_in_survival_drop_items_that_players_pick_up() {
     }
     stand.push(1);
     miner.send(play::serverbound::MOVE_PLAYER_POS, &stand);
+    let mut start = Vec::new();
+    put_varint(0, &mut start); // started digging
+    start.extend(crate::java_wire::pack_block_position(2, top - 1, 0).to_be_bytes());
+    start.push(1);
+    put_varint(2, &mut start);
+    miner.send(play::serverbound::PLAYER_ACTION, &start);
+    let _ = receive_until(&mut miner, play::clientbound::BLOCK_CHANGED_ACK);
+    // Grass block (hardness 0.6) takes 18 ticks by hand; wait 15 ticks (>= 0.7 threshold).
+    std::thread::sleep(Duration::from_millis(800));
     let mut dig = Vec::new();
     put_varint(3, &mut dig); // finished digging
     dig.extend(crate::java_wire::pack_block_position(2, top - 1, 0).to_be_bytes());
