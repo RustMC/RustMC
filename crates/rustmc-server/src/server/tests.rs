@@ -1,6 +1,7 @@
 //! End-to-end tests of the playable server over real loopback sockets, with
 //! a minimal client written from the same protocol facts.
 
+mod access;
 mod inventory;
 mod speed;
 mod use_block;
@@ -159,6 +160,8 @@ fn start_in(
     }
     let mut config = ServerConfig::with_registries(manifest, table, report);
     config.ops_file = dir.join("ops.json");
+    config.whitelist_file = dir.join("whitelist.json");
+    config.banned_players_file = dir.join("banned-players.json");
     // Every default-terrain block drops one cobblestone, so a test can mine
     // whatever lies under it.
     let loot = dir.join("data/minecraft/loot_table/blocks");

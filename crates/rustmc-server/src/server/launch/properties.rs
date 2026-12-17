@@ -20,13 +20,15 @@ use std::path::Path;
 use std::str::FromStr;
 
 use crate::net::crypto::random_bytes;
+use crate::server::access::{DEFAULT_BANNED_PLAYERS_FILE, DEFAULT_WHITELIST_FILE};
 use crate::server::config::{
     DEFAULT_OPS_FILE, MAX_MOTD_BYTES, MAX_PLAYERS, ServerConfig, VIEW_DISTANCE,
 };
 use crate::server::join::GameMode;
 
 /// The keys RustMC uses, with the official defaults.
-const DEFAULTS: [(&str, &str); 10] = [
+const DEFAULTS: [(&str, &str); 12] = [
+    ("enforce-whitelist", "false"),
     ("gamemode", "survival"),
     ("level-name", "world"),
     ("level-seed", ""),
@@ -37,6 +39,7 @@ const DEFAULTS: [(&str, &str); 10] = [
     ("server-ip", ""),
     ("server-port", "25565"),
     ("view-distance", "10"),
+    ("white-list", "false"),
 ];
 const HEADER: &str = "# Minecraft server properties\n";
 
@@ -202,6 +205,16 @@ pub fn apply(
     }
     config.world_dir = folder.join(get("level-name"));
     config.ops_file = folder.join(DEFAULT_OPS_FILE);
+    config.whitelist_file = folder.join(DEFAULT_WHITELIST_FILE);
+    config.banned_players_file = folder.join(DEFAULT_BANNED_PLAYERS_FILE);
+    config.whitelist = get("white-list")
+        .to_ascii_lowercase()
+        .parse()
+        .map_err(|_| "white-list must be true or false".to_owned())?;
+    config.enforce_whitelist = get("enforce-whitelist")
+        .to_ascii_lowercase()
+        .parse()
+        .map_err(|_| "enforce-whitelist must be true or false".to_owned())?;
     config.seed = seed(get("level-seed"))?;
     Ok(config)
 }

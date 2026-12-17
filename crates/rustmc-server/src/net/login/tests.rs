@@ -34,6 +34,7 @@ fn context(online_mode: bool, verifier: Arc<FakeVerifier>, online: usize) -> Arc
         }),
         key: Arc::new(ServerKey::generate().expect("key")),
         verifier,
+        access: None,
     })
 }
 

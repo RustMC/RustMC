@@ -41,6 +41,17 @@ pub enum TimeAction {
     Query(TimeQuery),
 }
 
+/// A subcommand of `/whitelist`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WhitelistAction {
+    On,
+    Off,
+    List,
+    Reload,
+    Add(String),
+    Remove(String),
+}
+
 /// A parsed command.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
@@ -71,6 +82,13 @@ pub enum Command {
         target: TargetSelector,
         reason: Option<String>,
     },
+    Ban {
+        player: String,
+        reason: Option<String>,
+    },
+    Pardon(String),
+    BanList,
+    Whitelist(WhitelistAction),
     Op(String),
     Deop(String),
     Stop,
@@ -90,6 +108,10 @@ impl Command {
             Self::Give { .. } => "give",
             Self::Time(_) => "time",
             Self::Kick { .. } => "kick",
+            Self::Ban { .. } => "ban",
+            Self::Pardon(_) => "pardon",
+            Self::BanList => "banlist",
+            Self::Whitelist(_) => "whitelist",
             Self::Op(_) => "op",
             Self::Deop(_) => "deop",
             Self::Stop => "stop",
@@ -99,7 +121,7 @@ impl Command {
 
 /// Every command name with its required permission level and usage, in the
 /// order `help` lists them. Levels follow the vanilla command pages.
-pub const COMMANDS: [(&str, u8, &str); 13] = [
+pub const COMMANDS: [(&str, u8, &str); 17] = [
     ("help", 0, "/help"),
     ("version", 0, "/version"),
     ("list", 0, "/list"),
@@ -114,6 +136,14 @@ pub const COMMANDS: [(&str, u8, &str); 13] = [
         "/time set|add <time> | /time query daytime|gametime|day",
     ),
     ("kick", 3, "/kick <target> [<reason>]"),
+    ("ban", 3, "/ban <player> [<reason>]"),
+    ("pardon", 3, "/pardon <player>"),
+    ("banlist", 3, "/banlist [players]"),
+    (
+        "whitelist",
+        3,
+        "/whitelist on|off|list|reload | /whitelist add|remove <player>",
+    ),
     ("op", 3, "/op <player>"),
     ("deop", 3, "/deop <player>"),
     ("stop", 4, "/stop"),
@@ -199,6 +229,22 @@ pub fn parse(input: &str) -> Result<Command, String> {
             target: selector(target)?,
             reason: (!reason.is_empty()).then(|| reason.join(" ")),
         },
+        ("ban", [player, reason @ ..]) => Command::Ban {
+            player: player_name(player)?,
+            reason: (!reason.is_empty()).then(|| reason.join(" ")),
+        },
+        ("pardon", [player]) => Command::Pardon(player_name(player)?),
+        ("banlist", []) | ("banlist", ["players"]) => Command::BanList,
+        ("whitelist", ["on"]) => Command::Whitelist(WhitelistAction::On),
+        ("whitelist", ["off"]) => Command::Whitelist(WhitelistAction::Off),
+        ("whitelist", ["list"]) => Command::Whitelist(WhitelistAction::List),
+        ("whitelist", ["reload"]) => Command::Whitelist(WhitelistAction::Reload),
+        ("whitelist", ["add", player]) => {
+            Command::Whitelist(WhitelistAction::Add(player_name(player)?))
+        }
+        ("whitelist", ["remove", player]) => {
+            Command::Whitelist(WhitelistAction::Remove(player_name(player)?))
+        }
         ("op", [player]) => Command::Op(player_name(player)?),
         ("deop", [player]) => Command::Deop(player_name(player)?),
         _ => return Err(usage()),

@@ -188,6 +188,30 @@ fn all() -> Vec<Node> {
                 .or_end(),
             ],
         ),
+        word(
+            "ban",
+            vec![
+                argument(
+                    "targets",
+                    Profile,
+                    vec![argument("reason", Message, vec![])],
+                )
+                .or_end(),
+            ],
+        ),
+        word("pardon", vec![argument("targets", Profile, vec![])]),
+        word("banlist", vec![word("players", vec![])]).or_end(),
+        word(
+            "whitelist",
+            vec![
+                word("on", vec![]),
+                word("off", vec![]),
+                word("list", vec![]),
+                word("reload", vec![]),
+                word("add", vec![argument("targets", Profile, vec![])]),
+                word("remove", vec![argument("targets", Profile, vec![])]),
+            ],
+        ),
         word("op", vec![argument("player", Profile, vec![])]),
         word("deop", vec![argument("player", Profile, vec![])]),
         word("stop", vec![]),

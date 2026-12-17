@@ -37,6 +37,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
+use super::access::SharedAccess;
 use super::config::ServerConfig;
 use super::connection::{ConnectionHandle, ConnectionId, Event, Outgoing};
 use super::items::ItemTable;
@@ -140,6 +141,7 @@ pub struct Game {
     dynamic_ids: DynamicRegistryIds,
     player_entity_type: Option<u32>,
     ops: Ops,
+    access: SharedAccess,
     items: ItemTable,
     /// Set by `/stop`; the loop then shuts the server down.
     stop_requested: bool,
@@ -173,6 +175,7 @@ pub struct World {
 /// Who may do what, and the item, loot and recipe facts play needs.
 pub struct Rules {
     pub ops: Ops,
+    pub access: SharedAccess,
     pub items: ItemTable,
     pub loot: Option<LootTables>,
     pub recipes: Option<Recipes>,
@@ -213,6 +216,7 @@ impl Game {
         Self {
             player_entity_type,
             ops: rules.ops,
+            access: rules.access,
             items: rules.items,
             stop_requested: false,
             tick_stats: stats::TickStats::default(),

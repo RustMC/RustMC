@@ -14,7 +14,9 @@
 
 use super::Game;
 use super::chat::Sender;
-use super::commands::{COMMANDS, Command, Destination, TimeAction, TimeQuery, required_level};
+use super::commands::{
+    COMMANDS, Command, Destination, TimeAction, TimeQuery, WhitelistAction, required_level,
+};
 use super::movement::in_world;
 use crate::commands::TargetSelector;
 use crate::item::ItemStack;
@@ -22,6 +24,7 @@ use crate::java_packets::play::clientbound;
 use crate::net::crypto::random_bytes;
 use crate::net::framing::Packet;
 use crate::net::identity::offline_uuid;
+use crate::server::access::DEFAULT_BAN_REASON;
 use crate::server::connection::{ConnectionId, Outgoing};
 use crate::server::join::{GameMode, abilities, ability, set_time, teleport};
 use crate::server::world::view::chunk_of;
@@ -101,6 +104,10 @@ impl Game {
                 }
                 Ok(format!("Kicked {}: {reason}", names.join(", ")))
             }
+            Command::Ban { player, reason } => self.ban(sender, &player, reason),
+            Command::Pardon(player) => self.pardon(&player),
+            Command::BanList => Ok(self.banlist()),
+            Command::Whitelist(action) => self.whitelist(action),
             Command::Op(name) => self.op(&name, true),
             Command::Deop(name) => self.op(&name, false),
             Command::Stop => {
@@ -396,6 +403,9 @@ impl Game {
             self.ops.revoke(&uuid)
         }
         .map_err(|error| format!("Could not save the operator list: {error}"))?;
+        if changed {
+            self.access.write(|access| access.sync_op(uuid, grant));
+        }
         if let Some(id) = id {
             self.send_permission_level(id);
         }
@@ -405,6 +415,164 @@ impl Game {
             (false, true) => "Nothing changed. The player already is an operator".to_owned(),
             (false, false) => "Nothing changed. The player is not an operator".to_owned(),
         })
+    }
+
+    fn resolve_profile(
+        &self,
+        name: &str,
+    ) -> Result<(Option<ConnectionId>, [u8; 16], String), String> {
+        let online = self
+            .named(name)?
+            .and_then(|id| Some((id, self.players.get(&id)?)))
+            .map(|(id, player)| (id, player.profile.uuid, player.profile.name.clone()));
+        match online {
+            Some((id, uuid, name)) => Ok((Some(id), uuid, name)),
+            None if !self.config.online_mode => Ok((None, offline_uuid(name), name.to_owned())),
+            None => Err("That player is not online".to_owned()),
+        }
+    }
+
+    fn ban(&mut self, sender: Sender, name: &str, reason: Option<String>) -> Outcome {
+        let (online_id, uuid, resolved_name) = self.resolve_profile(name)?;
+        let source = self.name_of(sender);
+        let display_reason = reason
+            .as_deref()
+            .filter(|r| !r.is_empty())
+            .unwrap_or(DEFAULT_BAN_REASON)
+            .to_owned();
+        let added = self
+            .access
+            .write(|access| access.ban_add(uuid, &resolved_name, &source, reason))
+            .map_err(|error| format!("Could not save the ban list: {error}"))?;
+        if !added {
+            return Err("Nothing changed. The player is already banned".to_owned());
+        }
+        if let Some(id) = online_id {
+            let kick_msg = format!("You are banned from this server.\nReason: {display_reason}");
+            self.remove_player(id, &kick_msg);
+        }
+        Ok(format!("Banned {resolved_name}: {display_reason}"))
+    }
+
+    fn pardon(&mut self, name: &str) -> Outcome {
+        let uuid = (!self.config.online_mode).then(|| offline_uuid(name));
+        let removed = self
+            .access
+            .write(|access| access.ban_remove(uuid, name))
+            .map_err(|error| format!("Could not save the ban list: {error}"))?;
+        match removed {
+            Some(stored_name) => Ok(format!("Unbanned {stored_name}")),
+            None => Err("Nothing changed. The player isn't banned".to_owned()),
+        }
+    }
+
+    fn banlist(&self) -> String {
+        let bans = self.access.read(|access| access.active_bans());
+        if bans.is_empty() {
+            return "There are no bans".to_owned();
+        }
+        let mut lines = Vec::with_capacity(bans.len() + 1);
+        lines.push(format!("There are {} ban(s):", bans.len()));
+        for ban in bans {
+            lines.push(format!(
+                "{} was banned by {}: {}",
+                ban.name,
+                ban.source,
+                ban.display_reason()
+            ));
+        }
+        lines.join("\n")
+    }
+
+    fn whitelist(&mut self, action: WhitelistAction) -> Outcome {
+        match action {
+            WhitelistAction::On => {
+                let changed = self
+                    .access
+                    .write(|access| access.set_whitelist_enabled(true));
+                if !changed {
+                    return Err("Whitelist is already turned on".to_owned());
+                }
+                self.kick_unlisted_if_enforced();
+                Ok("Whitelist is now turned on".to_owned())
+            }
+            WhitelistAction::Off => {
+                let changed = self
+                    .access
+                    .write(|access| access.set_whitelist_enabled(false));
+                if !changed {
+                    return Err("Whitelist is already turned off".to_owned());
+                }
+                Ok("Whitelist is now turned off".to_owned())
+            }
+            WhitelistAction::List => {
+                let names = self.access.read(|access| access.whitelist_names());
+                if names.is_empty() {
+                    Ok("There are no whitelisted players".to_owned())
+                } else {
+                    Ok(format!(
+                        "There are {} whitelisted player(s): {}",
+                        names.len(),
+                        names.join(", ")
+                    ))
+                }
+            }
+            WhitelistAction::Reload => {
+                self.access
+                    .write(|access| access.whitelist_reload())
+                    .map_err(|error| format!("Could not reload the whitelist: {error}"))?;
+                self.kick_unlisted_if_enforced();
+                Ok("Reloaded the whitelist".to_owned())
+            }
+            WhitelistAction::Add(name) => {
+                let (_, uuid, resolved_name) = self.resolve_profile(&name)?;
+                let added = self
+                    .access
+                    .write(|access| access.whitelist_add(uuid, &resolved_name))
+                    .map_err(|error| format!("Could not save the whitelist: {error}"))?;
+                if added {
+                    Ok(format!("Added {resolved_name} to the whitelist"))
+                } else {
+                    Err("Player is already whitelisted".to_owned())
+                }
+            }
+            WhitelistAction::Remove(name) => {
+                let uuid = (!self.config.online_mode).then(|| offline_uuid(&name));
+                let removed = self
+                    .access
+                    .write(|access| access.whitelist_remove(uuid, &name))
+                    .map_err(|error| format!("Could not save the whitelist: {error}"))?;
+                match removed {
+                    Some(stored_name) => {
+                        self.kick_unlisted_if_enforced();
+                        Ok(format!("Removed {stored_name} from the whitelist"))
+                    }
+                    None => Err("Player is not whitelisted".to_owned()),
+                }
+            }
+        }
+    }
+
+    fn kick_unlisted_if_enforced(&mut self) {
+        let should_kick = self
+            .access
+            .read(|access| access.whitelist_enabled() && access.enforce_whitelist());
+        if !should_kick {
+            return;
+        }
+        let to_kick: Vec<ConnectionId> = self
+            .players
+            .iter()
+            .filter(|(_, p)| {
+                !self
+                    .access
+                    .read(|a| a.is_whitelisted_or_op(&p.profile.uuid, &p.profile.name))
+            })
+            .map(|(id, _)| *id)
+            .collect();
+        for id in to_kick {
+            self.remove_player(id, "You are not white-listed on this server!");
+        }
     }
 }
 
