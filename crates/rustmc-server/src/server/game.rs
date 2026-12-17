@@ -19,6 +19,7 @@ mod commands;
 mod crafting;
 mod digging;
 mod drops;
+mod eating;
 mod health;
 mod hunger;
 mod inventory;
@@ -133,6 +134,8 @@ struct Player {
     creative_drop_spam: u32,
     /// Active Survival block-breaking state.
     digging: Option<digging::ActiveDig>,
+    /// Active eating or drinking state.
+    consuming: Option<eating::ActiveConsume>,
 }
 
 /// The world-owning game loop.
@@ -303,6 +306,7 @@ impl Game {
             Event::Console(line) => self.run_command(chat::Sender::Console, &line),
             Event::Left { id, reason } => {
                 self.cancel_dig(id);
+                self.cancel_consuming(id);
                 self.put_held_back(id);
                 if let Some(player) = self.players.remove(&id) {
                     self.online.store(self.players.len(), Ordering::Relaxed);
@@ -327,6 +331,7 @@ impl Game {
             .collect();
         for id in duplicates {
             self.cancel_dig(id);
+            self.cancel_consuming(id);
             self.put_held_back(id);
             if let Some(old) = self.players.remove(&id) {
                 disconnect(&old.handle, reason::DUPLICATE);
@@ -415,6 +420,7 @@ impl Game {
                 seen: HashSet::new(),
                 creative_drop_spam: 0,
                 digging: None,
+                consuming: None,
             },
         );
         self.online.store(self.players.len(), Ordering::Relaxed);
@@ -542,6 +548,7 @@ impl Game {
         }
         self.track_players();
         self.tick_digging();
+        self.tick_consuming();
         self.tick_drops();
         self.tick_later();
         self.tick_health();
@@ -563,6 +570,7 @@ impl Game {
     /// Disconnects a player with `text`, saving their state first.
     fn remove_player(&mut self, id: ConnectionId, text: &str) {
         self.cancel_dig(id);
+        self.cancel_consuming(id);
         self.put_held_back(id);
         if let Some(player) = self.players.remove(&id) {
             disconnect(&player.handle, text);

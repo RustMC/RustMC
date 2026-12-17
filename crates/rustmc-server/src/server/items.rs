@@ -125,6 +125,7 @@ pub struct FoodInfo {
 pub struct ConsumableInfo {
     pub consume_ticks: u32,
     pub animation: String,
+    pub sound: String,
     pub has_consume_particles: bool,
     /// Names of any `on_consume_effects` declared in the report (for reporting
     /// when status effects are not yet implemented).
@@ -345,6 +346,11 @@ fn parse_consumable(cons: &serde_json::Value) -> ConsumableInfo {
         .and_then(serde_json::Value::as_str)
         .unwrap_or("eat")
         .to_owned();
+    let sound = cons
+        .get("sound")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("minecraft:entity.generic.eat")
+        .to_owned();
     let has_consume_particles = cons
         .get("has_consume_particles")
         .and_then(serde_json::Value::as_bool)
@@ -363,6 +369,7 @@ fn parse_consumable(cons: &serde_json::Value) -> ConsumableInfo {
     ConsumableInfo {
         consume_ticks,
         animation,
+        sound,
         has_consume_particles,
         effect_descriptions,
     }

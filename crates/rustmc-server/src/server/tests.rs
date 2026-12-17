@@ -2,6 +2,7 @@
 //! a minimal client written from the same protocol facts.
 
 mod digging;
+mod eating;
 mod hunger;
 mod inventory;
 mod speed;

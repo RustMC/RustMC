@@ -1767,3 +1767,45 @@ server:
     `players/data/<uuid>.dat` (`hp=12.0, food=0, sat=0.0`) loaded identically
     on RustMC; Easy stopped at `10.0`, Normal stopped at `1.0`, Hard starved
     to death (`0.0`) and respawned to `(20.0, 20, 5.0)` with **0 differences**.
+
+## Eating and drinking (17 December 2026)
+
+Eating and drinking wire packets, durations, food/saturation restoration,
+remainders, cancellation, and Creative behavior were measured live on the
+official 26.3 server:
+
+- **Wire protocol and rules measured on official 26.3.**
+  - Only items carrying `minecraft:consumable` can be eaten or drunk by
+    players (fish buckets carry `minecraft:food` without
+    `minecraft:consumable` and cannot be eaten).
+  - Starting consumption sends `Set Entity Data` (packet `101`), LivingEntity
+    index `8` (Byte): `0x01` (main hand) or `0x03` (offhand) to both actor
+    and viewers; stopping or finishing clears bit `0` (`0x00` main hand,
+    `0x02` offhand).
+  - Duration is `round(consume_seconds * 20)` ticks (`32` standard foods, `16`
+    `dried_kelp`, `40` `honey_bottle`). Onlookers hear `consumable.sound`
+    every 4 ticks starting at elapsed tick 8.
+  - Completion sends `Entity Event 9` (`FinishUsingItem`) to the actor,
+    updates `food = min(20, food + nutrition)` and
+    `saturation = min(food, saturation + food.saturation)`, plays
+    `consumable.sound` and (for foods) `minecraft:entity.player.burp` (sound
+    source `7`), clears hand-active metadata, and in Survival/Adventure
+    consumes 1 item while placing `minecraft:use_remainder` (`bowl`,
+    `glass_bottle`, `bucket`) in-place when count hits 0 or granting it to
+    the inventory when items remain. Creative players may eat at full hunger
+    without consuming the item or creating a remainder.
+  - Cancellation on `Player Action` status `6` (`ShootArrowOrFinishEating`),
+    hotbar slot switch, drop/swap, slot mutation, death, or disconnect clears
+    hand-active metadata immediately.
+- **Live comparison against official 26.3.**
+  - All 47 26.3 items carrying `minecraft:food` or `minecraft:consumable`
+    (40 edible foods, 3 non-food drinks `milk_bucket`/`ominous_bottle`/`potion`,
+    and 4 non-edible fish buckets) compared live over TCP at 20 TPS from a
+    shared `food=6, saturation=0.0` `player.dat`: **47 / 47 matched (0
+    differences)** on consume eligibility, duration (ticks), resulting
+    `(food, saturation)`, and remainder item.
+  - Status-effect / teleport `on_consume_effects` (out of scope until status
+    effects exist) are documented in `server/game/eating.rs`: `chicken`,
+    `chorus_fruit`, `enchanted_golden_apple`, `golden_apple`, `honey_bottle`,
+    `milk_bucket`, `ominous_bottle`, `poisonous_potato`, `pufferfish`,
+    `rotten_flesh`, `spider_eye`, `suspicious_stew`, and `potion`.

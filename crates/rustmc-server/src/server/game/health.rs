@@ -221,6 +221,7 @@ impl Game {
             return;
         };
         player.health.dead = true;
+        player.consuming = None;
         player.health.reset_fall();
         let message = cause.message(&player.profile.name);
         let mut kill = Vec::new();

@@ -166,6 +166,7 @@ impl Game {
             .is_some_and(|p| p.inventory.held_slot() != slot);
         if changed {
             self.cancel_dig(id);
+            self.cancel_consuming(id);
         }
         let Some(player) = self.players.get_mut(&id) else {
             return Ok(());
@@ -183,14 +184,20 @@ impl Game {
         match action.status {
             PlayerActionStatus::DropItem => {
                 self.cancel_dig(id);
+                self.cancel_consuming(id);
                 self.drop_held(id, false);
             }
             PlayerActionStatus::DropItemStack => {
                 self.cancel_dig(id);
+                self.cancel_consuming(id);
                 self.drop_held(id, true);
+            }
+            PlayerActionStatus::ShootArrowOrFinishEating => {
+                self.cancel_consuming(id);
             }
             PlayerActionStatus::SwapItemInHand => {
                 self.cancel_dig(id);
+                self.cancel_consuming(id);
                 self.swap_hands(id);
             }
             PlayerActionStatus::StartedDigging
