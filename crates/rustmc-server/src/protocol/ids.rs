@@ -33,6 +33,7 @@ const REGISTRY_POTION: &str = "minecraft:potion";
 const REGISTRY_MOB_EFFECT: &str = "minecraft:mob_effect";
 const REGISTRY_ENTITY_TYPE: &str = "minecraft:entity_type";
 const REGISTRY_ATTRIBUTE: &str = "minecraft:attribute";
+const REGISTRY_SOUND_EVENT: &str = "minecraft:sound_event";
 
 const REGISTRY_ENCHANTMENT: &str = "minecraft:enchantment";
 const REGISTRY_TRIM_PATTERN: &str = "minecraft:trim_pattern";
@@ -215,6 +216,7 @@ pub struct ProtocolIds {
     mob_effects: RegistryLookup,
     entity_types: RegistryLookup,
     attributes: RegistryLookup,
+    sound_events: RegistryLookup,
 }
 
 impl ProtocolIds {
@@ -281,6 +283,10 @@ impl ProtocolIds {
         )?;
         let attributes =
             RegistryLookup::parse(file, REGISTRY_ATTRIBUTE, root_obj.get(REGISTRY_ATTRIBUTE))?;
+        let sound_events = match root_obj.get(REGISTRY_SOUND_EVENT) {
+            Some(value) => RegistryLookup::parse(file, REGISTRY_SOUND_EVENT, Some(value))?,
+            None => RegistryLookup::default(),
+        };
 
         Ok(Self {
             items,
@@ -289,6 +295,7 @@ impl ProtocolIds {
             mob_effects,
             entity_types,
             attributes,
+            sound_events,
         })
     }
 
@@ -308,6 +315,12 @@ impl ProtocolIds {
     #[must_use]
     pub fn attribute_id(&self, name: &str) -> Option<u32> {
         self.attributes.id(name)
+    }
+
+    /// Returns the `minecraft:sound_event` protocol ID for `name`.
+    #[must_use]
+    pub fn sound_event_id(&self, name: &str) -> Option<u32> {
+        self.sound_events.id(name)
     }
 
     /// Returns the namespaced item identifier for `id`.

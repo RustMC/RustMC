@@ -33,7 +33,7 @@ use crate::server::connection::{ConnectionId, Outgoing};
 use crate::server::join::GameMode;
 use crate::server::world::view::chunk_of;
 use crate::storage::journal::BlockEdit;
-use crate::world::inventory::{HOTBAR_SLOTS, OFF_HAND_SLOT};
+use crate::world::inventory::{CreativeChange, HOTBAR_SLOTS, OFF_HAND_SLOT};
 
 /// Eye height of a standing player.
 pub const EYE_HEIGHT: f64 = 1.62;
@@ -69,7 +69,11 @@ fn neighbour((x, y, z): (i32, i32, i32), face: u32) -> Option<(i32, i32, i32)> {
     })
 }
 
-fn within_reach(position: [f64; 3], game_mode: GameMode, (x, y, z): (i32, i32, i32)) -> bool {
+pub(super) fn within_reach(
+    position: [f64; 3],
+    game_mode: GameMode,
+    (x, y, z): (i32, i32, i32),
+) -> bool {
     let reach = match game_mode {
         GameMode::Creative => CREATIVE_REACH,
         _ => SURVIVAL_REACH,
@@ -131,12 +135,18 @@ impl Game {
         if player.game_mode != GameMode::Creative {
             return Ok(());
         }
-        player
+        let change = player
             .inventory
             .apply_creative_slot(body, &self.ids, &self.dynamic_ids, |item| {
                 self.items.max_stack(item)
             })
-            .map_err(|_| MALFORMED)
+            .map_err(|_| MALFORMED)?;
+        match change {
+            CreativeChange::Done => {}
+            CreativeChange::Thrown(stack) => self.creative_throw(id, stack),
+            CreativeChange::Grid(slot, stack) => self.set_grid_slot(id, slot, stack),
+        }
+        Ok(())
     }
 
     /// Set Held Item: the selected hotbar slot.
@@ -206,7 +216,7 @@ impl Game {
         Ok(())
     }
 
-    /// Use Item On: placing the held block item.
+    /// Use Item On: using a block, or placing the held block item.
     pub(super) fn use_item_on(
         &mut self,
         id: ConnectionId,
@@ -216,6 +226,9 @@ impl Game {
         let Some(target) = neighbour(action.pos, action.face) else {
             return Err(MALFORMED);
         };
+        if self.try_use_block(id, &action) {
+            return Ok(());
+        }
         let Some(player) = self.players.get(&id) else {
             return Ok(());
         };

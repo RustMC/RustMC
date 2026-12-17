@@ -501,6 +501,12 @@ fn every_packet_id_matches_the_official_report() {
         (
             "play",
             "clientbound",
+            "minecraft:sound",
+            play::clientbound::SOUND,
+        ),
+        (
+            "play",
+            "clientbound",
             "minecraft:system_chat",
             play::clientbound::SYSTEM_CHAT,
         ),
@@ -539,6 +545,24 @@ fn every_packet_id_matches_the_official_report() {
             "clientbound",
             "minecraft:set_held_slot",
             play::clientbound::SET_HELD_SLOT,
+        ),
+        (
+            "play",
+            "clientbound",
+            "minecraft:recipe_book_add",
+            play::clientbound::RECIPE_BOOK_ADD,
+        ),
+        (
+            "play",
+            "clientbound",
+            "minecraft:recipe_book_settings",
+            play::clientbound::RECIPE_BOOK_SETTINGS,
+        ),
+        (
+            "play",
+            "clientbound",
+            "minecraft:update_recipes",
+            play::clientbound::UPDATE_RECIPES,
         ),
     ];
     let mismatches: Vec<String> = ids

@@ -6,6 +6,9 @@ use std::fmt;
 
 use crate::world::enchantment::MAX_ENCHANTMENT_LEVEL;
 
+mod components;
+pub use components::*;
+
 /// Minimum valid enchantment level in Java Edition (`1`;
 /// minecraft.wiki `Enchantment` revision 3902233: "The minimum level of any
 /// enchantment is I"; `Enchantment definition` revision 3843772: "Value
@@ -143,54 +146,6 @@ impl From<ItemComponentsError> for ItemStackError {
     }
 }
 
-/// Armor trim pattern and material stored in an item's `minecraft:trim` component.
-///
-/// Source: minecraft.wiki `Data component format` (revision 3903955,
-/// `Data component format/trim` revision 3685746):
-/// "`minecraft:trim`: Contains the trim applied to this armor piece."
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct ArmorTrim {
-    pattern: String,
-    material: String,
-}
-
-impl ArmorTrim {
-    /// Constructs a validated [`ArmorTrim`], ensuring `pattern` and `material`
-    /// are non-empty namespaced resource locations.
-    pub fn try_new(
-        pattern: impl Into<String>,
-        material: impl Into<String>,
-    ) -> Result<Self, ItemComponentsError> {
-        let pattern = pattern.into();
-        let material = material.into();
-        let trim = Self { pattern, material };
-        trim.validate()?;
-        Ok(trim)
-    }
-
-    /// Returns the namespaced trim pattern identifier (for example `"minecraft:coast"`).
-    #[must_use]
-    pub fn pattern(&self) -> &str {
-        &self.pattern
-    }
-
-    /// Returns the namespaced trim material identifier.
-    #[must_use]
-    pub fn material(&self) -> &str {
-        &self.material
-    }
-
-    fn validate(&self) -> Result<(), ItemComponentsError> {
-        if !valid_item_id(&self.pattern) {
-            return Err(ItemComponentsError::InvalidTrimPattern);
-        }
-        if !valid_item_id(&self.material) {
-            return Err(ItemComponentsError::InvalidTrimMaterial);
-        }
-        Ok(())
-    }
-}
-
 fn validate_enchantment_entry(id: &str, level: u8) -> Result<(), ItemComponentsError> {
     if !valid_item_id(id) {
         return Err(ItemComponentsError::InvalidEnchantmentId);
@@ -225,118 +180,6 @@ fn replace_enchantments(
     validate_enchantment_map(&enchantments)?;
     *target = enchantments;
     Ok(())
-}
-
-/// Minimal text component for `minecraft:custom_name` and `minecraft:item_name`,
-/// modeling plain literal strings and unparameterized translation keys.
-///
-/// Sources (minecraft.wiki `Text component format` revision 3862222):
-/// - String / `{"text": ...}`: `"A string containing plain text to display directly."`
-/// - `{"translate": ...}`: `"A translation identifier, corresponding to the identifiers
-///   found in loaded language files."`
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum TextComponent {
-    /// Plain literal text (`"..."` or `{"text": "..."}`).
-    Literal(String),
-    /// Translation key (`{"translate": key}`).
-    Translatable { key: String },
-}
-
-impl TextComponent {
-    /// Constructs a plain literal text component.
-    #[must_use]
-    pub fn literal(text: impl Into<String>) -> Self {
-        Self::Literal(text.into())
-    }
-
-    /// Constructs a translatable text component from a translation key.
-    #[must_use]
-    pub fn translatable(key: impl Into<String>) -> Self {
-        Self::Translatable { key: key.into() }
-    }
-
-    /// Returns the plain text if this component is [`TextComponent::Literal`].
-    #[must_use]
-    pub fn as_literal(&self) -> Option<&str> {
-        match self {
-            Self::Literal(text) => Some(text),
-            Self::Translatable { .. } => None,
-        }
-    }
-
-    /// Returns the translation key if this component is [`TextComponent::Translatable`].
-    #[must_use]
-    pub fn translation_key(&self) -> Option<&str> {
-        match self {
-            Self::Translatable { key } => Some(key),
-            Self::Literal(_) => None,
-        }
-    }
-}
-
-impl From<String> for TextComponent {
-    fn from(text: String) -> Self {
-        Self::Literal(text)
-    }
-}
-
-impl From<&str> for TextComponent {
-    fn from(text: &str) -> Self {
-        Self::Literal(text.to_owned())
-    }
-}
-
-/// Single status effect entry stored in `minecraft:suspicious_stew_effects`.
-///
-/// Source: minecraft.wiki `Data component format/suspicious stew effects` (revision 3277335):
-/// "`minecraft:suspicious_stew_effects`: A list of unamplified mob effects given to the player
-/// or mob upon consuming this item (normally a suspicious stew)."
-/// "`id`: The ID of the effect. `duration`: The duration of the effect in ticks. Defaults to 160."
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct SuspiciousStewEffect {
-    id: String,
-    duration_ticks: u32,
-}
-
-impl SuspiciousStewEffect {
-    /// Constructs a validated [`SuspiciousStewEffect`], ensuring `id` is a
-    /// non-empty namespaced resource location.
-    pub fn try_new(
-        id: impl Into<String>,
-        duration_ticks: u32,
-    ) -> Result<Self, ItemComponentsError> {
-        let entry = Self {
-            id: id.into(),
-            duration_ticks,
-        };
-        entry.validate()?;
-        Ok(entry)
-    }
-
-    /// Constructs a validated [`SuspiciousStewEffect`] using
-    /// [`DEFAULT_STEW_EFFECT_DURATION_TICKS`] (`160`).
-    pub fn with_default_duration(id: impl Into<String>) -> Result<Self, ItemComponentsError> {
-        Self::try_new(id, DEFAULT_STEW_EFFECT_DURATION_TICKS)
-    }
-
-    /// Returns the namespaced mob effect identifier (for example `"minecraft:night_vision"`).
-    #[must_use]
-    pub fn id(&self) -> &str {
-        &self.id
-    }
-
-    /// Returns the effect duration in ticks.
-    #[must_use]
-    pub const fn duration_ticks(&self) -> u32 {
-        self.duration_ticks
-    }
-
-    fn validate(&self) -> Result<(), ItemComponentsError> {
-        if !valid_item_id(&self.id) {
-            return Err(ItemComponentsError::InvalidEffectId);
-        }
-        Ok(())
-    }
 }
 
 fn validate_optional_id(
@@ -412,6 +255,11 @@ pub struct ItemComponents {
     suspicious_stew_effects: Vec<SuspiciousStewEffect>,
     instrument: Option<String>,
     ominous_bottle_amplifier: Option<u8>,
+    pub(super) dyed_color: Option<i32>,
+    pub(super) map_id: Option<i32>,
+    pub(super) firework_explosion: Option<FireworkExplosion>,
+    pub(super) fireworks: Option<Fireworks>,
+    pub(super) written_book_content: Option<WrittenBookContent>,
 }
 
 static EMPTY_COMPONENTS: ItemComponents = ItemComponents::new();
@@ -432,6 +280,11 @@ impl ItemComponents {
             suspicious_stew_effects: Vec::new(),
             instrument: None,
             ominous_bottle_amplifier: None,
+            dyed_color: None,
+            map_id: None,
+            firework_explosion: None,
+            fireworks: None,
+            written_book_content: None,
         }
     }
 
@@ -449,6 +302,11 @@ impl ItemComponents {
             && self.suspicious_stew_effects.is_empty()
             && self.instrument.is_none()
             && self.ominous_bottle_amplifier.is_none()
+            && self.dyed_color.is_none()
+            && self.map_id.is_none()
+            && self.firework_explosion.is_none()
+            && self.fireworks.is_none()
+            && self.written_book_content.is_none()
     }
 
     /// Returns the `minecraft:damage` component (uses consumed), if set.

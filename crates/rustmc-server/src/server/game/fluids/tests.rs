@@ -158,6 +158,7 @@ fn make_game(
             items: ItemTable::default(),
             loot: None,
             block_tags,
+            recipes: None,
         },
         ids,
     );
