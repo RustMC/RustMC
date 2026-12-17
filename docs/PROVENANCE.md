@@ -1734,3 +1734,37 @@ Measured on the official 26.3 server with `/tick freeze`, `/tick step`,
   around spawn, 0 spontaneous block updates occurred on load; emptying water
   buckets around spawn produced 76 flow updates while `/version` reported
   20.0 TPS and 0.61 ms/tick (debug build).
+- **Horizontal spread order and cross-fluid search (17 December 2026).**
+  Inspecting `fluid_ticks` in `r.0.0.mca` after a 4-way water spread on
+  official 26.3 established the horizontal spread order as north, south, west,
+  east. Random multi-fluid scenes also confirmed that drop-off BFS passes
+  through non-source cells of the opposite fluid.
+
+## Falling blocks and combined random verification (17 December 2026)
+
+Measured on the official 26.3 server with a spectator client inside simulation
+distance, `/tick freeze`, `/setblock`, `/tick step` and `/save-all flush`.
+
+- **Delays and landing ticks.** Sand, red sand, gravel, concrete powder and
+  anvils wait 2 ticks before spawning `minecraft:falling_block` (`Add Entity`
+  with `data = block_state_id`); dragon eggs wait 5 ticks. The entity spawns on
+  the tick its scheduled block tick fires and takes its first physics step on
+  that same tick (`vy -= 0.04; y += vy; collide; vy *= 0.98`), reproducing
+  measured landing ticks for heights 1, 2, 3, 4, 5, 6, 8, 12 and 16 (sand:
+  8, 11, 14, 16, 18, 19, 22, 28, 32; dragon egg h=1/4: 11/19; anvil h=2: 11).
+- **Support, replacement and concrete powder.** A falling block starts falling
+  when the block below is air, fluid, `#minecraft:fire` or
+  `#minecraft:replaceable` (excluding 8-layer snow). On landing, replaceable
+  cells except `snow[layers=2..=8]` are replaced; occupied partial/non-replaceable
+  cells (`torch`, bottom slab, carpet, `snow[layers=2..=7]`) break the falling
+  block into its own item (`gravel` drops gravel, not flint). Concrete powder
+  hardens to `*_concrete` when placed next to water (horizontal or above), when
+  water flows beside it, when entering a water block mid-fall, or on landing in
+  or beside water; passing horizontally adjacent to water mid-fall does not
+  harden it in mid-air.
+- **Comparison.** 14 deterministic falling scenes (exact landing ticks, stacked
+  columns, dragon egg, anvil, concrete powder, obstacles, replaceable blocks,
+  mid-scene pillar break, chunk border) plus 200 random combined fluid +
+  falling-block scenes (seed `202603`, checked at ticks 10, 25 and 45) were run
+  on official 26.3 and replayed on RustMC: 214/214 scenes matched with 0 block
+  differences (together with the 38 fluid scenes: 252/252 scenes, 0 differences).

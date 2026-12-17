@@ -37,6 +37,9 @@ fn fluid_registry_table() -> String {
         Some("minecraft:oak_slab"),
     );
     add("minecraft:oak_slab[type=bottom,waterlogged=true]", None);
+    add("minecraft:white_concrete_powder", None);
+    add("minecraft:white_concrete", None);
+    add("minecraft:torch", None);
     let biomes: serde_json::Map<String, serde_json::Value> = Biome::ALL
         .iter()
         .enumerate()
@@ -57,9 +60,12 @@ const FLUID_REGISTRIES_REPORT: &str = r#"{
     "minecraft:item": { "entries": {
         "minecraft:air": { "protocol_id": 0 },
         "minecraft:stone": { "protocol_id": 1 },
+        "minecraft:sand": { "protocol_id": 12 },
         "minecraft:water": { "protocol_id": 9 },
         "minecraft:lava": { "protocol_id": 10 },
         "minecraft:oak_slab": { "protocol_id": 20 },
+        "minecraft:white_concrete_powder": { "protocol_id": 21 },
+        "minecraft:torch": { "protocol_id": 22 },
         "minecraft:bucket": { "protocol_id": 850 },
         "minecraft:water_bucket": { "protocol_id": 851 },
         "minecraft:lava_bucket": { "protocol_id": 852 }
@@ -70,6 +76,7 @@ const FLUID_REGISTRIES_REPORT: &str = r#"{
     "minecraft:potion": { "entries": { "minecraft:water": { "protocol_id": 0 } } },
     "minecraft:mob_effect": { "entries": { "minecraft:speed": { "protocol_id": 0 } } },
     "minecraft:entity_type": { "entries": {
+        "minecraft:falling_block": { "protocol_id": 50 },
         "minecraft:item": { "protocol_id": 72 },
         "minecraft:player": { "protocol_id": 159 }
     } },
@@ -87,9 +94,12 @@ fn start_fluid_server(dir: &std::path::Path) -> TestServer {
     std::fs::create_dir_all(&items).expect("items");
     for (item, max) in [
         ("stone", 64),
+        ("sand", 64),
         ("water", 64),
         ("lava", 64),
         ("oak_slab", 64),
+        ("white_concrete_powder", 64),
+        ("torch", 64),
         ("bucket", 16),
         ("water_bucket", 1),
         ("lava_bucket", 1),
@@ -335,4 +345,185 @@ fn buckets_empty_waterlog_drain_and_fill_in_survival_and_creative() {
         got_filled_slot,
         "survival empty bucket turned into water_bucket"
     );
+}
+
+fn parse_add_entity(packet: &Packet) -> Option<(i32, u32, i32)> {
+    let (eid, n1) = read_varint(&packet.body).ok()??;
+    // 16-byte UUID follows entity_id
+    let off = n1 + 16;
+    let (etype, n2) = read_varint(packet.body.get(off..)?).ok()??;
+    // x, y, z (3 * f64 = 24), movement (3 * f64? or LpVec3); read data near tail:
+    // Actually SpawnEntityPacket writes: eid, uuid(16), etype, x(8), y(8), z(8),
+    // velocity(LpVec3), pitch(1), yaw(1), head_yaw(1), data(varint).
+    let pos_end = off + n2 + 24;
+    let tail = packet.body.get(pos_end..)?;
+    // Skip LpVec3: 0x00 is 1 byte (zero vel); otherwise 6 bytes (or + varint if bit 2 set).
+    let lp_len = if tail.first().copied()? == 0 {
+        1
+    } else if tail.first().copied()? & 0x04 != 0 {
+        let (_, extra) = read_varint(tail.get(6..)?).ok()??;
+        6 + extra
+    } else {
+        6
+    };
+    let data_off = lp_len + 3; // pitch, yaw, head_yaw
+    let (data, _) = read_varint(tail.get(data_off..)?).ok()??;
+    Some((eid as i32, etype, data as i32))
+}
+
+#[test]
+fn falling_blocks_spawn_land_harden_and_survive_shutdown_restart() {
+    let dir = temp_dir();
+    let _cleanup = TempDir(dir.clone());
+    let server = start_fluid_server(&dir);
+    let mut client = join_playing(server.address, "Hydro");
+    receive_until(&mut client, play::clientbound::CHUNK_BATCH_FINISHED);
+    let ids = ProtocolIds::from_json_str(std::path::Path::new("r.json"), FLUID_REGISTRIES_REPORT)
+        .expect("ids");
+    let dynamic = DynamicRegistryIds::default();
+    let tables =
+        crate::chunk_adapter::RegistryTables::from_provisioned(&fluid_registry_table()).expect("t");
+    let sand_id = tables.state("minecraft:sand").expect("sand").id;
+    let stone_id = tables.state("minecraft:stone").expect("stone").id;
+
+    let generator = crate::world::Generator::new(0);
+    let top = crate::server::world::terrain::surface_y(generator, 3, 2);
+
+    let tp_to = |client: &mut Client, x: f64, y: f64, z: f64| {
+        run_command(client, &format!("tp {x} {y} {z}"));
+        let tp = receive_until(client, play::clientbound::PLAYER_POSITION);
+        let (tp_id, _) = read_varint(&tp.body).unwrap().unwrap();
+        let mut confirm = Vec::new();
+        put_varint(tp_id, &mut confirm);
+        for value in [x, y, z] {
+            confirm.extend(value.to_be_bytes());
+        }
+        confirm.extend([0u8; 8]);
+        client.send(play::serverbound::ACCEPT_TELEPORTATION, &confirm);
+    };
+
+    // Place stone pillar at x=2, z=2 up to top+3, then place sand in mid-air at (3, top+3, 2).
+    tp_to(&mut client, 0.5, f64::from(top + 1), 2.5);
+    put_creative(&mut client, &ids, &dynamic, 36, "minecraft:stone", 64, 64);
+    for dy in 0..=3 {
+        client.send(
+            play::serverbound::USE_ITEM_ON,
+            &use_item_on((2, top - 1 + dy, 2), 1, (1 + dy) as u32),
+        );
+        let _ = receive_until(&mut client, play::clientbound::BLOCK_CHANGED_ACK);
+    }
+    put_creative(&mut client, &ids, &dynamic, 36, "minecraft:sand", 64, 64);
+    client.send(
+        play::serverbound::USE_ITEM_ON,
+        &use_item_on((2, top + 3, 2), 5, 10),
+    );
+    let _ = receive_until(&mut client, play::clientbound::BLOCK_CHANGED_ACK);
+
+    let mut spawned_eid: Option<i32> = None;
+    let mut removed_eid = false;
+    let mut landed = false;
+    for _ in 0..120 {
+        let pkt = client.receive();
+        if pkt.id == play::clientbound::ADD_ENTITY
+            && let Some((eid, etype, data)) = parse_add_entity(&pkt)
+            && etype == 50
+            && data == sand_id as i32
+        {
+            spawned_eid = Some(eid);
+        }
+        if pkt.id == play::clientbound::REMOVE_ENTITIES
+            && let Some(eid) = spawned_eid
+            && let Ok(Some((count, n1))) = read_varint(&pkt.body)
+            && count >= 1
+            && let Ok(Some((id, _))) = read_varint(&pkt.body[n1..])
+            && id as i32 == eid
+        {
+            removed_eid = true;
+        }
+        if pkt.id == play::clientbound::BLOCK_UPDATE
+            && block_update_of(&pkt) == ((3, top, 2), sand_id)
+        {
+            landed = true;
+        }
+        if spawned_eid.is_some() && removed_eid && landed {
+            break;
+        }
+    }
+    assert!(spawned_eid.is_some(), "client saw falling_block Add Entity");
+    assert!(removed_eid, "client saw Remove Entities on landing");
+    assert!(landed, "sand landed at ground level");
+
+    // Now test shutdown mid-fall: extend pillar up to top+12 (teleporting up along the way),
+    // place sand at (3, top+12, 2), wait for ADD_ENTITY (mid-air), stop immediately, and restart!
+    put_creative(&mut client, &ids, &dynamic, 36, "minecraft:stone", 64, 64);
+    for dy in 4..=12 {
+        if dy == 4 || dy == 8 || dy == 11 {
+            tp_to(&mut client, 0.5, f64::from(top + dy), 2.5);
+        }
+        client.send(
+            play::serverbound::USE_ITEM_ON,
+            &use_item_on((2, top - 1 + dy, 2), 1, (20 + dy) as u32),
+        );
+        let _ = receive_until(&mut client, play::clientbound::BLOCK_CHANGED_ACK);
+    }
+    put_creative(&mut client, &ids, &dynamic, 36, "minecraft:sand", 64, 64);
+    client.send(
+        play::serverbound::USE_ITEM_ON,
+        &use_item_on((2, top + 12, 2), 5, 40),
+    );
+    let _ = receive_until(&mut client, play::clientbound::BLOCK_CHANGED_ACK);
+    let mut mid_air = false;
+    for _ in 0..40 {
+        let pkt = client.receive();
+        if pkt.id == play::clientbound::ADD_ENTITY
+            && let Some((_, etype, data)) = parse_add_entity(&pkt)
+            && etype == 50
+            && data == sand_id as i32
+        {
+            mid_air = true;
+            break;
+        }
+    }
+    assert!(mid_air, "second sand entered mid-fall before shutdown");
+
+    // Stop server mid-fall (keeps `dir` because `server.dir` is None in start_fluid_server).
+    drop(client);
+    drop(server);
+
+    // Restart server on the same world directory and wait for restored sand to finish falling onto (3, top+1, 2).
+    let server2 = start_fluid_server(&dir);
+    let mut client2 = join_playing(server2.address, "Hydro");
+    receive_until(&mut client2, play::clientbound::CHUNK_BATCH_FINISHED);
+    let mut resumed_landed = false;
+    for _ in 0..200 {
+        let pkt = client2.receive();
+        if pkt.id == play::clientbound::BLOCK_UPDATE
+            && block_update_of(&pkt) == ((3, top + 1, 2), sand_id)
+        {
+            resumed_landed = true;
+            break;
+        }
+    }
+    assert!(
+        resumed_landed,
+        "restored sand resumed falling and landed after restart"
+    );
+    drop(client2);
+    drop(server2);
+
+    let files = crate::storage::world_files::WorldFiles::new(&dir.join("world"));
+    let col = files
+        .load_column(0, 0, &tables)
+        .expect("load")
+        .expect("saved");
+    assert_eq!(col.get(2, top + 12, 2), Some(stone_id));
+    let sand_count: usize = (top..=top + 12)
+        .filter(|&y| col.get(3, y, 2) == Some(sand_id))
+        .count();
+    assert_eq!(
+        sand_count, 2,
+        "exactly two sand blocks, no loss or duplication"
+    );
+    assert_eq!(col.get(3, top, 2), Some(sand_id));
+    assert_eq!(col.get(3, top + 1, 2), Some(sand_id));
 }

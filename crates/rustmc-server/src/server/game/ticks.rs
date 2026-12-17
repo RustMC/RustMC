@@ -8,9 +8,8 @@
 //! priority, sub_tick_order)`, deduplication per `(position, target)`,
 //! per-tick work limit (65,536 per queue), loaded-chunk guard, chunk NBT
 //! save/load/unload synchronization, neighbor scheduling from `set_block`,
-//! and fluid tick execution.
-//! Not done: falling-block execution (Part 3); redstone, crops and other
-//! scheduled-tick blocks.
+//! fluid tick execution, and falling-block tick execution.
+//! Not done: redstone, crops and other scheduled-tick blocks.
 //!
 //! Sources: minecraft.wiki `Tick#Scheduled tick` (ordering by trigger tick,
 //! priority and insertion order; 65,536 ticks per game tick limit; separate
@@ -443,8 +442,11 @@ impl Game {
         _state: u32,
     ) {
         self.react_lava_with_water(pos);
+        self.react_concrete_powder_with_water(pos);
         for (dx, dy, dz) in NEIGHBORS {
-            self.react_lava_with_water((pos.0 + dx, pos.1 + dy, pos.2 + dz));
+            let nbr = (pos.0 + dx, pos.1 + dy, pos.2 + dz);
+            self.react_lava_with_water(nbr);
+            self.react_concrete_powder_with_water(nbr);
         }
         self.schedule_for_position(pos);
         for (dx, dy, dz) in NEIGHBORS {
@@ -493,8 +495,8 @@ impl Game {
         }
     }
 
-    fn run_block_tick(&mut self, _scheduled: ScheduledTick) {
-        // Falling-block execution is added in Part 3.
+    fn run_block_tick(&mut self, scheduled: ScheduledTick) {
+        self.tick_falling_block(scheduled.pos, &scheduled.target);
     }
 
     fn run_fluid_tick(&mut self, scheduled: ScheduledTick) {

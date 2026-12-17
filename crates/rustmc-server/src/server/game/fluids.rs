@@ -69,8 +69,9 @@ const WATER_DROP_SEARCH_RADIUS: u8 = 4;
 const LAVA_OVERWORLD_DROP_SEARCH_RADIUS: u8 = 2;
 /// Full fluid amount (source or falling).
 const MAX_FLUID_AMOUNT: u8 = 8;
-/// Compass horizontal directions.
-const COMPASS: [Dir; 4] = [Dir::North, Dir::East, Dir::South, Dir::West];
+/// Compass horizontal directions in the measured 26.3 spread order
+/// (north, south, west, east).
+const COMPASS: [Dir; 4] = [Dir::North, Dir::South, Dir::West, Dir::East];
 /// Directions checked for immediate lava-meets-water mixing (all but Down).
 const MIX_DIRS: [Dir; 5] = [Dir::North, Dir::East, Dir::South, Dir::West, Dir::Up];
 
@@ -703,8 +704,11 @@ impl Game {
         let Some(name) = self.state_name_at(pos) else {
             return false;
         };
-        if let Some(existing) = fluid_state_of_name(name) {
-            return existing.kind == kind && !existing.source;
+        if let Some(existing) = fluid_state_of_name(name)
+            && existing.kind == kind
+            && existing.source
+        {
+            return false;
         }
         can_hold_any_fluid(name, &self.block_tags)
     }
