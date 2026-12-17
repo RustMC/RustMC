@@ -22,7 +22,7 @@ use crate::server::world::column::MAX_Y;
 use crate::storage::container_journal::ContainerEdit;
 use crate::storage::journal::BlockEdit;
 use crate::storage::players::PlayerData;
-use crate::storage::world_files::{LevelData, StorageError};
+use crate::storage::world_files::{BlockEntitySaveView, LevelData, StorageError};
 
 impl Game {
     /// Applies edits recovered from the journal, then saves them so the
@@ -141,12 +141,17 @@ impl Game {
             .duration_since(UNIX_EPOCH)
             .map_or(0, |elapsed| elapsed.as_secs() as u32);
         let dirty: Vec<(i32, i32)> = self.store.dirty_columns().map(|c| (c.x, c.z)).collect();
-        let columns = self.source.files.save_columns_with_containers(
+        let columns = self.source.files.save_columns_with_block_entities(
             self.store.dirty_columns(),
             &self.source.tables,
             self.tick,
             timestamp,
-            Some((&self.containers.blocks, &self.containers.loaded_chunks)),
+            Some(BlockEntitySaveView {
+                containers: &self.containers.blocks,
+                container_chunks: &self.containers.loaded_chunks,
+                furnaces: &self.furnaces.blocks,
+                furnace_chunks: &self.furnaces.loaded_chunks,
+            }),
         );
         let mut complete = match columns {
             Ok(_) => {

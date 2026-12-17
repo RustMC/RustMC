@@ -19,6 +19,7 @@ use super::blocks::{CREATIVE_REACH, EYE_HEIGHT, SURVIVAL_REACH};
 use super::chests::OpenContainer;
 use super::clicks::{Claim, ClickPacket};
 use super::crafting_table::OpenCraftingTable;
+use super::furnaces::OpenFurnace;
 use super::inventory::{WINDOW_STATES, put_slot};
 use super::{Game, Player};
 use crate::item::ItemStack;
@@ -58,6 +59,7 @@ impl OpenWindow {
 pub(super) enum OpenKind {
     Container(OpenContainer),
     CraftingTable(Box<OpenCraftingTable>),
+    Furnace(OpenFurnace),
 }
 
 /// Whether `position` (player feet) is still within `interaction_range + 4.0`
@@ -270,6 +272,7 @@ impl Game {
         match open_win.kind {
             OpenKind::Container(open) => self.click_container_window(id, packet, open),
             OpenKind::CraftingTable(_) => self.click_crafting_table_window(id, packet),
+            OpenKind::Furnace(open) => self.click_furnace_window(id, packet, open),
         }
     }
 
@@ -281,6 +284,7 @@ impl Game {
         let mut slots = match &open_win.kind {
             OpenKind::Container(open) => self.read_container_slots(open),
             OpenKind::CraftingTable(table) => table.top_slots(),
+            OpenKind::Furnace(open) => self.read_furnace_slots(open.pos),
         };
         let Some(player) = self.players.get_mut(&id) else {
             return;
@@ -328,6 +332,9 @@ impl Game {
             OpenKind::CraftingTable(table) => {
                 self.return_held_with(id, table.grid.into_iter().flatten());
             }
+            OpenKind::Furnace(_) => {
+                self.put_held_back(id);
+            }
         }
         true
     }
@@ -354,6 +361,10 @@ impl Game {
                     OpenKind::CraftingTable(table) => {
                         self.is_crafting_table_at(table.pos)
                             && can_stay_open(player.position, player.game_mode, table.pos)
+                    }
+                    OpenKind::Furnace(open) => {
+                        self.furnace_block_intact(open)
+                            && can_stay_open(player.position, player.game_mode, open.pos)
                     }
                 }
             };
@@ -387,6 +398,7 @@ impl Game {
             self.close_open_window(viewer, true);
         }
         self.on_block_broken_container(pos, old_state);
+        self.on_block_broken_furnace(pos, old_state);
     }
 }
 

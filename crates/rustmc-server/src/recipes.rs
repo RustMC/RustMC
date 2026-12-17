@@ -58,6 +58,13 @@ pub(crate) struct Ingredient {
 }
 
 impl Ingredient {
+    #[cfg(test)]
+    pub(crate) fn from_single(item: &str) -> Self {
+        let mut items = BTreeSet::new();
+        items.insert(item.to_owned());
+        Self { items, tag: None }
+    }
+
     pub(crate) fn matches(&self, item: &str) -> bool {
         self.items.contains(item)
     }
@@ -218,7 +225,48 @@ pub(crate) struct BookCloningRecipe {
 /// Key into the shaped recipe index: `(width, height, first_non_empty_cell, item_name)`.
 type ShapedKey = (usize, usize, usize, String);
 
-/// Loaded and indexed crafting recipes.
+/// Which workstation cooks a smelting-family recipe.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FurnaceKind {
+    Furnace,
+    Blasting,
+    Smoking,
+}
+
+impl FurnaceKind {
+    /// Speed multiplier applied to both recipe cook time and fuel burn time,
+    /// measured on official 26.3 (`1` for furnace, `2` for smoker & blast furnace).
+    #[must_use]
+    pub const fn speed_divisor(self) -> u16 {
+        match self {
+            Self::Furnace => 1,
+            Self::Blasting | Self::Smoking => 2,
+        }
+    }
+}
+
+/// One smelting, blasting, or smoking recipe loaded from official 26.3 data.
+#[derive(Debug, Clone)]
+pub struct SmeltRecipe {
+    pub name: String,
+    pub(crate) ingredient: Ingredient,
+    pub result_id: String,
+    /// Base cooking time in ticks from JSON (`cookingtime`, default 200).
+    pub base_cooking_time: u16,
+    pub experience: f32,
+}
+
+impl SmeltRecipe {
+    /// Effective cooking time in ticks for `kind` (`base_cooking_time / speed_divisor`).
+    #[must_use]
+    pub const fn cooking_time(&self, kind: FurnaceKind) -> u16 {
+        let divisor = kind.speed_divisor();
+        let t = self.base_cooking_time / divisor;
+        if t == 0 { 1 } else { t }
+    }
+}
+
+/// Loaded and indexed crafting and smelting recipes.
 #[derive(Debug, Default)]
 pub struct Recipes {
     pub(crate) shaped: Vec<ShapedRecipe>,
@@ -237,6 +285,12 @@ pub struct Recipes {
     pub(crate) firework_star: Option<FireworkStarRecipe>,
     pub(crate) firework_star_fade: Option<FireworkStarFadeRecipe>,
     pub(crate) book_cloning: Option<BookCloningRecipe>,
+    pub(crate) smelting: Vec<SmeltRecipe>,
+    pub(crate) smelting_index: HashMap<String, usize>,
+    pub(crate) blasting: Vec<SmeltRecipe>,
+    pub(crate) blasting_index: HashMap<String, usize>,
+    pub(crate) smoking: Vec<SmeltRecipe>,
+    pub(crate) smoking_index: HashMap<String, usize>,
     pub(crate) curse_enchantments: HashSet<String>,
     pub(crate) book_entries: Vec<BookEntry>,
     pub(crate) loaded_files: usize,
@@ -244,6 +298,16 @@ pub struct Recipes {
 }
 
 impl Recipes {
+    /// Looks up the smelting, blasting, or smoking recipe for `input_item`.
+    #[must_use]
+    pub fn smelt(&self, kind: FurnaceKind, input_item: &str) -> Option<&SmeltRecipe> {
+        let (list, index) = match kind {
+            FurnaceKind::Furnace => (&self.smelting, &self.smelting_index),
+            FurnaceKind::Blasting => (&self.blasting, &self.blasting_index),
+            FurnaceKind::Smoking => (&self.smoking, &self.smoking_index),
+        };
+        index.get(input_item).and_then(|&idx| list.get(idx))
+    }
     /// Iterates every recipe-book entry (shaped and shapeless crafting recipes).
     pub(crate) fn book_recipes(&self) -> impl Iterator<Item = BookRecipe<'_>> {
         self.book_entries

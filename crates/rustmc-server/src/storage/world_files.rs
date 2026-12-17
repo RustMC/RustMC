@@ -27,6 +27,7 @@ use flate2::write::GzEncoder;
 
 use super::chunk::{ChunkError, DATA_VERSION, decode, encode};
 use super::containers::{ContainerData, merge_block_entities, read_block_entities};
+use super::furnaces::{FurnaceData, merge_furnace_block_entities, read_furnace_block_entities};
 use super::nbt::{Tag, compound, parse_root, write_root};
 use super::region_file::{REGION_SIDE, compress, read_chunk, replace_atomically, save_chunks};
 use crate::chunk_adapter::RegistryTables;
@@ -101,11 +102,14 @@ pub(super) fn write_gzip_nbt(path: &Path, tag: &Tag) -> Result<(), StorageError>
     replace_atomically(path, &[&bytes]).map_err(|error| StorageError::Io(path.to_path_buf(), error))
 }
 
-/// Borrowed container map and loaded-chunk set passed into chunk saving.
-pub type ContainerSaveView<'a> = (
-    &'a BTreeMap<(i32, i32, i32), ContainerData>,
-    &'a HashSet<(i32, i32)>,
-);
+/// Borrowed container and furnace maps and their loaded-chunk sets passed into
+/// chunk saving.
+pub struct BlockEntitySaveView<'a> {
+    pub containers: &'a BTreeMap<(i32, i32, i32), ContainerData>,
+    pub container_chunks: &'a HashSet<(i32, i32)>,
+    pub furnaces: &'a BTreeMap<(i32, i32, i32), FurnaceData>,
+    pub furnace_chunks: &'a HashSet<(i32, i32)>,
+}
 
 impl WorldFiles {
     pub fn new(root: &Path) -> Self {
@@ -226,6 +230,29 @@ impl WorldFiles {
         Ok(read_block_entities(&tag, max_stack))
     }
 
+    /// Reads furnace, smoker, and blast furnace block entities saved in chunk
+    /// `(chunk_x, chunk_z)`.
+    pub fn load_chunk_furnaces(
+        &self,
+        chunk_x: i32,
+        chunk_z: i32,
+        max_stack: impl Fn(&str) -> Option<u16>,
+    ) -> Result<BTreeMap<(i32, i32, i32), FurnaceData>, StorageError> {
+        let path = self.region_path(chunk_x, chunk_z);
+        let side = REGION_SIDE as i32;
+        let bytes = read_chunk(
+            &path,
+            chunk_x.rem_euclid(side) as usize,
+            chunk_z.rem_euclid(side) as usize,
+        )
+        .map_err(|error| StorageError::Io(path.clone(), error))?;
+        let Some(bytes) = bytes else {
+            return Ok(BTreeMap::new());
+        };
+        let tag = parse_root(&bytes).map_err(|_| StorageError::Malformed(path, "chunk"))?;
+        Ok(read_furnace_block_entities(&tag, max_stack))
+    }
+
     /// Saves columns, one atomic rewrite per region file touched.
     pub fn save_columns<'a>(
         &self,
@@ -234,18 +261,18 @@ impl WorldFiles {
         game_time: u64,
         timestamp: u32,
     ) -> Result<usize, StorageError> {
-        self.save_columns_with_containers(columns, tables, game_time, timestamp, None)
+        self.save_columns_with_block_entities(columns, tables, game_time, timestamp, None)
     }
 
-    /// Saves columns while updating chest/barrel `block_entities` for any
-    /// chunk listed in `tracked_chunks`.
-    pub fn save_columns_with_containers<'a>(
+    /// Saves columns while updating chest/barrel and furnace `block_entities`
+    /// for tracked chunks.
+    pub fn save_columns_with_block_entities<'a>(
         &self,
         columns: impl IntoIterator<Item = &'a Column>,
         tables: &RegistryTables,
         game_time: u64,
         timestamp: u32,
-        containers: Option<ContainerSaveView<'_>>,
+        entities: Option<BlockEntitySaveView<'_>>,
     ) -> Result<usize, StorageError> {
         let mut regions: BTreeMap<PathBuf, BTreeMap<(usize, usize), _>> = BTreeMap::new();
         let side = REGION_SIDE as i32;
@@ -259,10 +286,13 @@ impl WorldFiles {
             };
             let mut merged =
                 merge_chunk(self.stored_chunk_tags(&path, column.x, column.z)?, modelled);
-            if let Some((blocks, tracked)) = containers
-                && tracked.contains(&(column.x, column.z))
-            {
-                merge_block_entities(&mut merged, column.x, column.z, blocks);
+            if let Some(ref view) = entities {
+                if view.container_chunks.contains(&(column.x, column.z)) {
+                    merge_block_entities(&mut merged, column.x, column.z, view.containers);
+                }
+                if view.furnace_chunks.contains(&(column.x, column.z)) {
+                    merge_furnace_block_entities(&mut merged, column.x, column.z, view.furnaces);
+                }
             }
             let tag = Tag::Compound(merged);
             let mut nbt = Vec::new();

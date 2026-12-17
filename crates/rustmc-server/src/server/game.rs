@@ -20,6 +20,8 @@ mod commands;
 mod crafting;
 mod crafting_table;
 mod drops;
+mod furnace_fuels;
+mod furnaces;
 mod health;
 mod inventory;
 mod later;
@@ -149,6 +151,7 @@ pub struct Game {
     journal: Journal,
     container_journal: ContainerJournal,
     containers: chests::Containers,
+    furnaces: furnaces::Furnaces,
     ids: Arc<ProtocolIds>,
     dynamic_ids: DynamicRegistryIds,
     player_entity_type: Option<u32>,
@@ -249,6 +252,7 @@ impl Game {
             journal,
             container_journal,
             containers: chests::Containers::default(),
+            furnaces: furnaces::Furnaces::default(),
             players: HashMap::new(),
             next_entity_id: 1,
             spawn,
@@ -303,7 +307,11 @@ impl Game {
     /// Handles one inbox event.
     pub fn handle(&mut self, event: Event) {
         match event {
-            Event::ChunkReady(ready) => self.store.insert(*ready),
+            Event::ChunkReady(ready) => {
+                let (cx, cz) = (ready.column.x, ready.column.z);
+                self.store.insert(*ready);
+                self.ensure_chunk_furnaces(cx, cz);
+            }
             Event::Joined { handle, join } => self.join(handle, *join),
             Event::Packet { id, packet } => self.packet(id, packet),
             Event::Console(line) => self.run_command(chat::Sender::Console, &line),
@@ -555,6 +563,7 @@ impl Game {
         self.track_players();
         self.tick_drops();
         self.tick_later();
+        self.tick_furnaces();
         self.tick_open_windows();
         self.tick_health();
         if tick.is_multiple_of(self.config.autosave_interval_seconds * TICKS_PER_SECOND) {
@@ -570,6 +579,7 @@ impl Game {
             self.store
                 .unload_unviewed(|position| players.values().any(|p| p.view.contains(position)));
             self.prune_unloaded_containers();
+            self.prune_unloaded_furnaces();
         }
     }
 

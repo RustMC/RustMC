@@ -163,6 +163,7 @@ impl Game {
                 facts: Facts {
                     worn: &worn,
                     creative: player.game_mode == GameMode::Creative,
+                    furnace: None,
                 },
                 thrown: Vec::new(),
             };

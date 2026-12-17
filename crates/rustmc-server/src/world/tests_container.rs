@@ -39,6 +39,7 @@ impl Test {
             facts: Facts {
                 worn: &worn,
                 creative: false,
+                furnace: None,
             },
             thrown: Vec::new(),
         };

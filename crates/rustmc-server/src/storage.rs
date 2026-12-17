@@ -8,6 +8,7 @@
 pub mod chunk;
 pub mod container_journal;
 pub mod containers;
+pub mod furnaces;
 pub mod items;
 pub mod journal;
 pub mod nbt;

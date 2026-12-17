@@ -55,6 +55,8 @@ impl EquipmentSlot {
 enum Rule {
     /// Output only: items can be taken, not placed.
     Output,
+    /// Furnace fuel slot: accepts fuel items and a single empty bucket.
+    Fuel,
     /// Holds one item worn here.
     Armor(EquipmentSlot),
     Any,
@@ -67,6 +69,8 @@ pub enum Layout {
     Player,
     /// Output, 3x3 grid, then the player's storage.
     CraftingTable,
+    /// Input (0), fuel (1), output (2), then the player's storage (3..39).
+    Furnace,
     /// This many chest slots, then the player's storage.
     Chest(usize),
 }
@@ -81,12 +85,18 @@ impl Layout {
     const TABLE_GRID: Range<usize> = 1..10;
     const TABLE_MAIN: Range<usize> = 10..37;
     const TABLE_HOTBAR: Range<usize> = 37..46;
+    const FURNACE_INPUT: usize = 0;
+    const FURNACE_FUEL: usize = 1;
+    const FURNACE_OUTPUT: usize = 2;
+    const FURNACE_MAIN: Range<usize> = 3..30;
+    const FURNACE_HOTBAR: Range<usize> = 30..39;
 
     /// Number of slots.
     pub const fn len(self) -> usize {
         match self {
             Self::Player => Self::OFF_HAND + 1,
             Self::CraftingTable => Self::TABLE_MAIN.start + PLAYER_STORAGE,
+            Self::Furnace => Self::FURNACE_MAIN.start + PLAYER_STORAGE,
             Self::Chest(size) => size + PLAYER_STORAGE,
         }
     }
@@ -101,6 +111,7 @@ impl Layout {
         match self {
             Self::Player => Self::MAIN.start,
             Self::CraftingTable => Self::TABLE_MAIN.start,
+            Self::Furnace => Self::FURNACE_MAIN.start,
             Self::Chest(size) => size,
         }
     }
@@ -108,6 +119,8 @@ impl Layout {
     fn rule(self, slot: usize) -> Rule {
         match (self, slot) {
             (Self::Player | Self::CraftingTable, Self::OUTPUT) => Rule::Output,
+            (Self::Furnace, Self::FURNACE_FUEL) => Rule::Fuel,
+            (Self::Furnace, Self::FURNACE_OUTPUT) => Rule::Output,
             (Self::Player, 5) => Rule::Armor(EquipmentSlot::Head),
             (Self::Player, 6) => Rule::Armor(EquipmentSlot::Chest),
             (Self::Player, 7) => Rule::Armor(EquipmentSlot::Legs),
@@ -120,7 +133,7 @@ impl Layout {
     const fn off_hand(self) -> Option<usize> {
         match self {
             Self::Player => Some(Self::OFF_HAND),
-            Self::CraftingTable | Self::Chest(_) => None,
+            Self::CraftingTable | Self::Furnace | Self::Chest(_) => None,
         }
     }
 }
@@ -158,11 +171,20 @@ enum DragKind {
     Full,
 }
 
+/// Furnace-specific item predicates used by [`Layout::Furnace`].
+#[derive(Clone, Copy)]
+pub struct FurnaceFacts<'a> {
+    pub is_fuel: &'a dyn Fn(&str) -> bool,
+    pub can_smelt: &'a dyn Fn(&str) -> bool,
+}
+
 /// What the rules need to know besides the slots.
 pub struct Facts<'a> {
     /// Where an item is worn, if it is wearable.
     pub worn: &'a dyn Fn(&str) -> Option<EquipmentSlot>,
     pub creative: bool,
+    /// Fuel and smelting predicates when `layout == Layout::Furnace`.
+    pub furnace: Option<FurnaceFacts<'a>>,
 }
 
 /// The slots of an open window during one click. The off hand is part of it
@@ -226,6 +248,13 @@ impl Window<'_> {
     fn accepts(&self, slot: usize, stack: &ItemStack) -> bool {
         match self.layout.rule(slot) {
             Rule::Output => false,
+            Rule::Fuel => {
+                stack.item() == "minecraft:bucket"
+                    || self
+                        .facts
+                        .furnace
+                        .is_some_and(|f| (f.is_fuel)(stack.item()))
+            }
             Rule::Armor(place) => (self.facts.worn)(stack.item()) == Some(place),
             Rule::Any => true,
         }
@@ -235,7 +264,8 @@ impl Window<'_> {
     fn limit(&self, slot: usize, stack: &ItemStack) -> u16 {
         match self.layout.rule(slot) {
             Rule::Armor(_) => 1,
-            Rule::Output | Rule::Any => stack.max_stack(),
+            Rule::Fuel if stack.item() == "minecraft:bucket" => 1,
+            Rule::Fuel | Rule::Output | Rule::Any => stack.max_stack(),
         }
     }
 
@@ -336,6 +366,31 @@ impl Window<'_> {
         match self.layout {
             Layout::Chest(size) if slot < size => (storage, true),
             Layout::Chest(size) => (0..size, false),
+            Layout::Furnace => {
+                if slot == Layout::FURNACE_OUTPUT {
+                    return (storage, true);
+                }
+                if slot == Layout::FURNACE_INPUT || slot == Layout::FURNACE_FUEL {
+                    return (storage, false);
+                }
+                let has_room = |target_slot: usize| match &self.slots[target_slot] {
+                    None => true,
+                    Some(held) => held.can_stack_with(stack) && held.count() < held.max_stack(),
+                };
+                if let Some(f) = self.facts.furnace {
+                    if (f.can_smelt)(stack.item()) && has_room(Layout::FURNACE_INPUT) {
+                        return (Layout::FURNACE_INPUT..Layout::FURNACE_INPUT + 1, false);
+                    }
+                    if (f.is_fuel)(stack.item()) && has_room(Layout::FURNACE_FUEL) {
+                        return (Layout::FURNACE_FUEL..Layout::FURNACE_FUEL + 1, false);
+                    }
+                }
+                if Layout::FURNACE_MAIN.contains(&slot) {
+                    (Layout::FURNACE_HOTBAR, false)
+                } else {
+                    (Layout::FURNACE_MAIN, false)
+                }
+            }
             Layout::CraftingTable => {
                 if slot == Layout::OUTPUT {
                     return (storage, true);

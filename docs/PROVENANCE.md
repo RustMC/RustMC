@@ -1747,3 +1747,35 @@ Measured side-by-side against the official Java 26.3 server:
   Saved a fresh RustMC world after SIGKILL crash recovery through
   `containers.journal` and verified official 26.3 read all stored items.
   Breaking a chest drops all stored items as item entities.
+
+## Furnaces, smokers, and blast furnaces (17 December 2026)
+
+Measured side-by-side against the official Java 26.3 server:
+
+- **Screen opening, properties, and NBT.** `minecraft:furnace` (menu 14,
+  `container.furnace`), `minecraft:smoker` (menu 22, `container.smoker`), and
+  `minecraft:blast_furnace` (menu 10, `container.blast_furnace`) open 39-slot
+  windows (`0` input, `1` fuel, `2` output, `3..=38` player storage) and sync
+  four `Set Container Data` properties (`0` `lit_time_remaining`, `1`
+  `lit_total_time`, `2` `cooking_time_spent`, `3` `cooking_total_time`).
+  Official 26.3 stores these as `Int` fields alongside `speed_multiplier`
+  (`1.0f` for furnace, `2.0f` for smoker and blast furnace) and `RecipesUsed`.
+- **Fuel burn durations.** Measured `lit_total_time` on official 26.3 across
+  100+ fuel items/families (every tier from 50 to 20,000 ticks, including
+  `dried_kelp_block` = 4,001, `wooden_spear` = 200, `poplar_*`, `*_shelf` =
+  300, `*_wool_slab` = 50, `leaf_litter` / dry grass = 100, and non-flammable
+  nether wood exclusions) and verified integer floor halving in smokers and
+  blast furnaces (`4001 -> 2000`, `67 -> 33`, `150 -> 75`, `50 -> 25`).
+  Side-by-side live comparison of 33 fuel cases (27 furnace + 6 blast furnace,
+  including `lava_bucket` -> `bucket` remainder): 0 differences.
+- **Recipes, exact completion ticks, and persistence.** Loaded all 73 smelting,
+  25 blasting, and 9 smoking recipes from official 26.3 data. Compared 20
+  recipes (10 furnace, 5 smoker, 5 blast furnace) side-by-side against official
+  26.3, including exact tick-of-completion verification (`2 sticks` +
+  `cobblestone` = exact tick 200, `wet_sponge` + `lava_bucket` = exact tick 200
+  producing `sponge` + `water_bucket`, `smoker` `potato` = exact tick 100,
+  `blast_furnace` `raw_iron` = exact tick 100), fuel-runout cooldown (-2
+  ticks/tick), and 16 furnaces smelting autonomously with nobody viewing:
+  0 differences. Saved the RustMC world and verified official 26.3 loaded the
+  furnace `block_entities` (`Items`, `lit_total_time`, `speed_multiplier`,
+  `RecipesUsed`) cleanly.

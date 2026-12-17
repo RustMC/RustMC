@@ -413,6 +413,7 @@ impl Game {
         };
         let (base, props) = split_state(&state_str);
         if self.try_open_crafting_table(id, action.pos, action.sequence, base)
+            || self.try_open_furnace(id, action.pos, action.sequence, base)
             || self.try_open_container(id, action.pos, action.sequence, base, props)
         {
             return true;

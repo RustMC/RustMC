@@ -25,7 +25,8 @@ use serde_json::Value;
 use super::{
     BookCloningRecipe, BookEntry, BookTarget, CATEGORY_BUILDING, CATEGORY_EQUIPMENT, CATEGORY_MISC,
     CATEGORY_REDSTONE, DyeRecipe, FireworkRocketRecipe, FireworkStarFadeRecipe, FireworkStarRecipe,
-    ImbueRecipe, Ingredient, Recipes, ResultSpec, ShapedRecipe, ShapelessRecipe, TransmuteRecipe,
+    ImbueRecipe, Ingredient, Recipes, ResultSpec, ShapedRecipe, ShapelessRecipe, SmeltRecipe,
+    TransmuteRecipe,
 };
 use crate::item::{
     DEFAULT_STEW_EFFECT_DURATION_TICKS, FireworkShape, ItemComponents, SuspiciousStewEffect,
@@ -187,6 +188,25 @@ impl Recipes {
             }
         }
 
+        self.smelting_index.clear();
+        for (idx, recipe) in self.smelting.iter().enumerate() {
+            for item in recipe.ingredient.iter() {
+                self.smelting_index.entry(item.to_owned()).or_insert(idx);
+            }
+        }
+        self.blasting_index.clear();
+        for (idx, recipe) in self.blasting.iter().enumerate() {
+            for item in recipe.ingredient.iter() {
+                self.blasting_index.entry(item.to_owned()).or_insert(idx);
+            }
+        }
+        self.smoking_index.clear();
+        for (idx, recipe) in self.smoking.iter().enumerate() {
+            for item in recipe.ingredient.iter() {
+                self.smoking_index.entry(item.to_owned()).or_insert(idx);
+            }
+        }
+
         // Build deterministic 1-based recipe book entries for shaped and shapeless
         // crafting recipes, assigning compact 1-based group ids for shared groups.
         self.book_entries.clear();
@@ -341,11 +361,17 @@ impl Loader {
             | "minecraft:crafting_decorated_pot" => {
                 out.skipped_special.push(self.file.clone());
             }
-            // Non-crafting workstation recipes are outside crafting grid matching.
-            "minecraft:smelting"
-            | "minecraft:blasting"
-            | "minecraft:smoking"
-            | "minecraft:campfire_cooking"
+            "minecraft:smelting" => {
+                out.smelting.push(self.parse_smelt(name, value)?);
+            }
+            "minecraft:blasting" => {
+                out.blasting.push(self.parse_smelt(name, value)?);
+            }
+            "minecraft:smoking" => {
+                out.smoking.push(self.parse_smelt(name, value)?);
+            }
+            // Other workstation recipes are outside crafting/furnace matching.
+            "minecraft:campfire_cooking"
             | "minecraft:stonecutting"
             | "minecraft:smithing_transform"
             | "minecraft:smithing_trim" => {}
@@ -675,6 +701,39 @@ impl Loader {
                 .ok_or_else(|| self.invalid("firework_star_fade without dye"))?,
         )?;
         Ok(FireworkStarFadeRecipe { target, dye })
+    }
+
+    fn parse_smelt(&mut self, name: &str, value: &Value) -> Result<SmeltRecipe, RecipeError> {
+        const DEFAULT_COOKING_TIME: u16 = 200;
+        let ingredient = self.parse_ingredient(
+            value
+                .get("ingredient")
+                .ok_or_else(|| self.invalid("smelting recipe without ingredient"))?,
+        )?;
+        let result = self.parse_result(
+            value
+                .get("result")
+                .ok_or_else(|| self.invalid("smelting recipe without result"))?,
+        )?;
+        let base_cooking_time = match value.get("cookingtime") {
+            None => DEFAULT_COOKING_TIME,
+            Some(v) => v
+                .as_u64()
+                .and_then(|n| u16::try_from(n).ok())
+                .filter(|n| *n > 0)
+                .ok_or_else(|| self.invalid("invalid smelting cookingtime"))?,
+        };
+        let experience = value
+            .get("experience")
+            .and_then(Value::as_f64)
+            .map_or(0.0, |v| v as f32);
+        Ok(SmeltRecipe {
+            name: name.to_owned(),
+            ingredient,
+            result_id: result.id,
+            base_cooking_time,
+            experience,
+        })
     }
 
     fn parse_book_cloning(&mut self, value: &Value) -> Result<BookCloningRecipe, RecipeError> {
