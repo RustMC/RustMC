@@ -1707,3 +1707,20 @@ Measured directly on the official Java 26.3 server with a test client sending
   `entity.cow.death`, drops `0..=2` `minecraft:leather` and `1..=3`
   `minecraft:beef` for adults (`data/minecraft/loot_table/entities/cow.json`)
   and `0` drops for babies, and sends `remove_entities` after 20 ticks.
+
+## Pig, sheep, and chicken packets and behavior (17 December 2026)
+
+Measured live on the official Java 26.3 server alongside `reports/registries.json`:
+
+- **Entity type IDs and metadata.** `minecraft:pig = 101` (10.0 HP,
+  `09 03 41 20 00 00 ff`), `minecraft:sheep = 114` (8.0 HP,
+  `09 03 41 00 00 00 ff`), `minecraft:chicken = 26` (4.0 HP,
+  `09 03 40 80 00 00 ff`), all sharing index `16` (Boolean `is_baby`).
+- **Sheep wool metadata.** Index `18` (`0x12`), serializer `0` (Byte):
+  `(sheared << 4) | (color & 0x0F)`. Verified live: red unsheared (`Color=14`)
+  sends `12 00 0e`; red sheared sends `12 00 1e`; white sheared sends `12 00 10`.
+- **Interactions and sounds.** Sound IDs verified from `reports/registries.json`:
+  `entity.sheep.shear`, `entity.chicken.egg`, and per-species
+  `ambient`/`hurt`/`death` events. Shearing an unsheared adult sheep drops
+  `1..=3` matching `<color>_wool` and flips the sheared bit; grazing a grass
+  block converts it to `minecraft:dirt` (`Entity Event 10`) and regrows wool.

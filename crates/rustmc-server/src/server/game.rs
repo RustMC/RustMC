@@ -150,10 +150,10 @@ pub struct Game {
     loot: Option<LootTables>,
     recipes: Option<Recipes>,
     drops: HashMap<i32, drops::Dropped>,
-    cows: HashMap<i32, animals::Cow>,
+    animals: HashMap<i32, animals::Animal>,
     later: later::Later,
     item_entity_type: Option<u32>,
-    cow_entity_type: Option<u32>,
+    animal_types: animals::AnimalTypeIds,
     random: RandomSource,
     players: HashMap<ConnectionId, Player>,
     next_entity_id: i32,
@@ -213,7 +213,8 @@ impl Game {
         let spawn = simple_spawn(&source);
         let dynamic_ids = DynamicRegistryIds::from_manifest(&manifest);
         let player_entity_type = ids.entity_type_id(players::PLAYER_ENTITY_TYPE);
-        Self {
+        let animal_types = animals::AnimalTypeIds::from_ids(&ids);
+        let mut game = Self {
             player_entity_type,
             ops: rules.ops,
             items: rules.items,
@@ -224,10 +225,10 @@ impl Game {
             loot: rules.loot,
             recipes: rules.recipes,
             drops: HashMap::new(),
-            cows: HashMap::new(),
+            animals: HashMap::new(),
             later: later::Later::default(),
             item_entity_type: ids.entity_type_id(drops::ITEM_ENTITY_TYPE),
-            cow_entity_type: ids.entity_type_id(animals::COW_ENTITY_TYPE),
+            animal_types,
             random: RandomSource::from_world_seed(level.seed as u64),
             ids,
             dynamic_ids,
@@ -243,7 +244,9 @@ impl Game {
             seed: level.seed,
             tick: level.world_age,
             day_time: level.day_time,
-        }
+        };
+        game.load_saved_animals();
+        game
     }
 
     /// Runs until `shutdown` is set, then disconnects every player.

@@ -14,11 +14,13 @@
 //! Sources: minecraft.wiki `Cow` (hitbox `0.9 x 1.4` adult, `0.45 x 0.7` baby),
 //! `Entity` (gravity `0.08`, jump velocity `0.42`).
 
-use super::Cow;
+use super::{Animal, AnimalKind};
 use crate::chunk_adapter::StateKind;
 
 /// Downward gravity acceleration in blocks per tick squared.
 const GRAVITY: f64 = 0.08;
+/// Maximum downward speed for chickens (slow-fall wing flapping).
+const CHICKEN_MAX_FALL: f64 = -0.08;
 /// Upward buoyancy step when feet are in water.
 const WATER_BUOYANCY: f64 = 0.05;
 /// Vanilla jump impulse when climbing a 1-block ledge.
@@ -168,46 +170,62 @@ fn has_prop(props: &str, key: &str, value: &str) -> bool {
         .any(|(k, v)| k == key && v == value)
 }
 
-/// Steps one tick of cow AABB movement, wall sliding, 1-block ledge jumping,
-/// gravity, and water buoyancy.
-pub(super) fn step_cow<F, G>(cow: &mut Cow, desired_vel: [f64; 2], is_solid: F, block_kind: G)
-where
+/// Steps one tick of animal AABB movement, wall sliding, 1-block ledge jumping,
+/// gravity (with chicken slow-fall), and water buoyancy.
+pub(super) fn step_animal<F, G>(
+    animal: &mut Animal,
+    desired_vel: [f64; 2],
+    is_solid: F,
+    block_kind: G,
+) where
     F: Fn(i32, i32, i32) -> bool,
     G: Fn(i32, i32, i32) -> StateKind,
 {
-    let prev_pos = cow.position;
-    let prev_yaw = cow.yaw;
-    let (hw, h) = cow.bounds();
+    let prev_pos = animal.position;
+    let prev_yaw = animal.yaw;
+    let (hw, h) = animal.bounds();
+    let max_fall = if animal.kind == AnimalKind::Chicken {
+        CHICKEN_MAX_FALL
+    } else {
+        -1.0
+    };
 
     // Blend knockback decay with AI steering.
-    let vx = if cow.hurt_ticks > 4 {
-        cow.velocity[0] * 0.85
+    let vx = if animal.hurt_ticks > 4 {
+        animal.velocity[0] * 0.85
     } else {
         desired_vel[0]
     };
-    let vz = if cow.hurt_ticks > 4 {
-        cow.velocity[2] * 0.85
+    let vz = if animal.hurt_ticks > 4 {
+        animal.velocity[2] * 0.85
     } else {
         desired_vel[1]
     };
-    cow.velocity[0] = vx;
-    cow.velocity[2] = vz;
+    animal.velocity[0] = vx;
+    animal.velocity[2] = vz;
 
-    // Axis-separated horizontal collision with full cow AABB so the body slides
+    // Axis-separated horizontal collision with full AABB so the body slides
     // cleanly along grass blocks without clipping inside edges.
     let mut blocked_horiz = false;
     let mut need_jump = false;
 
-    let try_x = cow.position[0] + vx;
-    if box_clear(try_x, cow.position[1], cow.position[2], hw, h, &is_solid) {
-        cow.position[0] = try_x;
+    let try_x = animal.position[0] + vx;
+    if box_clear(
+        try_x,
+        animal.position[1],
+        animal.position[2],
+        hw,
+        h,
+        &is_solid,
+    ) {
+        animal.position[0] = try_x;
     } else {
         blocked_horiz = true;
-        if cow.on_ground
+        if animal.on_ground
             && box_clear(
                 try_x,
-                cow.position[1] + 1.0,
-                cow.position[2],
+                animal.position[1] + 1.0,
+                animal.position[2],
                 hw,
                 h,
                 &is_solid,
@@ -217,15 +235,22 @@ where
         }
     }
 
-    let try_z = cow.position[2] + vz;
-    if box_clear(cow.position[0], cow.position[1], try_z, hw, h, &is_solid) {
-        cow.position[2] = try_z;
+    let try_z = animal.position[2] + vz;
+    if box_clear(
+        animal.position[0],
+        animal.position[1],
+        try_z,
+        hw,
+        h,
+        &is_solid,
+    ) {
+        animal.position[2] = try_z;
     } else {
         blocked_horiz = true;
-        if cow.on_ground
+        if animal.on_ground
             && box_clear(
-                cow.position[0],
-                cow.position[1] + 1.0,
+                animal.position[0],
+                animal.position[1] + 1.0,
                 try_z,
                 hw,
                 h,
@@ -236,58 +261,64 @@ where
         }
     }
 
-    if need_jump && cow.on_ground {
-        cow.velocity[1] = JUMP_VELOCITY;
-        cow.on_ground = false;
+    if need_jump && animal.on_ground {
+        animal.velocity[1] = JUMP_VELOCITY;
+        animal.on_ground = false;
     } else if blocked_horiz && !need_jump {
-        cow.wander_target = None;
-        if cow.panic_ticks > 0 {
-            cow.panic_dir = [-cow.panic_dir[0], -cow.panic_dir[1]];
+        animal.wander_target = None;
+        if animal.panic_ticks > 0 {
+            animal.panic_dir = [-animal.panic_dir[0], -animal.panic_dir[1]];
         }
     }
 
     // Water buoyancy or vertical gravity + footprint ground/ceiling collision.
-    let fx = cow.position[0].floor() as i32;
-    let fy = cow.position[1].floor() as i32;
-    let fz = cow.position[2].floor() as i32;
+    let fx = animal.position[0].floor() as i32;
+    let fy = animal.position[1].floor() as i32;
+    let fz = animal.position[2].floor() as i32;
     if block_kind(fx, fy, fz) == StateKind::Fluid {
-        cow.velocity[1] = (cow.velocity[1] + WATER_BUOYANCY).min(0.15);
-        let ny = cow.position[1] + cow.velocity[1];
-        if box_clear(cow.position[0], ny, cow.position[2], hw, h, &is_solid) {
-            cow.position[1] = ny;
+        animal.velocity[1] = (animal.velocity[1] + WATER_BUOYANCY).min(0.15);
+        let ny = animal.position[1] + animal.velocity[1];
+        if box_clear(animal.position[0], ny, animal.position[2], hw, h, &is_solid) {
+            animal.position[1] = ny;
         }
-        cow.on_ground = false;
+        animal.on_ground = false;
     } else {
         // Apply vertical velocity BEFORE gravity + 0.98 air drag (exact vanilla
         // jump parabola: vy0 = 0.42 reaches ~1.25 blocks, clearing 1-block ledges).
-        let ny = cow.position[1] + cow.velocity[1];
-        if cow.velocity[1] <= 0.0 {
+        let ny = animal.position[1] + animal.velocity[1];
+        if animal.velocity[1] <= 0.0 {
             let below_y = (ny - BOX_EPS).floor() as i32;
-            if footprint_has_solid(cow.position[0], below_y, cow.position[2], hw, &is_solid) {
-                cow.position[1] = f64::from(below_y + 1);
-                cow.velocity[1] = 0.0;
-                cow.on_ground = true;
+            if footprint_has_solid(
+                animal.position[0],
+                below_y,
+                animal.position[2],
+                hw,
+                &is_solid,
+            ) {
+                animal.position[1] = f64::from(below_y + 1);
+                animal.velocity[1] = 0.0;
+                animal.on_ground = true;
             } else {
-                cow.position[1] = ny;
-                cow.velocity[1] = ((cow.velocity[1] - GRAVITY) * 0.98).max(-1.0);
-                cow.on_ground = false;
+                animal.position[1] = ny;
+                animal.velocity[1] = ((animal.velocity[1] - GRAVITY) * 0.98).max(max_fall);
+                animal.on_ground = false;
             }
-        } else if box_clear(cow.position[0], ny, cow.position[2], hw, h, &is_solid) {
-            cow.position[1] = ny;
-            cow.velocity[1] = ((cow.velocity[1] - GRAVITY) * 0.98).max(-1.0);
-            cow.on_ground = false;
+        } else if box_clear(animal.position[0], ny, animal.position[2], hw, h, &is_solid) {
+            animal.position[1] = ny;
+            animal.velocity[1] = ((animal.velocity[1] - GRAVITY) * 0.98).max(max_fall);
+            animal.on_ground = false;
         } else {
             // Bumped head on ceiling.
-            cow.velocity[1] = 0.0;
-            cow.on_ground = false;
+            animal.velocity[1] = 0.0;
+            animal.on_ground = false;
         }
     }
 
-    let moved_sq = (cow.position[0] - prev_pos[0]).powi(2)
-        + (cow.position[1] - prev_pos[1]).powi(2)
-        + (cow.position[2] - prev_pos[2]).powi(2);
-    if moved_sq > 1e-6 || (cow.yaw - prev_yaw).abs() > 0.5 {
-        cow.moved = true;
+    let moved_sq = (animal.position[0] - prev_pos[0]).powi(2)
+        + (animal.position[1] - prev_pos[1]).powi(2)
+        + (animal.position[2] - prev_pos[2]).powi(2);
+    if moved_sq > 1e-6 || (animal.yaw - prev_yaw).abs() > 0.5 {
+        animal.moved = true;
     }
 }
 
@@ -369,36 +400,12 @@ mod tests {
 
     #[test]
     fn cow_walks_through_short_grass_and_never_clips_into_solid_wall() {
-        let mut cow = Cow {
-            entity_id: 1,
-            uuid: [0; 16],
-            position: [0.5, 64.0, 0.5],
-            velocity: [0.0; 3],
-            yaw: 0.0,
-            pitch: 0.0,
-            on_ground: true,
-            health: 10.0,
-            age: 0,
-            in_love_ticks: 0,
-            breed_cooldown: 0,
-            mate_ticks: 0,
-            hurt_ticks: 0,
-            panic_ticks: 0,
-            panic_dir: [1.0, 0.0],
-            dying_ticks: None,
-            wander_target: None,
-            idle_ticks: 0,
-            ambient_ticks: 100,
-            moved: false,
-            meta_dirty: false,
-        };
+        let mut cow = Animal::new_for_test(AnimalKind::Cow, 1, [0.5, 64.0, 0.5], 0, 0, false);
         // Solid floor at y=63; solid wall at x=2 (y=64..=65); short_grass at (1,64,0) is NOT solid.
         let is_solid = |x: i32, y: i32, _z: i32| y <= 63 || (x == 2 && (64..=65).contains(&y));
         for _ in 0..30 {
-            step_cow(&mut cow, [0.10, 0.0], is_solid, |_, _, _| StateKind::Air);
+            step_animal(&mut cow, [0.10, 0.0], is_solid, |_, _, _| StateKind::Air);
         }
-        // Cow walked straight through (1,64,0) at y=64 (never jumped onto grass)
-        // and stopped cleanly BEFORE clipping its 0.45 half-width into wall x=2!
         assert_eq!(
             cow.position[1], 64.0,
             "cow must stay grounded, not jump on grass"
@@ -416,38 +423,32 @@ mod tests {
 
     #[test]
     fn cow_jumps_smoothly_onto_one_block_grass_ledge() {
-        let mut cow = Cow {
-            entity_id: 2,
-            uuid: [0; 16],
-            position: [0.5, 64.0, 0.5],
-            velocity: [0.0; 3],
-            yaw: 0.0,
-            pitch: 0.0,
-            on_ground: true,
-            health: 10.0,
-            age: 0,
-            in_love_ticks: 0,
-            breed_cooldown: 0,
-            mate_ticks: 0,
-            hurt_ticks: 0,
-            panic_ticks: 0,
-            panic_dir: [1.0, 0.0],
-            dying_ticks: None,
-            wander_target: None,
-            idle_ticks: 0,
-            ambient_ticks: 100,
-            moved: false,
-            meta_dirty: false,
-        };
+        let mut cow = Animal::new_for_test(AnimalKind::Cow, 2, [0.5, 64.0, 0.5], 0, 0, false);
         let is_solid = |x: i32, y: i32, _z: i32| y <= 63 || (x >= 2 && y == 64);
         for _ in 0..40 {
-            step_cow(&mut cow, [0.10, 0.0], is_solid, |_, _, _| StateKind::Air);
+            step_animal(&mut cow, [0.10, 0.0], is_solid, |_, _, _| StateKind::Air);
         }
         assert!(
             cow.position[0] > 2.2 && (cow.position[1] - 65.0).abs() < 1e-6 && cow.on_ground,
             "cow should jump up and stand on 1-block ledge; pos={:?} ground={}",
             cow.position,
             cow.on_ground
+        );
+    }
+
+    #[test]
+    fn chicken_flaps_and_falls_slowly() {
+        let mut chicken =
+            Animal::new_for_test(AnimalKind::Chicken, 3, [0.5, 80.0, 0.5], 0, 0, false);
+        chicken.on_ground = false;
+        let is_solid = |_x: i32, y: i32, _z: i32| y <= 63;
+        for _ in 0..20 {
+            step_animal(&mut chicken, [0.0, 0.0], is_solid, |_, _, _| StateKind::Air);
+        }
+        assert!(
+            chicken.velocity[1] >= CHICKEN_MAX_FALL - 1e-6,
+            "chicken fall speed must be capped at {CHICKEN_MAX_FALL}; got {}",
+            chicken.velocity[1]
         );
     }
 }

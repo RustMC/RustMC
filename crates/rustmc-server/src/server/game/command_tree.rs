@@ -182,6 +182,12 @@ fn all() -> Vec<Node> {
             vec![
                 word("cow", vec![argument("pos", Location, vec![])]).or_end(),
                 word("minecraft:cow", vec![argument("pos", Location, vec![])]).or_end(),
+                word("pig", vec![argument("pos", Location, vec![])]).or_end(),
+                word("minecraft:pig", vec![argument("pos", Location, vec![])]).or_end(),
+                word("sheep", vec![argument("pos", Location, vec![])]).or_end(),
+                word("minecraft:sheep", vec![argument("pos", Location, vec![])]).or_end(),
+                word("chicken", vec![argument("pos", Location, vec![])]).or_end(),
+                word("minecraft:chicken", vec![argument("pos", Location, vec![])]).or_end(),
             ],
         ),
         word(

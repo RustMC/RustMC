@@ -387,9 +387,9 @@ impl Game {
         entity: &str,
         coords: Option<&crate::commands::Coordinates3>,
     ) -> Outcome {
-        if entity != super::animals::COW_ENTITY_TYPE {
+        let Some(kind) = super::animals::AnimalKind::parse(entity) else {
             return Err(format!("Unsupported entity type '{entity}'"));
-        }
+        };
         let origin = match sender {
             Sender::Player(id) => self.players.get(&id).map(|p| p.position),
             Sender::Console => None,
@@ -408,9 +408,9 @@ impl Game {
         if !in_world(pos) {
             return Err("Cannot summon outside the world".to_owned());
         }
-        self.spawn_cow(pos, false)
-            .ok_or_else(|| "Cow entity type is not registered".to_owned())?;
-        Ok("Summoned new Cow".to_owned())
+        self.spawn_animal(kind, pos, false, None)
+            .ok_or_else(|| format!("{} entity type is not registered", kind.display_name()))?;
+        Ok(format!("Summoned new {}", kind.display_name()))
     }
 
     fn op(&mut self, name: &str, grant: bool) -> Outcome {

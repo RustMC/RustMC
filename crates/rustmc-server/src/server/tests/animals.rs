@@ -7,18 +7,35 @@ use crate::net::identity::uuid_text;
 use crate::storage::journal::{BlockEdit, Journal};
 
 const COW_TYPE: u32 = 30;
+const PIG_TYPE: u32 = 101;
+const SHEEP_TYPE: u32 = 114;
+const CHICKEN_TYPE: u32 = 26;
 const ITEM_TYPE: u32 = 72;
 
 const ANIMAL_REGISTRIES: &str = r#"{
     "minecraft:item": { "entries": {
         "minecraft:air": { "protocol_id": 0 },
         "minecraft:wheat": { "protocol_id": 1066 },
+        "minecraft:carrot": { "protocol_id": 1201 },
+        "minecraft:wheat_seeds": { "protocol_id": 1065 },
         "minecraft:bucket": { "protocol_id": 1130 },
         "minecraft:milk_bucket": { "protocol_id": 1134 },
+        "minecraft:shears": { "protocol_id": 1150 },
+        "minecraft:red_dye": { "protocol_id": 1151 },
+        "minecraft:red_wool": { "protocol_id": 1152 },
+        "minecraft:white_wool": { "protocol_id": 1153 },
         "minecraft:leather": { "protocol_id": 1133 },
         "minecraft:beef": { "protocol_id": 1179 },
+        "minecraft:porkchop": { "protocol_id": 1180 },
+        "minecraft:mutton": { "protocol_id": 1181 },
+        "minecraft:chicken": { "protocol_id": 1182 },
+        "minecraft:feather": { "protocol_id": 1183 },
+        "minecraft:egg": { "protocol_id": 1184 },
         "minecraft:diamond_sword": { "protocol_id": 1050 },
-        "minecraft:cow_spawn_egg": { "protocol_id": 1200 }
+        "minecraft:cow_spawn_egg": { "protocol_id": 1200 },
+        "minecraft:pig_spawn_egg": { "protocol_id": 1202 },
+        "minecraft:sheep_spawn_egg": { "protocol_id": 1203 },
+        "minecraft:chicken_spawn_egg": { "protocol_id": 1204 }
     } },
     "minecraft:data_component_type": { "entries": {
         "minecraft:max_stack_size": { "protocol_id": 1 }
@@ -26,16 +43,30 @@ const ANIMAL_REGISTRIES: &str = r#"{
     "minecraft:potion": { "entries": { "minecraft:water": { "protocol_id": 0 } } },
     "minecraft:mob_effect": { "entries": { "minecraft:speed": { "protocol_id": 0 } } },
     "minecraft:entity_type": { "entries": {
+        "minecraft:chicken": { "protocol_id": 26 },
         "minecraft:cow": { "protocol_id": 30 },
         "minecraft:item": { "protocol_id": 72 },
+        "minecraft:pig": { "protocol_id": 101 },
+        "minecraft:sheep": { "protocol_id": 114 },
         "minecraft:player": { "protocol_id": 159 }
     } },
     "minecraft:attribute": { "entries": { "minecraft:movement_speed": { "protocol_id": 26 } } },
     "minecraft:sound_event": { "entries": {
-        "minecraft:entity.cow.ambient": { "protocol_id": 454 },
-        "minecraft:entity.cow.death": { "protocol_id": 455 },
-        "minecraft:entity.cow.hurt": { "protocol_id": 456 },
-        "minecraft:entity.cow.milk": { "protocol_id": 457 }
+        "minecraft:entity.chicken.ambient": { "protocol_id": 356 },
+        "minecraft:entity.chicken.death": { "protocol_id": 358 },
+        "minecraft:entity.chicken.egg": { "protocol_id": 352 },
+        "minecraft:entity.chicken.hurt": { "protocol_id": 357 },
+        "minecraft:entity.cow.ambient": { "protocol_id": 450 },
+        "minecraft:entity.cow.death": { "protocol_id": 452 },
+        "minecraft:entity.cow.hurt": { "protocol_id": 451 },
+        "minecraft:entity.cow.milk": { "protocol_id": 449 },
+        "minecraft:entity.pig.ambient": { "protocol_id": 1272 },
+        "minecraft:entity.pig.death": { "protocol_id": 1274 },
+        "minecraft:entity.pig.hurt": { "protocol_id": 1273 },
+        "minecraft:entity.sheep.ambient": { "protocol_id": 1442 },
+        "minecraft:entity.sheep.death": { "protocol_id": 1443 },
+        "minecraft:entity.sheep.hurt": { "protocol_id": 1444 },
+        "minecraft:entity.sheep.shear": { "protocol_id": 1445 }
     } }
 }"#;
 
@@ -50,12 +81,26 @@ fn start_animal_server(dir: &std::path::Path, base_y: i32) -> TestServer {
     std::fs::create_dir_all(&items).expect("items");
     for (item, max) in [
         ("wheat", 64),
+        ("carrot", 64),
+        ("wheat_seeds", 64),
         ("bucket", 16),
         ("milk_bucket", 1),
+        ("shears", 1),
+        ("red_dye", 64),
+        ("red_wool", 64),
+        ("white_wool", 64),
         ("leather", 64),
         ("beef", 64),
+        ("porkchop", 64),
+        ("mutton", 64),
+        ("chicken", 64),
+        ("feather", 64),
+        ("egg", 16),
         ("diamond_sword", 1),
         ("cow_spawn_egg", 64),
+        ("pig_spawn_egg", 64),
+        ("sheep_spawn_egg", 64),
+        ("chicken_spawn_egg", 64),
     ] {
         std::fs::write(
             items.join(format!("{item}.json")),
@@ -319,7 +364,7 @@ fn cow_walks_follows_wheat_breeds_milks_and_drops_loot() {
     let pkts = collect_for(&mut client, Duration::from_millis(300));
     let got_milk_sound = pkts.iter().any(|p| {
         p.id == play::clientbound::SOUND
-            && read_varint(&p.body).ok().flatten().map(|(id, _)| id) == Some(457 + 1)
+            && read_varint(&p.body).ok().flatten().map(|(id, _)| id) == Some(449 + 1)
     });
     assert!(
         got_milk_sound,
@@ -372,5 +417,156 @@ fn cow_walks_follows_wheat_breeds_milks_and_drops_loot() {
 
     drop(client);
     drop(server);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn pig_sheep_chicken_and_restart_persistence_match_26_3() {
+    let dir = temp_dir();
+    std::fs::create_dir_all(&dir).expect("dir");
+    let base_y = crate::server::world::terrain::surface_y(crate::world::Generator::new(0), 0, 0);
+    let server = start_animal_server(&dir, base_y);
+    let mut client = join_playing(server.address, "Farmer");
+    receive_until(&mut client, play::clientbound::CHUNK_BATCH_FINISHED);
+    let _ = collect_for(&mut client, Duration::from_millis(150));
+
+    // Give red_dye (slot 0), shears (slot 1), diamond_sword (slot 2).
+    send_command(&mut client, "give @s red_dye 4");
+    send_command(&mut client, "give @s shears 1");
+    send_command(&mut client, "give @s diamond_sword 1");
+    let _ = collect_for(&mut client, Duration::from_millis(200));
+
+    // 1. Summon Pig, Sheep, and Chicken and verify exact entity types + initial metadata.
+    send_command(&mut client, &format!("summon pig 2.0 {base_y} 0.5"));
+    send_command(&mut client, &format!("summon sheep 2.5 {base_y} 0.5"));
+    send_command(&mut client, &format!("summon chicken 3.0 {base_y} 0.5"));
+    let pkts = collect_for(&mut client, Duration::from_millis(350));
+
+    let find_type = |ty: u32| {
+        pkts.iter().find_map(|p| {
+            (p.id == play::clientbound::ADD_ENTITY)
+                .then(|| parse_add_entity(&p.body))
+                .filter(|(_, et, _)| *et == ty)
+                .map(|(eid, _, _)| eid)
+        })
+    };
+    let pig_eid = find_type(PIG_TYPE).expect("pig spawned");
+    let sheep_eid = find_type(SHEEP_TYPE).expect("sheep spawned");
+    let chicken_eid = find_type(CHICKEN_TYPE).expect("chicken spawned");
+
+    // Chicken starts with 4.0 HP (`09 03 40 80 00 00 ff`).
+    let chicken_meta = pkts
+        .iter()
+        .find_map(|p| {
+            if p.id != play::clientbound::SET_ENTITY_DATA {
+                return None;
+            }
+            let (eid, n) = read_varint(&p.body).ok()??;
+            (eid as i32 == chicken_eid).then(|| p.body[n..].to_vec())
+        })
+        .expect("chicken meta");
+    assert_eq!(chicken_meta, vec![0x09, 0x03, 0x40, 0x80, 0x00, 0x00, 0xff]);
+
+    // 2. Dye sheep red (slot 0) -> metadata index 18 (`0x12`) byte `0x0e` (red).
+    send_held(&mut client, 0);
+    send_interact(&mut client, sheep_eid, 0);
+    let pkts = collect_for(&mut client, Duration::from_millis(250));
+    let dyed_meta = pkts
+        .iter()
+        .find_map(|p| {
+            if p.id != play::clientbound::SET_ENTITY_DATA {
+                return None;
+            }
+            let (eid, n) = read_varint(&p.body).ok()??;
+            (eid as i32 == sheep_eid).then(|| p.body[n..].to_vec())
+        })
+        .expect("dyed sheep meta");
+    assert_eq!(
+        dyed_meta,
+        vec![0x09, 0x03, 0x41, 0x00, 0x00, 0x00, 0x12, 0x00, 0x0e, 0xff]
+    );
+
+    // 3. Shear red sheep (slot 1) -> shear sound (`1445`), wool drop, metadata `0x1e` (sheared+red).
+    send_held(&mut client, 1);
+    send_interact(&mut client, sheep_eid, 0);
+    let pkts = collect_for(&mut client, Duration::from_millis(250));
+    let got_shear_sound = pkts.iter().any(|p| {
+        p.id == play::clientbound::SOUND
+            && read_varint(&p.body).ok().flatten().map(|(id, _)| id) == Some(1445 + 1)
+    });
+    assert!(got_shear_sound, "shearing must play entity.sheep.shear");
+    let got_wool_drop = pkts
+        .iter()
+        .any(|p| p.id == play::clientbound::ADD_ENTITY && parse_add_entity(&p.body).1 == ITEM_TYPE);
+    assert!(got_wool_drop, "shearing must drop wool");
+    let sheared_meta = pkts
+        .iter()
+        .find_map(|p| {
+            if p.id != play::clientbound::SET_ENTITY_DATA {
+                return None;
+            }
+            let (eid, n) = read_varint(&p.body).ok()??;
+            (eid as i32 == sheep_eid).then(|| p.body[n..].to_vec())
+        })
+        .expect("sheared sheep meta");
+    assert_eq!(
+        sheared_meta,
+        vec![0x09, 0x03, 0x41, 0x00, 0x00, 0x00, 0x12, 0x00, 0x1e, 0xff]
+    );
+
+    // 4. Kill chicken in one diamond sword hit (7 >= 4 HP) -> drops chicken!
+    send_held(&mut client, 2);
+    send_attack(&mut client, chicken_eid);
+    let pkts = collect_for(&mut client, Duration::from_millis(300));
+    let chicken_drops = pkts
+        .iter()
+        .filter(|p| {
+            p.id == play::clientbound::ADD_ENTITY && parse_add_entity(&p.body).1 == ITEM_TYPE
+        })
+        .count();
+    assert!(
+        (1..=2).contains(&chicken_drops),
+        "chicken must drop 1..=2 stacks (chicken + optional feather), got {chicken_drops}"
+    );
+    let _ = pig_eid;
+
+    // 5. Stop server (triggers save_all -> animals.json), restart on same dir, verify pig & red sheared sheep persist!
+    drop(client);
+    drop(server);
+
+    let server2 = start_animal_server(&dir, base_y);
+    let mut client2 = join_playing(server2.address, "Farmer");
+    receive_until(&mut client2, play::clientbound::CHUNK_BATCH_FINISHED);
+    let pkts = collect_for(&mut client2, Duration::from_millis(400));
+
+    let reloaded_pig = pkts
+        .iter()
+        .any(|p| p.id == play::clientbound::ADD_ENTITY && parse_add_entity(&p.body).1 == PIG_TYPE);
+    let reloaded_sheep_eid = pkts.iter().find_map(|p| {
+        (p.id == play::clientbound::ADD_ENTITY)
+            .then(|| parse_add_entity(&p.body))
+            .filter(|(_, et, _)| *et == SHEEP_TYPE)
+            .map(|(eid, _, _)| eid)
+    });
+    assert!(reloaded_pig, "pig must survive server restart");
+    let reloaded_sheep_eid = reloaded_sheep_eid.expect("sheep must survive server restart");
+    let reloaded_sheep_meta = pkts
+        .iter()
+        .find_map(|p| {
+            if p.id != play::clientbound::SET_ENTITY_DATA {
+                return None;
+            }
+            let (eid, n) = read_varint(&p.body).ok()??;
+            (eid as i32 == reloaded_sheep_eid).then(|| p.body[n..].to_vec())
+        })
+        .expect("reloaded sheep metadata");
+    assert_eq!(
+        reloaded_sheep_meta,
+        vec![0x09, 0x03, 0x41, 0x00, 0x00, 0x00, 0x12, 0x00, 0x1e, 0xff],
+        "reloaded sheep must preserve red wool color and sheared state"
+    );
+
+    drop(client2);
+    drop(server2);
     let _ = std::fs::remove_dir_all(&dir);
 }
