@@ -35,6 +35,7 @@ mod stats;
 mod ticks;
 mod use_block;
 mod windows;
+mod xp;
 
 pub use players::PLAYER_ENTITY_TYPE;
 pub use speed::NORMAL_SPEED;
@@ -141,6 +142,7 @@ struct Player {
     /// Entity ids of the other players spawned on this client.
     seen: HashSet<i32>,
     health: health::Health,
+    xp: xp::PlayerXp,
     /// Creative-mode drop spam counter (decreases by 1 per tick).
     creative_drop_spam: u32,
 }
@@ -175,9 +177,11 @@ pub struct Game {
     animals: HashMap<i32, animals::Animal>,
     falling: BTreeMap<i32, falling::FallingBlock>,
     ticks: ticks::ScheduledTicks,
+    xp_orbs: HashMap<i32, xp::XpOrb>,
     later: later::Later,
     item_entity_type: Option<u32>,
     falling_block_entity_type: Option<u32>,
+    xp_orb_entity_type: Option<u32>,
     animal_types: animals::AnimalTypeIds,
     random: RandomSource,
     players: HashMap<ConnectionId, Player>,
@@ -258,9 +262,11 @@ impl Game {
             animals: HashMap::new(),
             falling: BTreeMap::new(),
             ticks: ticks::ScheduledTicks::default(),
+            xp_orbs: HashMap::new(),
             later: later::Later::default(),
             item_entity_type: ids.entity_type_id(drops::ITEM_ENTITY_TYPE),
             falling_block_entity_type: ids.entity_type_id(falling::FALLING_BLOCK_ENTITY_TYPE),
+            xp_orb_entity_type: ids.entity_type_id(xp::XP_ORB_ENTITY_TYPE),
             animal_types,
             random: RandomSource::from_world_seed(level.seed as u64),
             ids,
@@ -446,6 +452,7 @@ impl Game {
                 sneaking: false,
                 speed: NORMAL_SPEED,
                 health: health::Health::restored(&data, position[1]),
+                xp: xp::PlayerXp::from_data(&data),
                 inventory: data.inventory,
                 kept: data.kept,
                 held: clicks::Held::default(),
@@ -466,6 +473,7 @@ impl Game {
         self.send_permission_level(id);
         self.send_inventory(id);
         self.send_health(id);
+        self.send_experience(id);
         self.send_recipe_book(id);
     }
 
@@ -593,6 +601,7 @@ impl Game {
         self.tick_scheduled();
         self.tick_falling();
         self.tick_drops();
+        self.tick_xp_orbs();
         self.tick_animals();
         self.tick_later();
         self.tick_furnaces();

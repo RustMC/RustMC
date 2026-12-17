@@ -61,6 +61,9 @@ pub struct PlayerData {
     pub health: f32,
     pub food: u32,
     pub saturation: f32,
+    pub xp_level: u32,
+    pub xp_progress: f32,
+    pub xp_total: u32,
     pub inventory: PlayerInventory,
     /// Stacks to put back into their slots when saving.
     pub kept: Vec<KeptStack>,
@@ -79,6 +82,9 @@ impl PlayerData {
             health: FULL_HEALTH,
             food: FULL_FOOD,
             saturation: START_SATURATION,
+            xp_level: 0,
+            xp_progress: 0.0,
+            xp_total: 0,
             inventory: PlayerInventory::new(),
             kept: Vec::new(),
         }
@@ -160,6 +166,21 @@ impl WorldFiles {
                     .ok_or_else(|| malformed("foodLevel"))?
                     .min(FULL_FOOD),
                 None => fresh.food,
+            },
+            xp_level: match tag.get("XpLevel") {
+                Some(level) => level
+                    .as_i32()
+                    .and_then(|level| u32::try_from(level).ok())
+                    .ok_or_else(|| malformed("XpLevel"))?,
+                None => 0,
+            },
+            xp_progress: optional("XpP", 0.0)?.clamp(0.0, 0.99999),
+            xp_total: match tag.get("XpTotal") {
+                Some(total) => total
+                    .as_i32()
+                    .and_then(|total| u32::try_from(total).ok())
+                    .ok_or_else(|| malformed("XpTotal"))?,
+                None => 0,
             },
             fall_distance: match tag.get("fall_distance") {
                 Some(Tag::Double(distance)) if distance.is_finite() => distance.max(0.0),
@@ -257,6 +278,9 @@ impl WorldFiles {
             ("Health", Tag::Float(player.health)),
             ("foodLevel", Tag::Int(player.food as i32)),
             ("foodSaturationLevel", Tag::Float(player.saturation)),
+            ("XpLevel", Tag::Int(player.xp_level as i32)),
+            ("XpP", Tag::Float(player.xp_progress)),
+            ("XpTotal", Tag::Int(player.xp_total as i32)),
             (
                 "SelectedItemSlot",
                 Tag::Int(i32::from(player.inventory.held_slot())),

@@ -2003,3 +2003,16 @@ Measured side-by-side against the official Java 26.3 server:
   bucket, but shift-clicking never sends one there; a water bucket is not
   fuel; a lava bucket burnt in a furnace leaves its bucket. RustMC matched all
   24.
+
+## Experience orbs and `Set Experience` (17 December 2026)
+
+Measured live on the official Java 26.3 server alongside `reports/registries.json`:
+
+- **Experience orb entity.** `minecraft:experience_orb` has entity type ID `50`.
+  `set_entity_data` encodes index `8` (`DATA_VALUE`, serializer `1` VarInt) as
+  `08 01 <value:VarInt> ff`.
+- **`Set Experience` (`105`).** Wire layout is `progress: f32` (`0.0..1.0`),
+  `level: VarInt`, `total_experience: VarInt`. Measured live after picking up
+  5 XP from level 0: `3f36db6e 00 05` (`5.0 / 7.0`, level `0`, total `5`).
+- **Sounds.** `minecraft:entity.experience_orb.pickup` (`622`) and
+  `minecraft:entity.player.levelup` (`1321`) verified from `reports/registries.json`.

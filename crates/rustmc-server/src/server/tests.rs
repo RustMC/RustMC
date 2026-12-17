@@ -11,6 +11,7 @@ mod placement;
 mod speed;
 mod ticks;
 mod use_block;
+mod xp;
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};

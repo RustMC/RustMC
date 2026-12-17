@@ -213,7 +213,13 @@ impl Game {
         player.sync_changed_slots(&before, &self.ids, &self.dynamic_ids);
         let at = player.position;
         let entity_id = player.entity_id;
+        let drop_xp = player.xp.death_drop_xp();
+        player.xp.reset();
+        player.handle.send(Outgoing::Packet(player.xp.packet()));
         self.send_inventory(id);
+        if drop_xp > 0 {
+            self.spawn_xp_orbs([at[0], at[1] + 0.5, at[2]], drop_xp);
+        }
         for stack in carried {
             self.spawn_item(
                 stack,
@@ -303,6 +309,7 @@ impl Game {
         // Respawn resets the client's attributes and inventory.
         self.send_speed(id);
         self.send_inventory(id);
+        self.send_experience(id);
     }
 
     /// Per-tick health: regeneration and the void.
