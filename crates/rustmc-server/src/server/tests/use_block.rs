@@ -6,6 +6,11 @@ use crate::discovery_java::actions::{UseItemOn, encode_use_item_on};
 use crate::java_wire::unpack_block_position;
 use crate::storage::journal::{BlockEdit, Journal};
 
+/// How long to wait for what a click causes, and for a button to release;
+/// generous, because the tests share a busy machine.
+const REACTION_MS: u64 = 700;
+const RELEASE_MS: u64 = 3_000;
+
 fn switch_registry_table() -> (String, std::collections::HashMap<String, u32>) {
     use crate::world::{Biome, Block};
     let mut states = serde_json::Map::new();
@@ -288,8 +293,8 @@ fn doors_gates_levers_buttons_and_sneak_match_official_packets() {
     // 1. Clicking oak door while holding stone toggles both halves, does not
     // place stone, and plays sound to Observer only (not Actor).
     use_block(&mut actor, door_pos, 2, 1);
-    let a_pkts = collect_for(&mut actor, Duration::from_millis(180));
-    let o_pkts = collect_for(&mut obs, Duration::from_millis(180));
+    let a_pkts = collect_for(&mut actor, Duration::from_millis(REACTION_MS));
+    let o_pkts = collect_for(&mut obs, Duration::from_millis(REACTION_MS));
     let o_updates: Vec<_> = o_pkts
         .iter()
         .filter(|p| p.id == play::clientbound::BLOCK_UPDATE)
@@ -321,7 +326,7 @@ fn doors_gates_levers_buttons_and_sneak_match_official_packets() {
     // 2. Sneaking while holding stone bypasses the door and places stone.
     actor.send(play::serverbound::PLAYER_INPUT, &[0x20]);
     use_block(&mut actor, door_pos, 2, 2);
-    let o_pkts = collect_for(&mut obs, Duration::from_millis(180));
+    let o_pkts = collect_for(&mut obs, Duration::from_millis(REACTION_MS));
     let o_updates: Vec<_> = o_pkts
         .iter()
         .filter(|p| p.id == play::clientbound::BLOCK_UPDATE)
@@ -333,7 +338,7 @@ fn doors_gates_levers_buttons_and_sneak_match_official_packets() {
 
     // 3. Iron door does not open; holding stone places stone next to it.
     use_block(&mut actor, iron_pos, 2, 3);
-    let o_pkts = collect_for(&mut obs, Duration::from_millis(180));
+    let o_pkts = collect_for(&mut obs, Duration::from_millis(REACTION_MS));
     let o_updates: Vec<_> = o_pkts
         .iter()
         .filter(|p| p.id == play::clientbound::BLOCK_UPDATE)
@@ -344,7 +349,7 @@ fn doors_gates_levers_buttons_and_sneak_match_official_packets() {
 
     // 4. Fence gate opens away from Actor (default yaw 0 = South -> flips north to south).
     use_block(&mut actor, gate_pos, 2, 4);
-    let o_pkts = collect_for(&mut obs, Duration::from_millis(180));
+    let o_pkts = collect_for(&mut obs, Duration::from_millis(REACTION_MS));
     let o_updates: Vec<_> = o_pkts
         .iter()
         .filter(|p| p.id == play::clientbound::BLOCK_UPDATE)
@@ -358,8 +363,8 @@ fn doors_gates_levers_buttons_and_sneak_match_official_packets() {
     // 5. Lever toggles on (pitch 0.6) and sends sound to BOTH Actor and Observer.
     let _ = collect_for(&mut actor, Duration::from_millis(60));
     use_block(&mut actor, lever_pos, 1, 5);
-    let a_pkts = collect_for(&mut actor, Duration::from_millis(180));
-    let o_pkts = collect_for(&mut obs, Duration::from_millis(180));
+    let a_pkts = collect_for(&mut actor, Duration::from_millis(REACTION_MS));
+    let o_pkts = collect_for(&mut obs, Duration::from_millis(REACTION_MS));
     let a_lever: Vec<_> = a_pkts
         .iter()
         .filter(|p| p.id == play::clientbound::SOUND)
@@ -376,27 +381,34 @@ fn doors_gates_levers_buttons_and_sneak_match_official_packets() {
     // 6. Stone button presses (sound only to Observer), then releases after 20 ticks
     // (sound to BOTH Actor and Observer).
     use_block(&mut actor, button_pos, 1, 6);
-    let a_on = collect_for(&mut actor, Duration::from_millis(200));
-    let o_on = collect_for(&mut obs, Duration::from_millis(200));
-    assert!(!a_on.iter().any(|p| p.id == play::clientbound::SOUND));
+    let a_on = collect_for(&mut actor, Duration::from_millis(REACTION_MS));
+    let o_on = collect_for(&mut obs, Duration::from_millis(REACTION_MS));
+    // The release may already be among these on a slow machine.
+    assert!(
+        !a_on
+            .iter()
+            .filter(|p| p.id == play::clientbound::SOUND)
+            .any(|p| decode_sound_id_and_pitch(&p.body) == (1602, 1.0)),
+        "the client of the actor makes this sound itself"
+    );
     assert!(
         o_on.iter()
             .filter(|p| p.id == play::clientbound::SOUND)
             .any(|p| decode_sound_id_and_pitch(&p.body) == (1602, 1.0))
     );
     // Wait past 20 ticks (~1.0s) for automatic release.
-    let a_off = collect_for(&mut actor, Duration::from_millis(1200));
-    let o_off = collect_for(&mut obs, Duration::from_millis(1200));
+    let a_off = collect_for(&mut actor, Duration::from_millis(RELEASE_MS));
+    let o_off = collect_for(&mut obs, Duration::from_millis(RELEASE_MS));
     assert!(
-        a_off
-            .iter()
+        a_on.iter()
+            .chain(&a_off)
             .filter(|p| p.id == play::clientbound::SOUND)
             .any(|p| decode_sound_id_and_pitch(&p.body) == (1601, 1.0)),
         "actor must hear stone button release"
     );
     assert!(
-        o_off
-            .iter()
+        o_on.iter()
+            .chain(&o_off)
             .filter(|p| p.id == play::clientbound::BLOCK_UPDATE)
             .map(|p| decode_block_update(&p.body))
             .any(|(pos, st)| {

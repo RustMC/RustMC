@@ -129,6 +129,8 @@ pub mod play {
         pub const PLAYER_INFO_REMOVE: u32 = 70;
         pub const PLAYER_INFO_UPDATE: u32 = 71;
         pub const PLAYER_POSITION: u32 = 73;
+        pub const RECIPE_BOOK_ADD: u32 = 75;
+        pub const RECIPE_BOOK_SETTINGS: u32 = 77;
         pub const REMOVE_ENTITIES: u32 = 78;
         pub const RESPAWN: u32 = 84;
         pub const ROTATE_HEAD: u32 = 85;
@@ -141,6 +143,7 @@ pub mod play {
         pub const SYSTEM_CHAT: u32 = 124;
         pub const TAKE_ITEM_ENTITY: u32 = 127;
         pub const UPDATE_ATTRIBUTES: u32 = 134;
+        pub const UPDATE_RECIPES: u32 = 136;
     }
 }
 

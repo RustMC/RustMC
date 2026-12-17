@@ -51,6 +51,8 @@ fn the_first_start_writes_both_files_and_waits_for_the_eula() {
     assert!(written.contains("server-port=25565\n"));
     assert_eq!(start(), Err(Stop::Eula), "still not agreed");
     assert_eq!(folder.read(PROPERTIES_FILE), written, "left alone");
+    folder.write(EULA_FILE, "eula=true\neula=false");
+    assert_eq!(start(), Err(Stop::Eula), "the last line counts");
 }
 
 #[test]

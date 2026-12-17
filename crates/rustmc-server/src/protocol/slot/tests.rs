@@ -854,3 +854,120 @@ fn vanilla_registries_round_trip_slot_with_all_components() {
         assert_eq!(decoded_item, Some(real_stack));
     }
 }
+
+#[test]
+fn crafting_components_match_official_26_3_wire_bytes_and_roundtrip() {
+    let report = r#"{
+        "minecraft:item": { "entries": {
+            "minecraft:leather_helmet": { "protocol_id": 970 },
+            "minecraft:filled_map": { "protocol_id": 1110 },
+            "minecraft:firework_star": { "protocol_id": 1244 },
+            "minecraft:firework_rocket": { "protocol_id": 1243 },
+            "minecraft:written_book": { "protocol_id": 1219 }
+        } },
+        "minecraft:data_component_type": { "entries": {
+            "minecraft:dyed_color": { "protocol_id": 47 },
+            "minecraft:map_id": { "protocol_id": 48 },
+            "minecraft:written_book_content": { "protocol_id": 57 },
+            "minecraft:firework_explosion": { "protocol_id": 70 },
+            "minecraft:fireworks": { "protocol_id": 71 }
+        } },
+        "minecraft:potion": { "entries": {} },
+        "minecraft:mob_effect": { "entries": {} },
+        "minecraft:entity_type": { "entries": {} },
+        "minecraft:attribute": { "entries": {} }
+    }"#;
+    let ids = ProtocolIds::from_json_str(std::path::Path::new("r.json"), report).unwrap();
+    let dynamic = DynamicRegistryIds::default();
+
+    let cases: &[(ItemStack, &[u8])] = &[
+        // Leather helmet dyed red: component 0x2f + 00b02e26
+        (
+            ItemStack::try_new("minecraft:leather_helmet", 1, 64)
+                .unwrap()
+                .with_components(ItemComponents::new().with_dyed_color(0x00B0_2E26))
+                .unwrap(),
+            &[0x2f, 0x00, 0xb0, 0x2e, 0x26],
+        ),
+        // Filled map id 7: component 0x30 + 07
+        (
+            ItemStack::try_new("minecraft:filled_map", 3, 64)
+                .unwrap()
+                .with_components(ItemComponents::new().with_map_id(7))
+                .unwrap(),
+            &[0x30, 0x07],
+        ),
+        // Firework star: burst(4), red(0xb3312c), no fade, trail=1, twinkle=1
+        (
+            ItemStack::try_new("minecraft:firework_star", 1, 64)
+                .unwrap()
+                .with_components(
+                    ItemComponents::new().with_firework_explosion(FireworkExplosion {
+                        shape: FireworkShape::Burst,
+                        colors: vec![0x00B3_312C],
+                        fade_colors: vec![],
+                        has_trail: true,
+                        has_twinkle: true,
+                    }),
+                )
+                .unwrap(),
+            &[0x46, 0x04, 0x01, 0x00, 0xb3, 0x31, 0x2c, 0x00, 0x01, 0x01],
+        ),
+        // Firework rocket: flight 2, 1 small_ball red star
+        (
+            ItemStack::try_new("minecraft:firework_rocket", 3, 64)
+                .unwrap()
+                .with_components(ItemComponents::new().with_fireworks(Fireworks {
+                    flight_duration: 2,
+                    explosions: vec![FireworkExplosion {
+                        shape: FireworkShape::SmallBall,
+                        colors: vec![0x00B3_312C],
+                        fade_colors: vec![],
+                        has_trail: false,
+                        has_twinkle: false,
+                    }],
+                }))
+                .unwrap(),
+            &[
+                0x47, 0x02, 0x01, 0x00, 0x01, 0x00, 0xb3, 0x31, 0x2c, 0x00, 0x00, 0x00,
+            ],
+        ),
+        // Written book: "Hi", author "Steve", gen 1, page "Page1", resolved=false
+        (
+            ItemStack::try_new("minecraft:written_book", 2, 64)
+                .unwrap()
+                .with_components(ItemComponents::new().with_written_book_content(
+                    WrittenBookContent {
+                        raw_title: "Hi".to_owned(),
+                        filtered_title: None,
+                        author: "Steve".to_owned(),
+                        generation: 1,
+                        pages: vec![WrittenBookPage {
+                            raw: TextComponent::literal("Page1"),
+                            filtered: None,
+                        }],
+                        resolved: false,
+                    },
+                ))
+                .unwrap(),
+            &[
+                0x39, 0x02, b'H', b'i', 0x00, 0x05, b'S', b't', b'e', b'v', b'e', 0x01, 0x01, 0x08,
+                0x00, 0x05, b'P', b'a', b'g', b'e', b'1', 0x00, 0x00,
+            ],
+        ),
+    ];
+
+    for (stack, expected_tail) in cases {
+        let mut out = Vec::new();
+        encode_slot(&Some(stack.clone()), &ids, &dynamic, &mut out).unwrap();
+        assert!(
+            out.ends_with(expected_tail),
+            "{}: got {:02x?}",
+            stack.item(),
+            out
+        );
+        let (decoded, len) = decode_slot(&out, &ids, &dynamic).unwrap();
+        assert_eq!(len, out.len());
+        assert_eq!(decoded.as_ref(), Some(stack));
+    }
+}

@@ -17,6 +17,7 @@ mod clicks;
 mod command_run;
 mod command_tree;
 mod commands;
+mod crafting;
 mod drops;
 mod health;
 mod inventory;
@@ -59,6 +60,7 @@ use crate::net::login::JoinRequest;
 use crate::preview_data::RegistryManifest;
 use crate::protocol::ids::{DynamicRegistryIds, ProtocolIds};
 use crate::protocol::movement::AcceptTeleportation;
+use crate::recipes::Recipes;
 use crate::storage::container_journal::ContainerJournal;
 use crate::storage::journal::Journal;
 use crate::storage::players::{KeptStack, PlayerData};
@@ -128,6 +130,8 @@ struct Player {
     /// Entity ids of the other players spawned on this client.
     seen: HashSet<i32>,
     health: health::Health,
+    /// Creative-mode drop spam counter (decreases by 1 per tick).
+    creative_drop_spam: u32,
 }
 
 /// The world-owning game loop.
@@ -151,6 +155,7 @@ pub struct Game {
     recent_ticks: about::RecentTicks,
     started: Instant,
     loot: Option<LootTables>,
+    recipes: Option<Recipes>,
     drops: HashMap<i32, drops::Dropped>,
     later: later::Later,
     item_entity_type: Option<u32>,
@@ -174,11 +179,12 @@ pub struct World {
     pub level: LevelData,
 }
 
-/// Who may do what, and the item and loot facts play needs.
+/// Who may do what, and the item, loot and recipe facts play needs.
 pub struct Rules {
     pub ops: Ops,
     pub items: ItemTable,
     pub loot: Option<LootTables>,
+    pub recipes: Option<Recipes>,
 }
 
 /// The spawn point on the simple terrain, whose height is a formula.
@@ -223,6 +229,7 @@ impl Game {
             recent_ticks: about::RecentTicks::default(),
             started: Instant::now(),
             loot: rules.loot,
+            recipes: rules.recipes,
             drops: HashMap::new(),
             later: later::Later::default(),
             item_entity_type: ids.entity_type_id(drops::ITEM_ENTITY_TYPE),
@@ -410,6 +417,7 @@ impl Game {
                 on_ground: false,
                 moved: false,
                 seen: HashSet::new(),
+                creative_drop_spam: 0,
             },
         );
         self.online.store(self.players.len(), Ordering::Relaxed);
@@ -417,6 +425,7 @@ impl Game {
         self.send_permission_level(id);
         self.send_inventory(id);
         self.send_health(id);
+        self.send_recipe_book(id);
     }
 
     fn packet(&mut self, id: ConnectionId, packet: Packet) {

@@ -1580,6 +1580,17 @@ Measured on the official 26.3 server with bots, as a black box.
   side.
 - **Velocities** in Spawn Entity use the compact vector described in
   `protocol/entity_spawn/velocity.rs`.
+- **Item entity metadata and creative drops.** Dropping a diamond sword with
+  Sharpness V, custom name `"Blade"`, and damage 12 sent `set_entity_data` with
+  index 8, type 7 (`Slot`), the full component-carrying `Slot` payload, and
+  `0xFF`. Sending `set_creative_mode_slot` with slot `-1` in Creative throws
+  the stack (40-tick pickup delay, empty and over-stacked items ignored,
+  ignored in Survival) subject to a per-player spam throttle: each accepted
+  drop adds 20 to a counter that decays by 1 per tick and permits a drop while
+  `counter + 20 < 1500` (measured: bursts of 100, 200, and 300 in one tick each
+  spawn 74 items without disconnecting; waiting 1 tick permits 1 more, then
+  steady-state 1 every 20 ticks; waiting 23, 43, and 103 ticks permits 2, 3,
+  and 6 drops; normal `Q`-drops do not affect this counter).
 
 ## Biome placement from the official report (16 December 2026)
 
@@ -1614,3 +1625,58 @@ official server.
 - **Side-by-side check.** 610 cases covering all 22 doors (both halves, iron left
   closed), 22 trapdoors, 13 fence gates (both sides), levers (floor/wall/ceiling),
   15 buttons, sounds, timing and sneaking: 0 of 610 differed.
+
+## Crafting recipes (16 December 2026)
+
+All 1,763 official 26.3 recipe files under `data/minecraft/recipe/` were loaded
+by `recipes::Recipes::load` (1,247 active crafting recipes; 19 unmodeled special
+recipes — 16 banner duplicate, shield decoration, map extending, and decorated
+pot — skipped; 497 non-crafting workstation recipes skipped).
+
+- **Live recipe comparison.** All 1,242 data-driven crafting recipes (827
+  shaped, 375 shapeless including all 17 suspicious stews with status effects,
+  33 transmute including 32 bundle/shulker dyes and map cloning, 6 leather/wolf
+  armor dyes, and 1 tipped arrow imbue) were placed in a live crafting table on
+  the official 26.3 server and compared slot-0 item ID, count, and components
+  against `Recipes::craft_3x3`: **1,242 / 1,242 matched (0 differences)**.
+- **Special recipes and remainders.** Measured live on official 26.3:
+  - Tool repair: `new_damage = max_damage - (rem1 + rem2 + floor(max_damage * 0.05))`
+    (verified on iron pickaxes 200+200 -> 138 and diamond swords 1000+1000 ->
+    361); preserves only `#minecraft:curse` enchantments and strips other
+    enchantments and `custom_name`.
+  - Leather armor and firework star dye RGB tables: all 16 dyes measured
+    individually for both `minecraft:dyed_color` and `minecraft:firework_explosion`
+    (the two tables differ), plus multi-dye and re-dye blending (`red + blue ->
+    0x00AD5398`).
+  - Firework stars, star fade, and firework rockets: wire formats verified for
+    `minecraft:firework_explosion` (ID 70) and `minecraft:fireworks` (ID 71);
+    1-gunpowder rockets without stars omit the component patch because
+    `{flight_duration: 1}` is the item default.
+  - Written book cloning: generation `0 -> 1`, `1 -> 2`, `2 -> rejected`;
+    original book stays behind in the grid; `minecraft:written_book_content`
+    (ID 57) wire format verified.
+  - Map cloning (`crafting_transmute`): 1 `filled_map[map_id=7]` + 2 `map` ->
+    3 `filled_map[map_id=7]` with no remainder; `minecraft:map_id` (ID 48) wire
+    format verified.
+  - Remainders: `cake` leaves 3 `bucket`, `honey_block` leaves 4 `glass_bottle`,
+    `sugar_from_honey_bottle` leaves 1 `glass_bottle`, `tipped_arrow` leaves no
+    remainder for `lingering_potion`.
+  - Transmute rejects same-color dyeing (`black_bundle + black_dye -> empty`).
+
+## Items held at death (16 December 2026)
+
+Measured with a bot on the official 26.3 server: a player with 5 sand in the
+hotbar, 10 stone in the 2x2 grid and 7 dirt on the cursor was killed. After the
+respawn three item entities lay within 50 blocks, and two with
+`keep_inventory` on, when the sand stayed with the player. The grid and the
+cursor therefore always drop. The client was sent only the sand at the moment
+of death; the other two appeared by the respawn. RustMC drops all of them at
+the moment of death.
+
+## Clicks in the 2x2 crafting grid (16 December 2026)
+
+A script sent the same random clicks to the official 26.3 server and to RustMC:
+30 rounds with a grid filled from nine pairs of ingredients, a random inventory
+and 60 clicks, a third of them on the result. After every click both servers
+sent the whole window. All 47 slots were equal after each of 1,870 clicks
+(seed 7). Creative players may also put items straight into the grid.
