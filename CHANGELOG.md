@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Doors, trapdoors and fence gates open and close, levers switch, and buttons press and release, with the sounds of the official server. Sneaking with something in the hand places it instead.
+- Chests (single, double when states carry `type=left`/`right`, trapped, and copper) and barrels open, sync across multiple players, animate lids via Block Event, stay closed under solid blocks, drop contents when broken, survive crashes via a container journal, and save/load in official 26.3 chunk `block_entities` (preserving unread items).
 - Crafting works in the 2x2 grid of the inventory and at a 3x3 crafting table, including the recipe book (`Place Recipe` and ghost outlines) and returning items on close, death, leave, breaking the table, or walking out of range.
 - Items on the ground show their enchantments, names and other components, and items thrown from the creative inventory appear.
 

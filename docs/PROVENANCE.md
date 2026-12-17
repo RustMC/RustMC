@@ -1717,3 +1717,33 @@ Measured side-by-side against the official Java 26.3 server:
   and send `Place Ghost Recipe`. Compared 18 `Place Recipe` cases across 3x3
   and 2x2 windows plus wire decoding of all 1,202 crafting recipes in
   `Recipe Book Add`: 0 differences.
+
+## Chests and barrels (17 December 2026)
+
+Measured side-by-side against the official Java 26.3 server:
+
+- **Screen opening, lids, and blocking.** Single chests and barrels send
+  `minecraft:generic_9x3` (menu id 2) with `container.chest` /
+  `container.barrel`; double chests (`type=right` slots `0..27` and `type=left`
+  slots `27..54`, joined by CCW/CW facing offsets) send `minecraft:generic_9x6`
+  (menu id 5) with `container.chestDouble`. Chests broadcast `Block Event`
+  action 1 with the active viewer count (`1 -> 2 -> 1 -> 0`) and play
+  `chest`/`copper_chest` open/close sounds; barrels toggle `open=true/false`.
+  Blocks above chests were probed on official 26.3: `stone`, `soul_sand`,
+  `mud`, and `oak_slab[type=double]` block the lid; `air`, `glass`,
+  `oak_slab[type=top/bottom]`, `oak_stairs`, `chest`, `glowstone`, and leaves
+  let it open.
+- **Random click comparison.** 1,122 random clicks across 20 rounds (seed 202602):
+  555 single-player clicks across chests and barrels (10 rounds) + 567
+  two-player concurrent clicks on the same chest (10 rounds). After every
+  non-drag click and after closing every round, all slots and cursors of both
+  players matched official 26.3: 0 click differences and 0 close differences.
+- **Cross-server world persistence and crash safety.** Loaded an official 26.3
+  Anvil region (`dimensions/minecraft/overworld/region/r.0.0.mca`) containing a
+  single chest with a `minecraft:custom_data` item, a north-facing double chest
+  with items in both halves, and a barrel into RustMC; verified every readable
+  slot, added an item to the single chest, saved, and reopened in official
+  26.3: every item including the unread `custom_data` item survived untouched.
+  Saved a fresh RustMC world after SIGKILL crash recovery through
+  `containers.journal` and verified official 26.3 read all stored items.
+  Breaking a chest drops all stored items as item entities.

@@ -200,9 +200,10 @@ fn cw_offset(facing: &str) -> Option<(i32, i32)> {
 
 /// Whether a block state directly above a chest blocks its lid from opening.
 ///
-/// Matches vanilla's `isRedstoneConductor` check: air, fluids, leaves, glass,
-/// slabs, stairs, chests and other non-full or transparent blocks let the lid
-/// open; full opaque cubes block it.
+/// Matches official 26.3 measurements (`isRedstoneConductor`): air, fluids,
+/// leaves, glass, single slabs (`type=top`/`bottom`), stairs, chests and other
+/// non-full or transparent blocks let the lid open; full opaque cubes (stone,
+/// planks, double slabs, soul sand, mud) block it.
 pub(super) fn blocks_chest_lid(state_name: &str, kind: Option<StateKind>) -> bool {
     if matches!(
         kind,
@@ -210,90 +211,89 @@ pub(super) fn blocks_chest_lid(state_name: &str, kind: Option<StateKind>) -> boo
     ) {
         return false;
     }
-    let (base, _) = split_state(state_name);
+    let (base, props) = split_state(state_name);
     let name = base.strip_prefix("minecraft:").unwrap_or(base);
-    let non_blocking_exact = matches!(
-        name,
-        "glass"
-            | "tinted_glass"
-            | "ice"
-            | "frosted_ice"
-            | "barrier"
-            | "beacon"
-            | "spawner"
-            | "trial_spawner"
-            | "vault"
-            | "slime_block"
-            | "honey_block"
-            | "glowstone"
-            | "sea_lantern"
-            | "hopper"
-            | "cauldron"
-            | "water_cauldron"
-            | "lava_cauldron"
-            | "powder_snow_cauldron"
-            | "enchanting_table"
-            | "lectern"
-            | "brewing_stand"
-            | "bell"
-            | "campfire"
-            | "soul_campfire"
-            | "lantern"
-            | "soul_lantern"
-            | "torch"
-            | "wall_torch"
-            | "soul_torch"
-            | "soul_wall_torch"
-            | "redstone_torch"
-            | "redstone_wall_torch"
-            | "lever"
-            | "cobweb"
-            | "ladder"
-            | "scaffolding"
-            | "chain"
-            | "iron_bars"
-            | "lightning_rod"
-            | "end_rod"
-            | "redstone_wire"
-            | "repeater"
-            | "comparator"
-            | "tripwire"
-            | "tripwire_hook"
-            | "snow"
-            | "moss_carpet"
-            | "pale_moss_carpet"
-            | "vine"
-            | "glow_lichen"
-            | "short_grass"
-            | "tall_grass"
-            | "fern"
-            | "large_fern"
-            | "dead_bush"
-            | "cactus"
-            | "cake"
-            | "farmland"
-            | "dirt_path"
-            | "soul_sand"
-            | "mud"
-            | "bamboo"
-            | "sugar_cane"
-            | "pointed_dripstone"
-            | "dragon_egg"
-            | "conduit"
-            | "heavy_core"
-            | "flower_pot"
-            | "piston"
-            | "sticky_piston"
-            | "piston_head"
-            | "moving_piston"
-    );
-    if non_blocking_exact {
+    if name.ends_with("_slab") {
+        return prop(props, "type") == Some("double");
+    }
+    const NON_BLOCKING_EXACT: &[&str] = &[
+        "glass",
+        "tinted_glass",
+        "ice",
+        "frosted_ice",
+        "barrier",
+        "beacon",
+        "spawner",
+        "trial_spawner",
+        "vault",
+        "slime_block",
+        "honey_block",
+        "glowstone",
+        "sea_lantern",
+        "hopper",
+        "cauldron",
+        "water_cauldron",
+        "lava_cauldron",
+        "powder_snow_cauldron",
+        "enchanting_table",
+        "lectern",
+        "brewing_stand",
+        "bell",
+        "campfire",
+        "soul_campfire",
+        "lantern",
+        "soul_lantern",
+        "torch",
+        "wall_torch",
+        "soul_torch",
+        "soul_wall_torch",
+        "redstone_torch",
+        "redstone_wall_torch",
+        "lever",
+        "cobweb",
+        "ladder",
+        "scaffolding",
+        "chain",
+        "iron_bars",
+        "lightning_rod",
+        "end_rod",
+        "redstone_wire",
+        "repeater",
+        "comparator",
+        "tripwire",
+        "tripwire_hook",
+        "snow",
+        "moss_carpet",
+        "pale_moss_carpet",
+        "vine",
+        "glow_lichen",
+        "short_grass",
+        "tall_grass",
+        "fern",
+        "large_fern",
+        "dead_bush",
+        "cactus",
+        "cake",
+        "farmland",
+        "dirt_path",
+        "bamboo",
+        "sugar_cane",
+        "pointed_dripstone",
+        "dragon_egg",
+        "conduit",
+        "heavy_core",
+        "flower_pot",
+        "piston",
+        "sticky_piston",
+        "piston_head",
+        "moving_piston",
+    ];
+    if NON_BLOCKING_EXACT.contains(&name) {
         return false;
     }
-    let non_blocking_suffix = [
+    const NON_BLOCKING_SUFFIX: &[&str] = &[
         "_glass",
         "_glass_pane",
-        "_slab",
         "_stairs",
         "_fence",
         "_fence_gate",
@@ -335,10 +335,10 @@ pub(super) fn blocks_chest_lid(state_name: &str, kind: Option<StateKind>) -> boo
         "chest",
         "shulker_box",
         "anvil",
-    ]
-    .iter()
-    .any(|suffix| name.ends_with(suffix));
-    !non_blocking_suffix
+    ];
+    !NON_BLOCKING_SUFFIX
+        .iter()
+        .any(|suffix| name.ends_with(suffix))
 }
 
 /// Clientbound `Block Event` packet (used for chest lid viewer count).
@@ -1000,6 +1000,19 @@ mod tests {
             "minecraft:oak_slab[type=bottom]",
             Some(StateKind::Solid)
         ));
+        assert!(!blocks_chest_lid(
+            "minecraft:oak_slab[type=top]",
+            Some(StateKind::Solid)
+        ));
+        assert!(blocks_chest_lid(
+            "minecraft:oak_slab[type=double]",
+            Some(StateKind::Solid)
+        ));
+        assert!(blocks_chest_lid(
+            "minecraft:soul_sand",
+            Some(StateKind::Solid)
+        ));
+        assert!(blocks_chest_lid("minecraft:mud", Some(StateKind::Solid)));
         assert!(!blocks_chest_lid(
             "minecraft:chest[facing=north,type=single]",
             Some(StateKind::Solid)
