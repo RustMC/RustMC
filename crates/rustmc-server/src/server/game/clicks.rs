@@ -283,6 +283,17 @@ impl Game {
     /// Empties the grid and the cursor into the inventory; what does not fit
     /// is thrown.
     pub(super) fn put_held_back(&mut self, id: ConnectionId) {
+        self.return_held_with(id, std::iter::empty());
+    }
+
+    /// Empties the cursor, any 2x2 grid items, and `extra` (such as a 3x3
+    /// crafting table grid) into the player's inventory in order; what does
+    /// not fit is thrown.
+    pub(super) fn return_held_with(
+        &mut self,
+        id: ConnectionId,
+        extra: impl IntoIterator<Item = ItemStack>,
+    ) {
         let Some(player) = self.players.get_mut(&id) else {
             return;
         };
@@ -291,6 +302,7 @@ impl Game {
             .cursor
             .into_iter()
             .chain(held.grid.into_iter().flatten())
+            .chain(extra)
             .collect();
         if stacks.is_empty() {
             return;
@@ -298,7 +310,7 @@ impl Game {
         let before = player.slots();
         let mut thrown = Vec::new();
         for stack in stacks {
-            let left = match player.inventory.grant_item(stack.clone()) {
+            let left = match player.inventory.return_item(stack.clone()) {
                 Ok(left) => left,
                 Err(_) => stack.count(),
             };

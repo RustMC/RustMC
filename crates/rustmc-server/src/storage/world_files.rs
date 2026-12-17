@@ -101,6 +101,12 @@ pub(super) fn write_gzip_nbt(path: &Path, tag: &Tag) -> Result<(), StorageError>
     replace_atomically(path, &[&bytes]).map_err(|error| StorageError::Io(path.to_path_buf(), error))
 }
 
+/// Borrowed container map and loaded-chunk set passed into chunk saving.
+pub type ContainerSaveView<'a> = (
+    &'a BTreeMap<(i32, i32, i32), ContainerData>,
+    &'a HashSet<(i32, i32)>,
+);
+
 impl WorldFiles {
     pub fn new(root: &Path) -> Self {
         Self {
@@ -239,10 +245,7 @@ impl WorldFiles {
         tables: &RegistryTables,
         game_time: u64,
         timestamp: u32,
-        containers: Option<(
-            &BTreeMap<(i32, i32, i32), ContainerData>,
-            &HashSet<(i32, i32)>,
-        )>,
+        containers: Option<ContainerSaveView<'_>>,
     ) -> Result<usize, StorageError> {
         let mut regions: BTreeMap<PathBuf, BTreeMap<(usize, usize), _>> = BTreeMap::new();
         let side = REGION_SIDE as i32;
@@ -254,10 +257,8 @@ impl WorldFiles {
             else {
                 return Err(StorageError::Malformed(path, "chunk"));
             };
-            let mut merged = merge_chunk(
-                self.stored_chunk_tags(&path, column.x, column.z)?,
-                modelled,
-            );
+            let mut merged =
+                merge_chunk(self.stored_chunk_tags(&path, column.x, column.z)?, modelled);
             if let Some((blocks, tracked)) = containers
                 && tracked.contains(&(column.x, column.z))
             {

@@ -13,8 +13,8 @@
 //! packets (`update_recipes`, `recipe_book_settings`, `recipe_book_add`);
 //! `Game::craft_3x3` and `apply_crafting_click` reusable for a 3x3 crafting
 //! table window.
-//! Not done: populating the client's recipe book with unlocked recipes or
-//! handling `place_recipe` auto-fill.
+//! Not done: progressive per-player recipe unlocking (all crafting recipes are
+//! sent unlocked in `recipe_book.rs`, which also handles `place_recipe`).
 //!
 //! Sources: minecraft.wiki `Java Edition protocol/Packets` (Update Recipes,
 //! Recipe Book Settings, Recipe Book Add, Click Container), and live click
@@ -56,6 +56,16 @@ impl CraftingGrid {
         grid_start: 1,
         storage_start: 9,
         off_hand_slot: Some(45),
+    };
+
+    /// The 3x3 grid in the crafting table window (`0` output, `1..10` grid,
+    /// `10..46` storage, hidden off hand).
+    pub const TABLE_3X3: Self = Self {
+        width: 3,
+        height: 3,
+        grid_start: 1,
+        storage_start: 10,
+        off_hand_slot: None,
     };
 
     fn grid_end(self) -> usize {
@@ -365,36 +375,22 @@ fn insert_storage_hotbar_first(
     Some(stack)
 }
 
-/// The three minimal recipe-book packets sent on join so a vanilla 26.3 client
-/// initializes its recipe book cleanly without errors or disconnects.
-pub(super) fn join_recipe_book_packets() -> [Packet; 3] {
-    [
-        // Update Recipes: 0 property sets, 0 stonecutter recipes.
-        Packet {
-            id: clientbound::UPDATE_RECIPES,
-            body: vec![0, 0],
-        },
-        // Recipe Book Settings: 4 tabs (crafting, furnace, blast furnace,
-        // smoker), all closed and unfiltered (8 false booleans).
-        Packet {
-            id: clientbound::RECIPE_BOOK_SETTINGS,
-            body: vec![0; 8],
-        },
-        // Recipe Book Add: 0 entries, replace = true.
-        Packet {
-            id: clientbound::RECIPE_BOOK_ADD,
-            body: vec![0, 1],
-        },
-    ]
-}
-
 impl Game {
-    /// Sends the minimal recipe-book initialization packets to a joining player.
+    /// Sends the recipe-book initialization packets (property sets, settings,
+    /// and all loaded crafting recipes) to a joining player.
     pub(super) fn send_recipe_book(&self, id: ConnectionId) {
         let Some(player) = self.players.get(&id) else {
             return;
         };
-        for packet in join_recipe_book_packets() {
+        let packets = [
+            Packet {
+                id: clientbound::UPDATE_RECIPES,
+                body: vec![0, 0],
+            },
+            player.recipe_book.packet(),
+            super::recipe_book::recipe_book_add_packet(self.recipes.as_ref(), &self.ids),
+        ];
+        for packet in packets {
             player.handle.send(Outgoing::Packet(packet));
         }
     }

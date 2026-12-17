@@ -23,7 +23,8 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use super::{
-    BookCloningRecipe, DyeRecipe, FireworkRocketRecipe, FireworkStarFadeRecipe, FireworkStarRecipe,
+    BookCloningRecipe, BookEntry, BookTarget, CATEGORY_BUILDING, CATEGORY_EQUIPMENT, CATEGORY_MISC,
+    CATEGORY_REDSTONE, DyeRecipe, FireworkRocketRecipe, FireworkStarFadeRecipe, FireworkStarRecipe,
     ImbueRecipe, Ingredient, Recipes, ResultSpec, ShapedRecipe, ShapelessRecipe, TransmuteRecipe,
 };
 use crate::item::{
@@ -185,7 +186,65 @@ impl Recipes {
                 self.dye_targets.insert(item.to_owned(), idx);
             }
         }
+
+        // Build deterministic 1-based recipe book entries for shaped and shapeless
+        // crafting recipes, assigning compact 1-based group ids for shared groups.
+        self.book_entries.clear();
+        let mut group_ids: HashMap<&str, u32> = HashMap::new();
+        let mut next_group: u32 = 1;
+        let mut next_display: u32 = 1;
+        for (idx, recipe) in self.shaped.iter().enumerate() {
+            let group_id = match recipe.group.as_deref() {
+                Some(g) if !g.is_empty() => *group_ids.entry(g).or_insert_with(|| {
+                    let id = next_group;
+                    next_group += 1;
+                    id
+                }),
+                _ => 0,
+            };
+            self.book_entries.push(BookEntry {
+                display_id: next_display,
+                target: BookTarget::Shaped(idx),
+                category_id: recipe.category_id,
+                group_id,
+            });
+            next_display += 1;
+        }
+        for (idx, recipe) in self.shapeless.iter().enumerate() {
+            let group_id = match recipe.group.as_deref() {
+                Some(g) if !g.is_empty() => *group_ids.entry(g).or_insert_with(|| {
+                    let id = next_group;
+                    next_group += 1;
+                    id
+                }),
+                _ => 0,
+            };
+            self.book_entries.push(BookEntry {
+                display_id: next_display,
+                target: BookTarget::Shapeless(idx),
+                category_id: recipe.category_id,
+                group_id,
+            });
+            next_display += 1;
+        }
     }
+}
+
+fn parse_crafting_category(value: &Value) -> u32 {
+    match value.get("category").and_then(Value::as_str) {
+        Some("building") => CATEGORY_BUILDING,
+        Some("redstone") => CATEGORY_REDSTONE,
+        Some("equipment") => CATEGORY_EQUIPMENT,
+        _ => CATEGORY_MISC,
+    }
+}
+
+fn parse_group(value: &Value) -> Option<String> {
+    value
+        .get("group")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
 }
 
 struct Loader {
@@ -385,6 +444,8 @@ impl Loader {
             non_empty,
             cells,
             result,
+            category_id: parse_crafting_category(value),
+            group: parse_group(value),
         })
     }
 
@@ -414,6 +475,8 @@ impl Loader {
             name: _name.to_owned(),
             ingredients,
             result,
+            category_id: parse_crafting_category(value),
+            group: parse_group(value),
         })
     }
 
@@ -689,8 +752,14 @@ impl Loader {
 
     fn parse_ingredient(&mut self, value: &Value) -> Result<Ingredient, RecipeError> {
         let mut items = BTreeSet::new();
+        let mut tag = None;
         match value {
-            Value::String(name) => self.add_item(name, &mut items, 0)?,
+            Value::String(name) => {
+                if let Some(stripped) = name.strip_prefix('#') {
+                    tag = Some(stripped.to_owned());
+                }
+                self.add_item(name, &mut items, 0)?;
+            }
             Value::Array(list) => {
                 for entry in list {
                     let name = entry
@@ -704,7 +773,7 @@ impl Loader {
         if items.is_empty() {
             return Err(self.invalid("ingredient resolves to no items"));
         }
-        Ok(Ingredient { items })
+        Ok(Ingredient { items, tag })
     }
 
     fn add_item(

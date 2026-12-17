@@ -560,6 +560,30 @@ fn every_packet_id_matches_the_official_report() {
         ),
         (
             "play",
+            "serverbound",
+            "minecraft:place_recipe",
+            play::serverbound::PLACE_RECIPE,
+        ),
+        (
+            "play",
+            "serverbound",
+            "minecraft:recipe_book_change_settings",
+            play::serverbound::RECIPE_BOOK_CHANGE_SETTINGS,
+        ),
+        (
+            "play",
+            "serverbound",
+            "minecraft:recipe_book_seen_recipe",
+            play::serverbound::RECIPE_BOOK_SEEN_RECIPE,
+        ),
+        (
+            "play",
+            "clientbound",
+            "minecraft:place_ghost_recipe",
+            play::clientbound::PLACE_GHOST_RECIPE,
+        ),
+        (
+            "play",
             "clientbound",
             "minecraft:recipe_book_add",
             play::clientbound::RECIPE_BOOK_ADD,

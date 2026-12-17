@@ -65,6 +65,8 @@ enum Rule {
 pub enum Layout {
     /// Output, 2x2 grid, armor, storage, off hand.
     Player,
+    /// Output, 3x3 grid, then the player's storage.
+    CraftingTable,
     /// This many chest slots, then the player's storage.
     Chest(usize),
 }
@@ -76,11 +78,15 @@ impl Layout {
     const MAIN: Range<usize> = 9..36;
     const PLAYER_HOTBAR: Range<usize> = 36..45;
     const OFF_HAND: usize = 45;
+    const TABLE_GRID: Range<usize> = 1..10;
+    const TABLE_MAIN: Range<usize> = 10..37;
+    const TABLE_HOTBAR: Range<usize> = 37..46;
 
     /// Number of slots.
     pub const fn len(self) -> usize {
         match self {
             Self::Player => Self::OFF_HAND + 1,
+            Self::CraftingTable => Self::TABLE_MAIN.start + PLAYER_STORAGE,
             Self::Chest(size) => size + PLAYER_STORAGE,
         }
     }
@@ -94,13 +100,14 @@ impl Layout {
     pub const fn storage_start(self) -> usize {
         match self {
             Self::Player => Self::MAIN.start,
+            Self::CraftingTable => Self::TABLE_MAIN.start,
             Self::Chest(size) => size,
         }
     }
 
     fn rule(self, slot: usize) -> Rule {
         match (self, slot) {
-            (Self::Player, Self::OUTPUT) => Rule::Output,
+            (Self::Player | Self::CraftingTable, Self::OUTPUT) => Rule::Output,
             (Self::Player, 5) => Rule::Armor(EquipmentSlot::Head),
             (Self::Player, 6) => Rule::Armor(EquipmentSlot::Chest),
             (Self::Player, 7) => Rule::Armor(EquipmentSlot::Legs),
@@ -113,7 +120,7 @@ impl Layout {
     const fn off_hand(self) -> Option<usize> {
         match self {
             Self::Player => Some(Self::OFF_HAND),
-            Self::Chest(_) => None,
+            Self::CraftingTable | Self::Chest(_) => None,
         }
     }
 }
@@ -329,6 +336,30 @@ impl Window<'_> {
         match self.layout {
             Layout::Chest(size) if slot < size => (storage, true),
             Layout::Chest(size) => (0..size, false),
+            Layout::CraftingTable => {
+                if slot == Layout::OUTPUT {
+                    return (storage, true);
+                }
+                if Layout::TABLE_GRID.contains(&slot) {
+                    return (storage, false);
+                }
+                // Official 26.3: shift-clicking from inventory fills the 3x3
+                // grid first (merging or into empty cells), then falls back
+                // between main inventory and hotbar.
+                let grid_has_room = self.slots[Layout::TABLE_GRID]
+                    .iter()
+                    .any(|slot| match slot {
+                        None => true,
+                        Some(held) => held.can_stack_with(stack) && held.count() < held.max_stack(),
+                    });
+                if grid_has_room {
+                    (Layout::TABLE_GRID, false)
+                } else if Layout::TABLE_MAIN.contains(&slot) {
+                    (Layout::TABLE_HOTBAR, false)
+                } else {
+                    (Layout::TABLE_MAIN, false)
+                }
+            }
             Layout::Player => {
                 if slot == Layout::OUTPUT {
                     return (storage, true);

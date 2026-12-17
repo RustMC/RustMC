@@ -52,6 +52,9 @@ pub struct CraftMatch {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Ingredient {
     items: BTreeSet<String>,
+    /// Original tag name (`minecraft:...`, without `#`) when defined as a
+    /// single tag in recipe JSON; used for compact recipe-book wire encoding.
+    tag: Option<String>,
 }
 
 impl Ingredient {
@@ -65,6 +68,10 @@ impl Ingredient {
 
     pub(crate) fn iter(&self) -> impl Iterator<Item = &str> {
         self.items.iter().map(String::as_str)
+    }
+
+    pub(crate) fn tag(&self) -> Option<&str> {
+        self.tag.as_deref()
     }
 }
 
@@ -82,6 +89,12 @@ impl ResultSpec {
     }
 }
 
+/// Recipe book crafting category protocol id (`minecraft:recipe_book_category`).
+pub(crate) const CATEGORY_BUILDING: u32 = 0;
+pub(crate) const CATEGORY_REDSTONE: u32 = 1;
+pub(crate) const CATEGORY_EQUIPMENT: u32 = 2;
+pub(crate) const CATEGORY_MISC: u32 = 3;
+
 #[derive(Debug, Clone)]
 pub(crate) struct ShapedRecipe {
     #[cfg(test)]
@@ -92,6 +105,8 @@ pub(crate) struct ShapedRecipe {
     /// `width * height` row-major pattern cells (trimmed to tight bounding box).
     pub cells: Vec<Option<Ingredient>>,
     pub result: ResultSpec,
+    pub category_id: u32,
+    pub group: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -100,6 +115,44 @@ pub(crate) struct ShapelessRecipe {
     pub name: String,
     pub ingredients: Vec<Ingredient>,
     pub result: ResultSpec,
+    pub category_id: u32,
+    pub group: Option<String>,
+}
+
+/// Entry pointing from a 1-based recipe-book display id to a crafting recipe.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct BookEntry {
+    pub display_id: u32,
+    pub target: BookTarget,
+    pub category_id: u32,
+    /// `0` when ungrouped, otherwise `1..` unique group id.
+    pub group_id: u32,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum BookTarget {
+    Shaped(usize),
+    Shapeless(usize),
+}
+
+/// Borrowed view of one recipe-book entry for wire encoding and `place_recipe`.
+pub(crate) struct BookRecipe<'a> {
+    pub display_id: u32,
+    pub category_id: u32,
+    pub group_id: u32,
+    pub result: &'a ResultSpec,
+    pub kind: BookRecipeKind<'a>,
+}
+
+pub(crate) enum BookRecipeKind<'a> {
+    Shaped {
+        width: usize,
+        height: usize,
+        cells: &'a [Option<Ingredient>],
+    },
+    Shapeless {
+        ingredients: &'a [Ingredient],
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -185,11 +238,56 @@ pub struct Recipes {
     pub(crate) firework_star_fade: Option<FireworkStarFadeRecipe>,
     pub(crate) book_cloning: Option<BookCloningRecipe>,
     pub(crate) curse_enchantments: HashSet<String>,
+    pub(crate) book_entries: Vec<BookEntry>,
     pub(crate) loaded_files: usize,
     pub(crate) skipped_special: Vec<PathBuf>,
 }
 
 impl Recipes {
+    /// Iterates every recipe-book entry (shaped and shapeless crafting recipes).
+    pub(crate) fn book_recipes(&self) -> impl Iterator<Item = BookRecipe<'_>> {
+        self.book_entries
+            .iter()
+            .filter_map(|entry| self.resolve_book_entry(*entry))
+    }
+
+    /// Looks up a recipe-book entry by its 1-based `display_id`.
+    pub(crate) fn book_recipe(&self, display_id: u32) -> Option<BookRecipe<'_>> {
+        let index = usize::try_from(display_id.checked_sub(1)?).ok()?;
+        let entry = *self.book_entries.get(index)?;
+        self.resolve_book_entry(entry)
+    }
+
+    fn resolve_book_entry(&self, entry: BookEntry) -> Option<BookRecipe<'_>> {
+        match entry.target {
+            BookTarget::Shaped(idx) => {
+                let r = self.shaped.get(idx)?;
+                Some(BookRecipe {
+                    display_id: entry.display_id,
+                    category_id: entry.category_id,
+                    group_id: entry.group_id,
+                    result: &r.result,
+                    kind: BookRecipeKind::Shaped {
+                        width: r.width,
+                        height: r.height,
+                        cells: &r.cells,
+                    },
+                })
+            }
+            BookTarget::Shapeless(idx) => {
+                let r = self.shapeless.get(idx)?;
+                Some(BookRecipe {
+                    display_id: entry.display_id,
+                    category_id: entry.category_id,
+                    group_id: entry.group_id,
+                    result: &r.result,
+                    kind: BookRecipeKind::Shapeless {
+                        ingredients: &r.ingredients,
+                    },
+                })
+            }
+        }
+    }
     /// Number of crafting recipes active in this matcher.
     #[must_use]
     pub fn len(&self) -> usize {

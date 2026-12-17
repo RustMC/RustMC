@@ -25,17 +25,18 @@
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
-use super::blocks::{CREATIVE_REACH, EYE_HEIGHT, SURVIVAL_REACH};
-use super::clicks::{Claim, ClickPacket};
-use super::inventory::{WINDOW_STATES, put_slot};
+use super::Game;
+use super::clicks::ClickPacket;
 use super::use_block::{prop, sound_packet, split_state, with_props};
-use super::{Game, Player};
+use super::windows::{
+    OpenKind, OpenWindow, PLAYER_OFF_HAND_WINDOW_SLOT, container_content_packet,
+    container_slot_packet, open_screen_packet,
+};
 use crate::chunk_adapter::StateKind;
 use crate::item::ItemStack;
 use crate::java_packets::play::clientbound;
 use crate::java_wire::{pack_block_position, put_varint};
 use crate::net::framing::Packet;
-use crate::protocol::ids::{DynamicRegistryIds, ProtocolIds};
 use crate::server::connection::{ConnectionId, Outgoing};
 use crate::server::join::GameMode;
 use crate::server::world::view::chunk_of;
@@ -46,13 +47,8 @@ use crate::storage::containers::{
 use crate::world::container::{Facts, Layout, PLAYER_STORAGE, Window};
 use crate::world::inventory::OFF_HAND_SLOT;
 
-/// Container window ids cycle `1..=100`, matching vanilla's `nextContainerCounter`.
-const MAX_WINDOW_ID: u32 = 100;
 /// `Block Event` action id 1: number of players viewing a chest.
 const CHEST_VIEWER_EVENT: u8 = 1;
-/// Extra distance past block interaction range before an open screen closes
-/// (`AbstractContainerMenu.stillValid`: interaction range + 4.0).
-const STAY_OPEN_EXTRA_REACH: f64 = 4.0;
 /// Volume of chest and barrel open/close sounds, measured on 26.3.
 const CHEST_SOUND_VOLUME: f32 = 0.5;
 /// Base and random span of chest/barrel sound pitch (`0.9..1.0`).
@@ -60,8 +56,9 @@ const CHEST_SOUND_PITCH_BASE: f32 = 0.9;
 const CHEST_SOUND_PITCH_SPAN: f32 = 0.1;
 /// Base hearing range for sounds of volume `<= 1.0`.
 const SOUND_BASE_RANGE: f64 = 16.0;
-/// Window slot of the off-hand in the player inventory window (`window 0`).
-const PLAYER_OFF_HAND_WINDOW_SLOT: i16 = 45;
+
+/// World block coordinate `(x, y, z)`.
+type BlockPos = (i32, i32, i32);
 
 /// In-memory store of loaded/modified chest and barrel contents.
 #[derive(Debug, Default)]
@@ -70,27 +67,6 @@ pub(super) struct Containers {
     pub blocks: BTreeMap<(i32, i32, i32), ContainerData>,
     /// Chunks whose saved `block_entities` have already been loaded from disk.
     pub loaded_chunks: HashSet<(i32, i32)>,
-}
-
-/// An open non-player container screen held by one player.
-#[derive(Debug, Clone)]
-pub(super) struct OpenWindow {
-    pub window_id: u32,
-    pub state_id: u32,
-    pub kind: OpenKind,
-}
-
-impl OpenWindow {
-    pub(super) fn next_state(&mut self) -> u32 {
-        self.state_id = (self.state_id + 1) % WINDOW_STATES;
-        self.state_id
-    }
-}
-
-/// What kind of screen a player currently has open.
-#[derive(Debug, Clone)]
-pub(super) enum OpenKind {
-    Container(OpenContainer),
 }
 
 /// Canonical reference to an open single chest, double chest or barrel.
@@ -365,60 +341,6 @@ pub(super) fn blocks_chest_lid(state_name: &str, kind: Option<StateKind>) -> boo
     !non_blocking_suffix
 }
 
-/// Whether `position` (player feet) is still within `interaction_range + 4.0`
-/// of the unit block box at `pos`.
-pub(super) fn can_stay_open(position: [f64; 3], mode: GameMode, pos: (i32, i32, i32)) -> bool {
-    let reach = match mode {
-        GameMode::Creative => CREATIVE_REACH,
-        _ => SURVIVAL_REACH,
-    } + STAY_OPEN_EXTRA_REACH;
-    let eye = [position[0], position[1] + EYE_HEIGHT, position[2]];
-    let bx = f64::from(pos.0);
-    let by = f64::from(pos.1);
-    let bz = f64::from(pos.2);
-    let dx = eye[0] - eye[0].clamp(bx, bx + 1.0);
-    let dy = eye[1] - eye[1].clamp(by, by + 1.0);
-    let dz = eye[2] - eye[2].clamp(bz, bz + 1.0);
-    dx * dx + dy * dy + dz * dz <= reach * reach
-}
-
-/// Encodes an anonymous network NBT text component `{"translate": key}`.
-pub(super) fn put_nbt_translate(key: &str, out: &mut Vec<u8>) {
-    const TAG_COMPOUND: u8 = 10;
-    const TAG_STRING: u8 = 8;
-    const TAG_END: u8 = 0;
-    const FIELD: &[u8] = b"translate";
-    out.push(TAG_COMPOUND);
-    out.push(TAG_STRING);
-    out.extend((FIELD.len() as u16).to_be_bytes());
-    out.extend(FIELD);
-    out.extend((key.len() as u16).to_be_bytes());
-    out.extend(key.as_bytes());
-    out.push(TAG_END);
-}
-
-/// Clientbound `Open Screen` packet.
-pub(super) fn open_screen_packet(window_id: u32, menu_type: u32, title_key: &str) -> Packet {
-    let mut body = Vec::new();
-    put_varint(window_id, &mut body);
-    put_varint(menu_type, &mut body);
-    put_nbt_translate(title_key, &mut body);
-    Packet {
-        id: clientbound::OPEN_SCREEN,
-        body,
-    }
-}
-
-/// Clientbound `Close Container` packet.
-pub(super) fn container_close_packet(window_id: u32) -> Packet {
-    let mut body = Vec::new();
-    put_varint(window_id, &mut body);
-    Packet {
-        id: clientbound::CONTAINER_CLOSE,
-        body,
-    }
-}
-
 /// Clientbound `Block Event` packet (used for chest lid viewer count).
 pub(super) fn block_event_packet(
     pos: (i32, i32, i32),
@@ -435,61 +357,6 @@ pub(super) fn block_event_packet(
     Packet {
         id: clientbound::BLOCK_EVENT,
         body,
-    }
-}
-
-/// Clientbound `Set Container Content` for any window id.
-pub(super) fn container_content_packet(
-    window_id: u32,
-    state_id: u32,
-    slots: &[Option<ItemStack>],
-    cursor: Option<&ItemStack>,
-    ids: &ProtocolIds,
-    dynamic: &DynamicRegistryIds,
-) -> Packet {
-    let mut body = Vec::new();
-    put_varint(window_id, &mut body);
-    put_varint(state_id, &mut body);
-    put_varint(slots.len() as u32, &mut body);
-    for stack in slots {
-        put_slot(stack.as_ref(), ids, dynamic, &mut body);
-    }
-    put_slot(cursor, ids, dynamic, &mut body);
-    Packet {
-        id: clientbound::CONTAINER_SET_CONTENT,
-        body,
-    }
-}
-
-/// Clientbound `Set Container Slot` for any window id.
-pub(super) fn container_slot_packet(
-    window_id: u32,
-    state_id: u32,
-    slot: i16,
-    stack: Option<&ItemStack>,
-    ids: &ProtocolIds,
-    dynamic: &DynamicRegistryIds,
-) -> Packet {
-    let mut body = Vec::new();
-    put_varint(window_id, &mut body);
-    put_varint(state_id, &mut body);
-    body.extend(slot.to_be_bytes());
-    put_slot(stack, ids, dynamic, &mut body);
-    Packet {
-        id: clientbound::CONTAINER_SET_SLOT,
-        body,
-    }
-}
-
-/// Maps a player storage offset `0..36` (main inventory 0..27, hotbar 27..36)
-/// to a `PlayerInventory` internal slot index (hotbar 0..9, main 9..36).
-pub(super) fn storage_offset_to_inventory_index(offset: usize) -> Option<u8> {
-    if offset < 27 {
-        Some((offset + 9) as u8)
-    } else if offset < PLAYER_STORAGE {
-        Some((offset - 27) as u8)
-    } else {
-        None
     }
 }
 
@@ -515,28 +382,6 @@ fn sound_packet_raw(
     Packet {
         id: clientbound::SOUND,
         body,
-    }
-}
-
-impl Player {
-    pub(super) fn next_open_window_id(&mut self) -> u32 {
-        self.next_window_id = (self.next_window_id % MAX_WINDOW_ID) + 1;
-        self.next_window_id
-    }
-
-    pub(super) fn read_player_storage(&self) -> Vec<Option<ItemStack>> {
-        (0..PLAYER_STORAGE)
-            .map(|offset| {
-                storage_offset_to_inventory_index(offset)
-                    .and_then(|idx| self.inventory.get_slot(idx).cloned())
-            })
-            .collect()
-    }
-
-    pub(super) fn write_player_storage(&mut self, offset: usize, stack: Option<ItemStack>) {
-        if let Some(index) = storage_offset_to_inventory_index(offset) {
-            let _ = self.inventory.set_slot(index, stack);
-        }
     }
 }
 
@@ -596,9 +441,11 @@ impl Game {
         self.containers
             .loaded_chunks
             .retain(|chunk| store.column(*chunk).is_some());
-        self.containers
-            .blocks
-            .retain(|pos, _| store.column((pos.0.div_euclid(16), pos.2.div_euclid(16))).is_some());
+        self.containers.blocks.retain(|pos, _| {
+            store
+                .column((pos.0.div_euclid(16), pos.2.div_euclid(16)))
+                .is_some()
+        });
     }
 
     /// Tries to open a chest or barrel at `pos`. Returns `true` when the block
@@ -650,7 +497,9 @@ impl Game {
         };
 
         // Close any previously open screen cleanly before opening this one.
-        self.close_open_window(id, false);
+        if !self.close_open_window(id, false) {
+            self.put_held_back(id);
+        }
 
         self.ensure_chunk_containers(open.primary.0.div_euclid(16), open.primary.2.div_euclid(16));
         if let Some(sec) = open.secondary {
@@ -693,10 +542,10 @@ impl Game {
 
     fn resolve_chest_halves(
         &self,
-        pos: (i32, i32, i32),
+        pos: BlockPos,
         base: &str,
         props: &str,
-    ) -> ((i32, i32, i32), Option<(i32, i32, i32)>) {
+    ) -> (BlockPos, Option<BlockPos>) {
         let Some(chest_type) = prop(props, "type") else {
             return (pos, None);
         };
@@ -747,7 +596,7 @@ impl Game {
         blocks_chest_lid(name, self.source.tables.kind(state))
     }
 
-    fn container_viewer_count(&self, pos: (i32, i32, i32)) -> usize {
+    pub(super) fn container_viewer_count(&self, pos: (i32, i32, i32)) -> usize {
         self.players
             .values()
             .filter(|p| {
@@ -762,7 +611,12 @@ impl Game {
             .count()
     }
 
-    fn notify_container_viewers(&mut self, open: &OpenContainer, prev: usize, now: usize) {
+    pub(super) fn notify_container_viewers(
+        &mut self,
+        open: &OpenContainer,
+        prev: usize,
+        now: usize,
+    ) {
         if open.is_barrel {
             if prev == 0 && now > 0 {
                 self.set_barrel_open_state(open.primary, true);
@@ -875,7 +729,7 @@ impl Game {
         }
     }
 
-    fn read_container_slots(&self, open: &OpenContainer) -> Vec<Option<ItemStack>> {
+    pub(super) fn read_container_slots(&self, open: &OpenContainer) -> Vec<Option<ItemStack>> {
         let mut slots = Vec::with_capacity(open.chest_slots());
         for pos in std::iter::once(open.primary).chain(open.secondary) {
             match self.containers.blocks.get(&pos) {
@@ -886,27 +740,7 @@ impl Game {
         slots
     }
 
-    /// Handles a `Click Container` packet targeting a player's open non-player
-    /// window (`window_id != 0`).
-    pub(super) fn click_open_window(&mut self, id: ConnectionId, packet: ClickPacket) {
-        let Some(player) = self.players.get(&id) else {
-            return;
-        };
-        if player.health.dead {
-            return;
-        }
-        let Some(open_win) = player.open_window.clone() else {
-            return;
-        };
-        if open_win.window_id != packet.window {
-            return;
-        }
-        match open_win.kind {
-            OpenKind::Container(open) => self.click_container_window(id, packet, open),
-        }
-    }
-
-    fn click_container_window(
+    pub(super) fn click_container_window(
         &mut self,
         id: ConnectionId,
         packet: ClickPacket,
@@ -993,51 +827,7 @@ impl Game {
         }
 
         // Sync the clicking player.
-        let ids = &self.ids;
-        let agrees = |claim: Claim, stack: &Option<ItemStack>| match (claim, stack) {
-            (None, None) => true,
-            (Some((item, count, false)), Some(stack)) => {
-                stack.components().is_empty()
-                    && ids.item_id(stack.item()) == Some(item)
-                    && u32::from(stack.count()) == count
-            }
-            _ => false,
-        };
-        let synced = self.players.get(&id).is_some_and(|player| {
-            player
-                .open_window
-                .as_ref()
-                .is_some_and(|w| w.state_id == packet.state)
-                && agrees(packet.cursor, &player.held.cursor)
-        });
-        if synced {
-            if let Some(player) = self.players.get_mut(&id) {
-                for (slot, (old, new)) in before.iter().zip(&after).enumerate() {
-                    let claim = packet
-                        .changed
-                        .iter()
-                        .find(|(changed, _)| usize::try_from(*changed) == Ok(slot));
-                    let right = match claim {
-                        Some((_, claim)) => agrees(*claim, new),
-                        None => old == new,
-                    };
-                    if !right && let Some(win) = &mut player.open_window {
-                        let wid = win.window_id;
-                        let st = win.next_state();
-                        player.handle.send(Outgoing::Packet(container_slot_packet(
-                            wid,
-                            st,
-                            slot as i16,
-                            new.as_ref(),
-                            ids,
-                            &self.dynamic_ids,
-                        )));
-                    }
-                }
-            }
-        } else {
-            self.resync_open_window(id);
-        }
+        self.sync_clicked_open_window(id, &packet, &before, &after);
 
         // Sync every OTHER viewer watching an overlapping container block.
         if !changed_container_slots.is_empty() {
@@ -1048,7 +838,9 @@ impl Game {
                 let Some(win) = &mut other.open_window else {
                     continue;
                 };
-                let OpenKind::Container(other_open) = &win.kind;
+                let OpenKind::Container(other_open) = &win.kind else {
+                    continue;
+                };
                 let mut updates = Vec::new();
                 for (bpos, local, stack) in &changed_container_slots {
                     if let Some(other_slot) = other_open.block_to_slot(*bpos, *local) {
@@ -1088,90 +880,7 @@ impl Game {
         }
     }
 
-    /// Sends full `Set Container Content` for `id`'s currently open window.
-    pub(super) fn resync_open_window(&mut self, id: ConnectionId) {
-        let Some(open_win) = self.players.get(&id).and_then(|p| p.open_window.clone()) else {
-            return;
-        };
-        let OpenKind::Container(open) = open_win.kind;
-        let mut slots = self.read_container_slots(&open);
-        let Some(player) = self.players.get_mut(&id) else {
-            return;
-        };
-        slots.extend(player.read_player_storage());
-        let cursor = player.held.cursor.clone();
-        let Some(win) = &mut player.open_window else {
-            return;
-        };
-        let wid = win.window_id;
-        let st = win.next_state();
-        let pkt = container_content_packet(
-            wid,
-            st,
-            &slots,
-            cursor.as_ref(),
-            &self.ids,
-            &self.dynamic_ids,
-        );
-        player.handle.send(Outgoing::Packet(pkt));
-    }
-
-    /// Closes `id`'s open non-player window (if any), returning cursor items
-    /// to inventory (throwing overflow), updating chest lids / barrel state,
-    /// and optionally sending `Close Container` to the client.
-    pub(super) fn close_open_window(&mut self, id: ConnectionId, notify_client: bool) -> bool {
-        let closed = self
-            .players
-            .get_mut(&id)
-            .and_then(|player| player.open_window.take());
-        let Some(open_win) = closed else {
-            return false;
-        };
-        if notify_client && let Some(player) = self.players.get(&id) {
-            player
-                .handle
-                .send(Outgoing::Packet(container_close_packet(open_win.window_id)));
-        }
-        // Return cursor (and clear any drag) so nothing is ever lost or duplicated.
-        self.put_held_back(id);
-        match open_win.kind {
-            OpenKind::Container(open) => {
-                let now = self.container_viewer_count(open.primary);
-                self.notify_container_viewers(&open, now + 1, now);
-            }
-        }
-        true
-    }
-
-    /// Per-tick validation of open windows: closes screens when the block
-    /// disappeared, the player died/switched to Spectator, or walked too far.
-    pub(super) fn tick_open_windows(&mut self) {
-        let mut to_close = Vec::new();
-        for (&id, player) in &self.players {
-            let Some(win) = &player.open_window else {
-                continue;
-            };
-            let valid = match &win.kind {
-                OpenKind::Container(open) => {
-                    !player.health.dead
-                        && player.game_mode != GameMode::Spectator
-                        && self.container_block_intact(open)
-                        && (can_stay_open(player.position, player.game_mode, open.primary)
-                            || open.secondary.is_some_and(|sec| {
-                                can_stay_open(player.position, player.game_mode, sec)
-                            }))
-                }
-            };
-            if !valid {
-                to_close.push(id);
-            }
-        }
-        for id in to_close {
-            self.close_open_window(id, true);
-        }
-    }
-
-    fn container_block_intact(&self, open: &OpenContainer) -> bool {
+    pub(super) fn container_block_intact(&self, open: &OpenContainer) -> bool {
         let matches_block = |pos: (i32, i32, i32)| {
             self.store
                 .block(pos.0, pos.1, pos.2)
@@ -1298,24 +1007,6 @@ mod tests {
     }
 
     #[test]
-    fn auto_close_distance_matches_measured_26_3_threshold() {
-        let chest = (2, -60, 2);
-        // Official 26.3 server kept open at z=-6.2 and closed at z=-6.5.
-        assert!(can_stay_open([2.5, -60.0, -6.2], GameMode::Survival, chest));
-        assert!(!can_stay_open(
-            [2.5, -60.0, -6.5],
-            GameMode::Survival,
-            chest
-        ));
-        assert!(can_stay_open([2.5, -60.0, -6.5], GameMode::Creative, chest));
-        assert!(!can_stay_open(
-            [2.5, -60.0, -7.2],
-            GameMode::Creative,
-            chest
-        ));
-    }
-
-    #[test]
     fn open_screen_and_block_event_packets_match_measured_bytes() {
         let open = open_screen_packet(1, 2, "container.chest");
         assert_eq!(open.id, clientbound::OPEN_SCREEN);
@@ -1333,14 +1024,5 @@ mod tests {
         exp_ev.extend([1, 1]);
         put_varint(245, &mut exp_ev);
         assert_eq!(ev.body, exp_ev);
-    }
-
-    #[test]
-    fn storage_offset_maps_main_then_hotbar() {
-        assert_eq!(storage_offset_to_inventory_index(0), Some(9));
-        assert_eq!(storage_offset_to_inventory_index(26), Some(35));
-        assert_eq!(storage_offset_to_inventory_index(27), Some(0));
-        assert_eq!(storage_offset_to_inventory_index(35), Some(8));
-        assert_eq!(storage_offset_to_inventory_index(36), None);
     }
 }

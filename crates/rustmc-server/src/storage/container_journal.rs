@@ -95,7 +95,10 @@ impl ContainerEdit {
         let edit = match kind {
             KIND_SET => {
                 let tag = parse_root(payload).ok()?;
-                Self::Set { pos: (x, y, z), tag }
+                Self::Set {
+                    pos: (x, y, z),
+                    tag,
+                }
             }
             KIND_REMOVE if len == 0 => Self::Remove { pos: (x, y, z) },
             _ => return None,

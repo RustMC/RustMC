@@ -1680,3 +1680,40 @@ A script sent the same random clicks to the official 26.3 server and to RustMC:
 and 60 clicks, a third of them on the result. After every click both servers
 sent the whole window. All 47 slots were equal after each of 1,870 clicks
 (seed 7). Creative players may also put items straight into the grid.
+
+## Crafting table window and recipe book (17 December 2026)
+
+Measured side-by-side against the official Java 26.3 server:
+
+- **Screen opening and slot layout.** Right-clicking `minecraft:crafting_table`
+  sends `Open Screen` with `minecraft:crafting` (menu id 12) and title
+  `{"translate":"container.crafting"}`, followed by `Set Container Content`
+  with 46 slots (`0` output, `1..=9` 3x3 grid, `10..=36` main inventory,
+  `37..=45` hotbar) plus cursor, with no sound or block event.
+- **Shift-click routing.** Shift-clicking from player storage (`10..=45`) moves
+  into the 3x3 crafting grid (`1..=9`) first, overflowing any remainder between
+  main inventory (`10..=36`) and hotbar (`37..=45`); shift-clicking from the
+  grid moves forward into storage (`10..=45`); shift-clicking output (`0`)
+  crafts repeatedly backwards into storage (`45..=10`).
+- **Return priority and lifecycle.** Closing the window returns cursor first,
+  then grid slots `1..=9`, topping up the active hotbar slot first, then the
+  off-hand slot (if non-empty and stackable), then matching stacks in `0..36`,
+  then empty slots in `0..36` (overflow is thrown). Walking past
+  `interaction_range + 4.0` (8.5 blocks in Survival, 9.0 in Creative) or
+  breaking the table sends `Close Container` and returns items identically.
+  On player disconnect, official 26.3 drops cursor and grid items as item
+  entities; RustMC returns them to player inventory before saving so items are
+  not lost.
+- **Random click comparison.** 1,833 random clicks across 30 rounds (seed 202601)
+  covering all 7 click modes, 3x3 recipes and remainder recipes, plus closing
+  the window after every round: 0 click differences and 0 close-return
+  differences.
+- **Recipe book.** Captured `Recipe Book Add`, `Place Recipe` and `Place Ghost
+  Recipe` wire formats on official 26.3 (`SlotDisplay::Tag` uses a 26.3
+  `HolderSet<Item>`, `SlotDisplay::ItemStack` encodes `item_id`, `count`,
+  `0`, `0`). Shaped recipes placed via `Place Recipe` center with integer
+  offsets `((gh - rh) / 2, (gw - rw) / 2)`; repeating a click adds +1 craft;
+  shift-clicking places the maximum crafts; missing ingredients clear the grid
+  and send `Place Ghost Recipe`. Compared 18 `Place Recipe` cases across 3x3
+  and 2x2 windows plus wire decoding of all 1,202 crafting recipes in
+  `Recipe Book Add`: 0 differences.

@@ -3,7 +3,7 @@
 ## Unreleased
 
 - Doors, trapdoors and fence gates open and close, levers switch, and buttons press and release, with the sounds of the official server. Sneaking with something in the hand places it instead.
-- Crafting works in the 2x2 grid of the inventory. All 26.3 crafting recipes are loaded from the official data, also the 3x3 ones for the crafting table that comes next.
+- Crafting works in the 2x2 grid of the inventory and at a 3x3 crafting table, including the recipe book (`Place Recipe` and ghost outlines) and returning items on close, death, leave, breaking the table, or walking out of range.
 - Items on the ground show their enchantments, names and other components, and items thrown from the creative inventory appear.
 
 ## 0.1.0 for Minecraft Java 26.3 (16 December 2026)

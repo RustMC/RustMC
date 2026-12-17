@@ -349,3 +349,31 @@ fn clicks_that_make_no_sense_change_nothing() {
         assert!(test.window.thrown.is_empty());
     }
 }
+
+#[test]
+fn crafting_table_shift_click_fills_grid_first_then_overflows_between_main_and_hotbar() {
+    // Official 26.3: shift-clicking from main(10) fills the 3x3 grid(1..10) first.
+    let mut test = Test::new(Layout::CraftingTable, &[(10, stack("stone", 10))]);
+    test.click(10, 0, 1);
+    assert_eq!((test.at(1), test.at(10)), (Some(("stone", 10)), None));
+
+    // Shift-clicking from grid(1) goes forward into main(10).
+    test.click(1, 0, 1);
+    assert_eq!((test.at(1), test.at(10)), (None, Some(("stone", 10))));
+
+    // Partial grid overflow: grid(1) has 60 stone, grid(2..9) full of dirt,
+    // main(10) has 10 stone -> 4 merge into grid(1) and remaining 6 move to hotbar(37).
+    let mut full_grid = vec![(1, stack("stone", 60)), (10, stack("stone", 10))];
+    for g in 2..=9 {
+        full_grid.push((g, stack("dirt", 1)));
+    }
+    let mut test = Test::new(Layout::CraftingTable, &full_grid);
+    test.click(10, 0, 1);
+    assert_eq!(test.at(1), Some(("stone", 64)));
+    assert_eq!(test.at(10), None);
+    assert_eq!(test.at(37), Some(("stone", 6)));
+
+    // Shift-clicking hotbar(37) when grid is full moves into main(10).
+    test.click(37, 0, 1);
+    assert_eq!((test.at(37), test.at(10)), (None, Some(("stone", 6))));
+}

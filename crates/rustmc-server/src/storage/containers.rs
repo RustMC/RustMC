@@ -201,10 +201,7 @@ mod tests {
             ("count", Tag::Int(1)),
             (
                 "components",
-                compound(&[(
-                    "minecraft:custom_data",
-                    compound(&[("foo", Tag::Int(1))]),
-                )]),
+                compound(&[("minecraft:custom_data", compound(&[("foo", Tag::Int(1))]))]),
             ),
         ]);
         let chest = compound(&[

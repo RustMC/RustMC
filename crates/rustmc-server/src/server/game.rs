@@ -18,15 +18,18 @@ mod command_run;
 mod command_tree;
 mod commands;
 mod crafting;
+mod crafting_table;
 mod drops;
 mod health;
 mod inventory;
 mod later;
 mod movement;
 mod players;
+mod recipe_book;
 mod speed;
 mod stats;
 mod use_block;
+mod windows;
 
 pub use players::PLAYER_ENTITY_TYPE;
 pub use speed::NORMAL_SPEED;
@@ -117,9 +120,11 @@ struct Player {
     /// The last window state id sent.
     window_state: u32,
     /// Open non-player container screen, if any.
-    open_window: Option<chests::OpenWindow>,
+    open_window: Option<windows::OpenWindow>,
     /// Counter for assigning container window ids (`1..=100`).
     next_window_id: u32,
+    /// Open/filtering toggle state for the recipe book tabs.
+    recipe_book: recipe_book::RecipeBookSettings,
     /// Saved stacks RustMC cannot read, written back unchanged.
     kept: Vec<KeptStack>,
     view: View,
@@ -412,6 +417,7 @@ impl Game {
                 window_state: 0,
                 open_window: None,
                 next_window_id: 0,
+                recipe_book: recipe_book::RecipeBookSettings::default(),
                 view: View::new(chunk_of(position[0], position[2]), view_distance),
                 entity_id,
                 on_ground: false,
@@ -442,6 +448,11 @@ impl Game {
             | serverbound::MOVE_PLAYER_STATUS_ONLY => Some(self.move_player(id, packet.id, body)),
             serverbound::CONTAINER_CLICK => Some(self.container_click(id, body)),
             serverbound::CONTAINER_CLOSE => Some(self.container_close(id, body)),
+            serverbound::PLACE_RECIPE => Some(self.place_recipe(id, body)),
+            serverbound::RECIPE_BOOK_CHANGE_SETTINGS => {
+                Some(self.recipe_book_change_settings(id, body))
+            }
+            serverbound::RECIPE_BOOK_SEEN_RECIPE => Some(self.recipe_book_seen_recipe(id, body)),
             serverbound::USE_ITEM => Some(self.use_item(id, body)),
             serverbound::CHAT => Some(self.chat(id, body)),
             serverbound::CLIENT_COMMAND => Some(self.client_command(id, body)),
