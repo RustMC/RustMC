@@ -145,6 +145,14 @@ impl Game {
                     yaw: p.yaw,
                     pitch: p.pitch,
                     on_ground: p.on_ground,
+                    sneaking: p.sneaking,
+                    main_hand: p.main_hand,
+                    skin_parts: p.skin_parts,
+                    equipment: super::appearance::visible_equipment(p)
+                        .into_iter()
+                        .enumerate()
+                        .filter_map(|(i, s)| s.map(|stack| (i as u8, Some(stack))))
+                        .collect(),
                     movement: None,
                 };
                 // Built once per moved player and shared by every viewer.
@@ -167,6 +175,22 @@ impl Game {
                     if let Some(packet) = spawn_packet(other, entity_type) {
                         viewer.handle.send(Outgoing::Packet(packet));
                         viewer.seen.insert(other.entity_id);
+                        viewer.handle.send(Outgoing::Packet(
+                            super::appearance::spawn_metadata_packet(
+                                other.entity_id,
+                                other.sneaking,
+                                other.main_hand,
+                                other.skin_parts,
+                            ),
+                        ));
+                        if let Some(eq) = super::appearance::set_equipment_packet(
+                            other.entity_id,
+                            &other.equipment,
+                            &self.ids,
+                            &self.dynamic_ids,
+                        ) {
+                            viewer.handle.send(Outgoing::Packet(eq));
+                        }
                     }
                 } else if !visible && known {
                     viewer.seen.remove(&other.entity_id);
@@ -194,6 +218,10 @@ struct Snapshot {
     yaw: f32,
     pitch: f32,
     on_ground: bool,
+    sneaking: bool,
+    main_hand: u8,
+    skin_parts: u8,
+    equipment: Vec<(u8, Option<crate::item::ItemStack>)>,
     /// This tick's movement packets, when the player moved.
     movement: Option<[Arc<Packet>; 2]>,
 }

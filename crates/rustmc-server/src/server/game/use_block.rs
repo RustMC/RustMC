@@ -379,8 +379,14 @@ impl Game {
         let [flags] = body else {
             return Err(reason::BAD_PACKET);
         };
-        if let Some(player) = self.players.get_mut(&id) {
-            player.sneaking = flags & INPUT_SNEAK != 0;
+        let changed = self.players.get_mut(&id).and_then(|player| {
+            let now = flags & INPUT_SNEAK != 0;
+            let diff = player.sneaking != now;
+            player.sneaking = now;
+            diff.then_some((player.entity_id, now))
+        });
+        if let Some((entity_id, sneaking)) = changed {
+            self.broadcast_sneak(id, entity_id, sneaking);
         }
         Ok(())
     }

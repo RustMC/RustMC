@@ -133,10 +133,12 @@ pub mod play {
         pub const ROTATE_HEAD: u32 = 85;
         pub const SET_CHUNK_CACHE_CENTER: u32 = 96;
         pub const SET_ENTITY_DATA: u32 = 101;
+        pub const SET_EQUIPMENT: u32 = 104;
         pub const SET_HEALTH: u32 = 106;
         pub const SET_HELD_SLOT: u32 = 107;
         pub const SET_TIME: u32 = 115;
         pub const SOUND: u32 = 119;
+        pub const SWING_ANIMATION: u32 = 123;
         pub const SYSTEM_CHAT: u32 = 124;
         pub const TAKE_ITEM_ENTITY: u32 = 127;
         pub const UPDATE_ATTRIBUTES: u32 = 134;

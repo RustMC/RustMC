@@ -10,6 +10,7 @@
 //! Not done: movement validation and block play (D), chat and commands (E).
 
 mod about;
+mod appearance;
 mod blocks;
 mod chat;
 mod clicks;
@@ -108,6 +109,12 @@ struct Player {
     flying: bool,
     /// Sneaking now, as the client last reported via `Player Input`.
     sneaking: bool,
+    /// Displayed skin customization layers (`0x00..=0x7f`).
+    skin_parts: u8,
+    /// Dominant arm (`0` = Left, `1` = Right).
+    main_hand: u8,
+    /// Last broadcast visible equipment `[main, off, feet, legs, chest, head]`.
+    last_equipment: [Option<crate::item::ItemStack>; appearance::EQUIPMENT_SLOTS],
     /// Walking and flying speed, as a multiple of the normal one.
     speed: f32,
     inventory: PlayerInventory,
@@ -386,6 +393,26 @@ impl Game {
                 game_mode: data.game_mode,
                 flying: data.flying,
                 sneaking: false,
+                skin_parts: join.settings.skin_parts,
+                main_hand: join.settings.main_hand,
+                last_equipment: [
+                    data.inventory.held_item().cloned(),
+                    data.inventory
+                        .get_slot(crate::world::inventory::OFF_HAND_SLOT)
+                        .cloned(),
+                    data.inventory
+                        .get_slot(crate::world::inventory::FEET_SLOT)
+                        .cloned(),
+                    data.inventory
+                        .get_slot(crate::world::inventory::LEGS_SLOT)
+                        .cloned(),
+                    data.inventory
+                        .get_slot(crate::world::inventory::CHEST_SLOT)
+                        .cloned(),
+                    data.inventory
+                        .get_slot(crate::world::inventory::HEAD_SLOT)
+                        .cloned(),
+                ],
                 speed: NORMAL_SPEED,
                 health: health::Health::restored(&data, position[1]),
                 inventory: data.inventory,
@@ -415,6 +442,8 @@ impl Game {
             serverbound::SET_CARRIED_ITEM => Some(self.carried_item(id, body)),
             serverbound::PLAYER_ACTION => Some(self.player_action(id, body)),
             serverbound::PLAYER_INPUT => Some(self.player_input(id, body)),
+            serverbound::PUNCH => Some(self.punch(id, body)),
+            serverbound::CLIENT_INFORMATION => Some(self.client_information(id, body)),
             serverbound::USE_ITEM_ON => Some(self.use_item_on(id, body)),
             serverbound::MOVE_PLAYER_POS
             | serverbound::MOVE_PLAYER_POS_ROT
@@ -522,6 +551,7 @@ impl Game {
             self.remove_player(id, text);
         }
         self.track_players();
+        self.sync_equipment();
         self.tick_drops();
         self.tick_later();
         self.tick_health();

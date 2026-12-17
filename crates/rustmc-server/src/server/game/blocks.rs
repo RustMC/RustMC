@@ -227,6 +227,7 @@ impl Game {
             return Err(MALFORMED);
         };
         if self.try_use_block(id, &action) {
+            self.broadcast_swing(id, action.hand as u8);
             return Ok(());
         }
         let Some(player) = self.players.get(&id) else {
@@ -262,11 +263,13 @@ impl Game {
                 .players
                 .values()
                 .any(|other| overlaps(other.position, target));
-        if self.resolve(id, target, state.filter(|_| allowed), action.sequence)
-            && let Some(player) = self.players.get_mut(&id)
-            && player.game_mode == GameMode::Survival
-        {
-            player.inventory.consume(slot, 1).map_err(|_| MALFORMED)?;
+        if self.resolve(id, target, state.filter(|_| allowed), action.sequence) {
+            self.broadcast_swing(id, action.hand as u8);
+            if let Some(player) = self.players.get_mut(&id)
+                && player.game_mode == GameMode::Survival
+            {
+                player.inventory.consume(slot, 1).map_err(|_| MALFORMED)?;
+            }
         }
         Ok(())
     }

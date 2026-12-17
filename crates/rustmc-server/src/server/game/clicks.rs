@@ -334,6 +334,9 @@ impl Game {
         let held = player.inventory.held_slot();
         if player.inventory.swap_slots(held, OFF_HAND_SLOT).is_ok() {
             player.sync_changed_slots(&before, &self.ids, &self.dynamic_ids);
+            player.last_equipment.swap(0, 1);
+            let entity_id = player.entity_id;
+            self.broadcast_swap_hands(id, entity_id);
         }
     }
 
