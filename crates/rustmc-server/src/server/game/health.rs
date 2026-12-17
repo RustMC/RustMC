@@ -49,18 +49,26 @@ pub const VOID_INTERVAL_TICKS: u64 = 10;
 pub const ACTION_RESPAWN: u32 = 0;
 
 /// What killed a player, for the death message.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Cause {
     Fall,
     Void,
+    Mob(&'static str),
+    Arrow(&'static str),
+    Explosion(&'static str),
+    Player(String),
 }
 
 impl Cause {
     /// Vanilla's English death message.
-    fn message(self, name: &str) -> String {
+    fn message(&self, name: &str) -> String {
         match self {
             Self::Fall => format!("{name} fell from a high place"),
             Self::Void => format!("{name} fell out of the world"),
+            Self::Mob(mob) => format!("{name} was slain by {mob}"),
+            Self::Arrow(mob) => format!("{name} was shot by {mob}"),
+            Self::Explosion(mob) => format!("{name} was blown up by {mob}"),
+            Self::Player(other) => format!("{name} was slain by {other}"),
         }
     }
 }
@@ -317,6 +325,7 @@ impl Game {
         let void = f64::from(MIN_Y) - VOID_DEPTH;
         let mut hurt = Vec::new();
         for (id, player) in &mut self.players {
+            player.hurt_ticks = player.hurt_ticks.saturating_sub(1);
             if player.health.dead {
                 continue;
             }

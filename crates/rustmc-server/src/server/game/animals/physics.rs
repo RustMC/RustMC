@@ -322,9 +322,16 @@ pub(super) fn step_animal<F, G>(
     }
 }
 
-/// Whether the entire cow AABB `[x - hw, x + hw] × [y, y + h] × [z - hw, z + hw]`
+/// Whether the entire AABB `[x - hw, x + hw] × [y, y + h] × [z - hw, z + hw]`
 /// is free of solid blocks.
-pub(super) fn box_clear<F>(x: f64, y: f64, z: f64, hw: f64, h: f64, is_solid: &F) -> bool
+pub(in crate::server::game) fn box_clear<F>(
+    x: f64,
+    y: f64,
+    z: f64,
+    hw: f64,
+    h: f64,
+    is_solid: &F,
+) -> bool
 where
     F: Fn(i32, i32, i32) -> bool,
 {

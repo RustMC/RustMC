@@ -36,7 +36,8 @@ use packets::{
     animal_metadata_packet, animal_movement_packets, animal_spawn_packets, decode_attack,
     decode_interact, remove_entity,
 };
-use physics::{is_passable_block, step_animal};
+use physics::step_animal;
+pub(super) use physics::{box_clear, is_passable_block};
 pub(super) use species::{Animal, AnimalTypeIds};
 pub use species::{AnimalKind, dye_color_of, weapon_damage, wool_item_of};
 
@@ -383,6 +384,9 @@ impl Game {
         let damage = weapon_damage(player.inventory.held_item().map(ItemStack::item));
 
         let Some(animal) = self.animals.get_mut(&entity_id) else {
+            if !self.try_attack_monster(id, entity_id) {
+                let _ = self.try_attack_player(id, entity_id);
+            }
             return Ok(());
         };
         if !animal.is_alive()

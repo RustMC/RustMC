@@ -7,6 +7,7 @@ mod crafting_table;
 mod fluids;
 mod furnaces;
 mod inventory;
+mod monsters;
 mod placement;
 mod speed;
 mod ticks;

@@ -507,6 +507,30 @@ fn every_packet_id_matches_the_official_report() {
         (
             "play",
             "clientbound",
+            "minecraft:change_difficulty",
+            play::clientbound::CHANGE_DIFFICULTY,
+        ),
+        (
+            "play",
+            "clientbound",
+            "minecraft:explode",
+            play::clientbound::EXPLODE,
+        ),
+        (
+            "play",
+            "clientbound",
+            "minecraft:set_entity_motion",
+            play::clientbound::SET_ENTITY_MOTION,
+        ),
+        (
+            "play",
+            "clientbound",
+            "minecraft:set_equipment",
+            play::clientbound::SET_EQUIPMENT,
+        ),
+        (
+            "play",
+            "clientbound",
             "minecraft:set_time",
             play::clientbound::SET_TIME,
         ),

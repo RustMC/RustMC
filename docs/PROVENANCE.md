@@ -2016,3 +2016,25 @@ Measured live on the official Java 26.3 server alongside `reports/registries.jso
   5 XP from level 0: `3f36db6e 00 05` (`5.0 / 7.0`, level `0`, total `5`).
 - **Sounds.** `minecraft:entity.experience_orb.pickup` (`622`) and
   `minecraft:entity.player.levelup` (`1321`) verified from `reports/registries.json`.
+
+## Hostile monsters, equipment, motion, and explosions (17 December 2026)
+
+Measured live on the official Java 26.3 server alongside `reports/registries.json`
+and `reports/packets.json`:
+
+- **Entity type IDs and metadata.** `minecraft:zombie = 154` (20.0 HP, on-fire
+  flag index `0` byte `0x01`), `minecraft:skeleton = 118` (20.0 HP),
+  `minecraft:spider = 127` (16.0 HP), `minecraft:creeper = 32` (20.0 HP, swell
+  direction index `16` VarInt `-1` idle / `1` swelling), `minecraft:arrow = 6`.
+- **`Set Equipment` (`104`).** Verified live for a spawned skeleton holding a
+  bow (`minecraft:bow = 1008`): `1f 00 01 f0 07 00 00` (`eid: VarInt`,
+  `slot: 0x00` MAINHAND last, `count: 1`, `item_id: 1008`, `0` added, `0` removed).
+- **`Set Entity Motion` (`103`).** Verified live: `eid: VarInt` + `LpVec3`.
+- **`Change Difficulty` (`10`).** Verified live: `difficulty: u8 (0..=3)` + `locked: bool` (`02 00` for Normal).
+- **`Explode` (`36`).** Verified live from an ignited creeper detonation
+  (82 bytes with player knockback): `center: 3×f64`, `radius: f32` (`3.0`),
+  `block_count: i32`, `player_knockback: Option<3×f64>`,
+  `explosion_particle: VarInt` (`29` = `explosion_emitter`),
+  `explosion_sound: VarInt(id + 1)` (`703 + 1 = 704` = `entity.generic.explode`),
+  2-entry weighted block particle list (`69` `poof` scale `0.5` speed `1.0` w `1`,
+  `72` `smoke` scale `1.0` speed `1.0` w `1`), and trailing `0x01`.

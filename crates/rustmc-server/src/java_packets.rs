@@ -113,6 +113,7 @@ pub mod play {
         pub const BLOCK_CHANGED_ACK: u32 = 4;
         pub const BLOCK_EVENT: u32 = 7;
         pub const BLOCK_UPDATE: u32 = 8;
+        pub const CHANGE_DIFFICULTY: u32 = 10;
         pub const CHUNK_BATCH_FINISHED: u32 = 11;
         pub const CHUNK_BATCH_START: u32 = 12;
         pub const COMMANDS: u32 = 16;
@@ -124,6 +125,7 @@ pub mod play {
         pub const DISCONNECT: u32 = 32;
         pub const ENTITY_EVENT: u32 = 34;
         pub const ENTITY_POSITION_SYNC: u32 = 35;
+        pub const EXPLODE: u32 = 36;
         pub const FORGET_LEVEL_CHUNK: u32 = 38;
         pub const GAME_EVENT: u32 = 39;
         pub const HURT_ANIMATION: u32 = 43;
@@ -145,6 +147,8 @@ pub mod play {
         pub const ROTATE_HEAD: u32 = 85;
         pub const SET_CHUNK_CACHE_CENTER: u32 = 96;
         pub const SET_ENTITY_DATA: u32 = 101;
+        pub const SET_ENTITY_MOTION: u32 = 103;
+        pub const SET_EQUIPMENT: u32 = 104;
         pub const SET_EXPERIENCE: u32 = 105;
         pub const SET_HEALTH: u32 = 106;
         pub const SET_HELD_SLOT: u32 = 107;

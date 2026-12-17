@@ -41,6 +41,7 @@ pub const RECIPE_DISPLAY: &str = "minecraft:recipe_display";
 pub const SLOT_DISPLAY: &str = "minecraft:slot_display";
 pub const RECIPE_BOOK_CATEGORY: &str = "minecraft:recipe_book_category";
 const RECIPE_BOOK_REGISTRIES: [&str; 3] = [RECIPE_DISPLAY, SLOT_DISPLAY, RECIPE_BOOK_CATEGORY];
+const REGISTRY_PARTICLE_TYPE: &str = "minecraft:particle_type";
 
 const REGISTRY_ENCHANTMENT: &str = "minecraft:enchantment";
 const REGISTRY_TRIM_PATTERN: &str = "minecraft:trim_pattern";
@@ -228,6 +229,7 @@ pub struct ProtocolIds {
     blocks: RegistryLookup,
     /// The registries the recipe book needs, by name.
     recipe_book: Vec<(&'static str, RegistryLookup)>,
+    particle_types: RegistryLookup,
 }
 
 impl ProtocolIds {
@@ -316,6 +318,10 @@ impl ProtocolIds {
                 ));
             }
         }
+        let particle_types = match root_obj.get(REGISTRY_PARTICLE_TYPE) {
+            Some(value) => RegistryLookup::parse(file, REGISTRY_PARTICLE_TYPE, Some(value))?,
+            None => RegistryLookup::default(),
+        };
 
         Ok(Self {
             recipe_book,
@@ -328,6 +334,7 @@ impl ProtocolIds {
             sound_events,
             menus,
             blocks,
+            particle_types,
         })
     }
 
@@ -341,6 +348,12 @@ impl ProtocolIds {
     #[must_use]
     pub fn entity_type_id(&self, name: &str) -> Option<u32> {
         self.entity_types.id(name)
+    }
+
+    /// Returns the `minecraft:particle_type` protocol ID for `name`.
+    #[must_use]
+    pub fn particle_type_id(&self, name: &str) -> Option<u32> {
+        self.particle_types.id(name)
     }
 
     /// Returns the `minecraft:attribute` protocol ID for `name`.
