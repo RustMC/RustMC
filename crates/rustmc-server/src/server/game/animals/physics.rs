@@ -258,20 +258,23 @@ where
         }
         cow.on_ground = false;
     } else {
-        cow.velocity[1] = (cow.velocity[1] - GRAVITY).max(-1.0);
+        // Apply vertical velocity BEFORE gravity + 0.98 air drag (exact vanilla
+        // jump parabola: vy0 = 0.42 reaches ~1.25 blocks, clearing 1-block ledges).
         let ny = cow.position[1] + cow.velocity[1];
         if cow.velocity[1] <= 0.0 {
-            let below_y = ny.floor() as i32;
+            let below_y = (ny - BOX_EPS).floor() as i32;
             if footprint_has_solid(cow.position[0], below_y, cow.position[2], hw, &is_solid) {
                 cow.position[1] = f64::from(below_y + 1);
                 cow.velocity[1] = 0.0;
                 cow.on_ground = true;
             } else {
                 cow.position[1] = ny;
+                cow.velocity[1] = ((cow.velocity[1] - GRAVITY) * 0.98).max(-1.0);
                 cow.on_ground = false;
             }
         } else if box_clear(cow.position[0], ny, cow.position[2], hw, h, &is_solid) {
             cow.position[1] = ny;
+            cow.velocity[1] = ((cow.velocity[1] - GRAVITY) * 0.98).max(-1.0);
             cow.on_ground = false;
         } else {
             // Bumped head on ceiling.
@@ -408,6 +411,43 @@ mod tests {
         assert!(
             cow.position[0] > 1.4,
             "cow should walk through grass up to wall"
+        );
+    }
+
+    #[test]
+    fn cow_jumps_smoothly_onto_one_block_grass_ledge() {
+        let mut cow = Cow {
+            entity_id: 2,
+            uuid: [0; 16],
+            position: [0.5, 64.0, 0.5],
+            velocity: [0.0; 3],
+            yaw: 0.0,
+            pitch: 0.0,
+            on_ground: true,
+            health: 10.0,
+            age: 0,
+            in_love_ticks: 0,
+            breed_cooldown: 0,
+            mate_ticks: 0,
+            hurt_ticks: 0,
+            panic_ticks: 0,
+            panic_dir: [1.0, 0.0],
+            dying_ticks: None,
+            wander_target: None,
+            idle_ticks: 0,
+            ambient_ticks: 100,
+            moved: false,
+            meta_dirty: false,
+        };
+        let is_solid = |x: i32, y: i32, _z: i32| y <= 63 || (x >= 2 && y == 64);
+        for _ in 0..40 {
+            step_cow(&mut cow, [0.10, 0.0], is_solid, |_, _, _| StateKind::Air);
+        }
+        assert!(
+            cow.position[0] > 2.2 && (cow.position[1] - 65.0).abs() < 1e-6 && cow.on_ground,
+            "cow should jump up and stand on 1-block ledge; pos={:?} ground={}",
+            cow.position,
+            cow.on_ground
         );
     }
 }

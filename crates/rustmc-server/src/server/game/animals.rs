@@ -82,7 +82,7 @@ pub const TEMPT_RANGE: f64 = 10.0;
 /// Distance at which a tempted cow stops approaching the player.
 const TEMPT_STOP_RANGE: f64 = 2.2;
 /// Distance within which a cow in love seeks another cow in love.
-pub const BREED_SEARCH_RANGE: f64 = 8.0;
+pub const BREED_SEARCH_RANGE: f64 = 12.0;
 /// Distance at which two cows in love can complete breeding.
 const BREED_MATE_RANGE: f64 = 1.8;
 /// Maximum eye-to-cow distance for `INTERACT`.
@@ -431,7 +431,6 @@ impl Game {
 
         let ids: Vec<i32> = self.cows.keys().copied().collect();
         let mut to_remove = Vec::new();
-        let mut hearts_to_send = Vec::new();
         let mut breeds: Vec<(i32, i32, [f64; 3])> = Vec::new();
         let mut moos: Vec<[f64; 3]> = Vec::new();
 
@@ -461,9 +460,6 @@ impl Game {
             cow.panic_ticks = cow.panic_ticks.saturating_sub(1);
             if cow.in_love_ticks > 0 {
                 cow.in_love_ticks -= 1;
-                if cow.in_love_ticks % 10 == 0 {
-                    hearts_to_send.push(eid);
-                }
             } else {
                 cow.mate_ticks = 0;
             }
@@ -483,28 +479,29 @@ impl Game {
                 ];
                 cow.yaw = yaw_toward(cow.panic_dir[0], cow.panic_dir[1]);
                 cow.pitch = 0.0;
-            } else if !cow.is_baby() && cow.in_love_ticks > 0 {
-                if let Some((mate_id, mate_pos)) = closest_mate(eid, cow.position, &in_love) {
-                    let dx = mate_pos[0] - cow.position[0];
-                    let dz = mate_pos[2] - cow.position[2];
-                    let dist = (dx * dx + dz * dz).sqrt();
-                    cow.yaw = yaw_toward(dx, dz);
-                    cow.pitch = 0.0;
-                    if dist > BREED_MATE_RANGE {
-                        desired_vel = [dx / dist * WALK_SPEED, dz / dist * WALK_SPEED];
-                    } else {
-                        cow.mate_ticks += 1;
-                        if cow.mate_ticks >= MATE_COMPLETE_TICKS && eid < mate_id {
-                            breeds.push((
-                                eid,
-                                mate_id,
-                                [
-                                    (cow.position[0] + mate_pos[0]) * 0.5,
-                                    cow.position[1].max(mate_pos[1]),
-                                    (cow.position[2] + mate_pos[2]) * 0.5,
-                                ],
-                            ));
-                        }
+            } else if let Some((mate_id, mate_pos)) = (!cow.is_baby() && cow.in_love_ticks > 0)
+                .then(|| closest_mate(eid, cow.position, &in_love))
+                .flatten()
+            {
+                let dx = mate_pos[0] - cow.position[0];
+                let dz = mate_pos[2] - cow.position[2];
+                let dist = (dx * dx + dz * dz).sqrt();
+                cow.yaw = yaw_toward(dx, dz);
+                cow.pitch = 0.0;
+                if dist > BREED_MATE_RANGE {
+                    desired_vel = [dx / dist * WALK_SPEED, dz / dist * WALK_SPEED];
+                } else {
+                    cow.mate_ticks += 1;
+                    if cow.mate_ticks >= MATE_COMPLETE_TICKS && eid < mate_id {
+                        breeds.push((
+                            eid,
+                            mate_id,
+                            [
+                                (cow.position[0] + mate_pos[0]) * 0.5,
+                                cow.position[1].max(mate_pos[1]),
+                                (cow.position[2] + mate_pos[2]) * 0.5,
+                            ],
+                        ));
                     }
                 }
             } else if let Some(holder) = closest_player(cow.position, &wheat_holders, TEMPT_RANGE) {
@@ -565,9 +562,6 @@ impl Game {
             let _ = self.spawn_cow(mid, true);
         }
 
-        for eid in hearts_to_send {
-            self.broadcast_cow_event(eid, ENTITY_EVENT_LOVE_HEARTS);
-        }
         for pos in moos {
             self.play_cow_sound(pos, "minecraft:entity.cow.ambient", COW_SOUND_VOLUME, 1.0);
         }
