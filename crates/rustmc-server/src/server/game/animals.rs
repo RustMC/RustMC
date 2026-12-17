@@ -27,6 +27,7 @@
 //! from `data/minecraft/loot_table/entities/cow.json`; minecraft.wiki `Cow`.
 
 mod packets;
+mod physics;
 
 use std::sync::Arc;
 
@@ -34,6 +35,7 @@ use packets::{
     cow_metadata_packet, cow_movement_packets, cow_spawn_packets, decode_attack, decode_interact,
     remove_entity,
 };
+use physics::{is_passable_block, step_cow};
 
 use super::Game;
 use super::blocks::EYE_HEIGHT;
@@ -94,10 +96,6 @@ const WALK_SPEED: f64 = 0.10;
 const TEMPT_SPEED: f64 = 0.125;
 /// Fleeing speed while panicking (~4.0 blocks/s).
 const PANIC_SPEED: f64 = 0.20;
-/// Downward gravity acceleration in blocks per tick squared.
-const GRAVITY: f64 = 0.08;
-/// Upward buoyancy step when feet are in water.
-const WATER_BUOYANCY: f64 = 0.05;
 /// Horizontal knockback speed applied when struck.
 const KNOCKBACK_HORIZONTAL: f64 = 0.35;
 /// Upward knockback speed applied when struck.
@@ -162,7 +160,7 @@ impl Cow {
         self.dying_ticks.is_none() && self.health > 0.0
     }
 
-    fn bounds(&self) -> (f64, f64) {
+    pub(super) fn bounds(&self) -> (f64, f64) {
         if self.is_baby() {
             (BABY_HALF_WIDTH, BABY_HEIGHT)
         } else {
@@ -581,72 +579,12 @@ impl Game {
     }
 
     fn step_cow_physics(&self, cow: &mut Cow, desired_vel: [f64; 2]) {
-        let prev_pos = cow.position;
-        let prev_yaw = cow.yaw;
-        // Blend knockback decay with AI steering.
-        let vx = if cow.hurt_ticks > 4 {
-            cow.velocity[0] * 0.85
-        } else {
-            desired_vel[0]
-        };
-        let vz = if cow.hurt_ticks > 4 {
-            cow.velocity[2] * 0.85
-        } else {
-            desired_vel[1]
-        };
-        cow.velocity[0] = vx;
-        cow.velocity[2] = vz;
-
-        let nx = cow.position[0] + vx;
-        let nz = cow.position[2] + vz;
-        let bx = nx.floor() as i32;
-        let by = cow.position[1].floor() as i32;
-        let bz = nz.floor() as i32;
-
-        if self.cow_can_stand_at(bx, by, bz) {
-            cow.position[0] = nx;
-            cow.position[2] = nz;
-        } else if cow.on_ground && self.cow_can_stand_at(bx, by + 1, bz) {
-            // 1-block step-up onto ledges.
-            cow.position[0] = nx;
-            cow.position[1] = f64::from(by + 1);
-            cow.position[2] = nz;
-        } else {
-            // Blocked by wall: clear wander target or reverse panic heading.
-            cow.wander_target = None;
-            if cow.panic_ticks > 0 {
-                cow.panic_dir = [-cow.panic_dir[0], -cow.panic_dir[1]];
-            }
-        }
-
-        // Water buoyancy or gravity.
-        let fx = cow.position[0].floor() as i32;
-        let fy = cow.position[1].floor() as i32;
-        let fz = cow.position[2].floor() as i32;
-        if self.block_kind_at(fx, fy, fz) == StateKind::Fluid {
-            cow.velocity[1] = (cow.velocity[1] + WATER_BUOYANCY).min(0.15);
-            cow.position[1] += cow.velocity[1];
-            cow.on_ground = false;
-        } else {
-            cow.velocity[1] = (cow.velocity[1] - GRAVITY).max(-1.0);
-            let ny = cow.position[1] + cow.velocity[1];
-            let below_y = ny.floor() as i32;
-            if cow.velocity[1] <= 0.0 && self.is_solid_support(fx, below_y, fz) {
-                cow.position[1] = f64::from(below_y + 1);
-                cow.velocity[1] = 0.0;
-                cow.on_ground = true;
-            } else {
-                cow.position[1] = ny;
-                cow.on_ground = false;
-            }
-        }
-
-        let moved_sq = (cow.position[0] - prev_pos[0]).powi(2)
-            + (cow.position[1] - prev_pos[1]).powi(2)
-            + (cow.position[2] - prev_pos[2]).powi(2);
-        if moved_sq > 1e-6 || (cow.yaw - prev_yaw).abs() > 0.5 {
-            cow.moved = true;
-        }
+        step_cow(
+            cow,
+            desired_vel,
+            |x, y, z| self.is_solid_support(x, y, z),
+            |x, y, z| self.block_kind_at(x, y, z),
+        );
     }
 
     fn block_kind_at(&self, x: i32, y: i32, z: i32) -> StateKind {
@@ -657,10 +595,19 @@ impl Game {
     }
 
     fn is_solid_support(&self, x: i32, y: i32, z: i32) -> bool {
-        !matches!(
-            self.block_kind_at(x, y, z),
-            StateKind::Air | StateKind::Fluid
-        )
+        let Some(state) = self.store.block(x, y, z) else {
+            return false;
+        };
+        if matches!(
+            self.source.tables.kind(state),
+            Some(StateKind::Air | StateKind::Fluid)
+        ) {
+            return false;
+        }
+        self.source
+            .tables
+            .state_name(state)
+            .is_none_or(|name| !is_passable_block(name))
     }
 
     fn cow_can_stand_at(&self, x: i32, y: i32, z: i32) -> bool {
