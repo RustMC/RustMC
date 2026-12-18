@@ -1809,7 +1809,9 @@ Measured side-by-side against the official Java 26.3 server:
   `lit_total_time`, `2` `cooking_time_spent`, `3` `cooking_total_time`).
   Official 26.3 stores these as `Int` fields alongside `speed_multiplier`
   (`1.0f` for furnace, `2.0f` for smoker and blast furnace) and `RecipesUsed`.
-- **Fuel burn durations.** Measured `lit_total_time` on official 26.3 across
+- **Fuel burn durations** (superseded on 18 December: burn times now come
+  from the data, see "Fuels and chest lids from the data" below; this hand-made
+  table was wrong for 33 items). Measured `lit_total_time` on official 26.3 across
   100+ fuel items/families (every tier from 50 to 20,000 ticks, including
   `dried_kelp_block` = 4,001, `wooden_spear` = 200, `poplar_*`, `*_shelf` =
   300, `*_wool_slab` = 50, `leaf_litter` / dry grass = 100, and non-flammable
@@ -1863,3 +1865,6 @@ Measured side-by-side against the official Java 26.3 server:
   slot is full the stack stays where it was; other items move between storage
   and the hotbar. RustMC matched in all 144 after the fix (it used to fall
   back to the fuel slot or to storage).
+- Chest, barrel and copper chest open and close sounds were captured three
+  times each on the official 26.3 server: volume 0.5 every time, pitch between
+  0.90 and 1.00 (18 sounds), which is what RustMC sends.

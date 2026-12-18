@@ -10,7 +10,7 @@ Version 0.1.0 for Minecraft Java 26.3. Last updated 18 December 2026.
 | 1 | Join, build and play together | Done |
 | 2 | Vanilla-style terrain | Done, without structures |
 | 3 | Inventory, health and saving | Done |
-| 4 | Doors, chests, stairs, water and lava | **Next** |
+| 4 | Doors, chests, stairs, water and lava | **In progress** |
 | 5 | Crafting, furnaces, tools and hunger | Started: crafting table, furnaces, smokers and blast furnaces |
 | 6 | Animals, then monsters and fighting | Planned |
 | 7 | Villages and other structures | Planned |

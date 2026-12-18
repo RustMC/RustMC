@@ -39,9 +39,9 @@ use crate::world::inventory::PlayerInventory;
 const CRAFTING_TABLE_ITEM: &str = "minecraft:crafting_table";
 /// Number of recipe book tabs (`crafting`, `furnace`, `blast_furnace`, `smoker`).
 const BOOK_TABS: usize = 4;
-/// Upper bound on crafts placed by shift-clicking a recipe.
-/// Most crafts one Place Recipe with shift fills the grid for: one stack of
-/// each ingredient, as measured (docs/PROVENANCE.md, recipe book).
+/// Most crafts one Place Recipe with shift fills the grid for: the largest
+/// `max_stack_size` in the 26.3 item reports (see `server/items.rs`), since no
+/// grid slot holds more.
 const MAX_PLACE_CRAFTS: u16 = 64;
 
 /// Per-player recipe book open/filter toggle state for the 4 tabs.
@@ -87,7 +87,7 @@ fn encode_holder_set(ingredient: &Ingredient, ids: &ProtocolIds, out: &mut Vec<u
     true
 }
 
-/// Encodes one ingredient `SlotDisplay` (`minecraft:tag` = 6 + `HolderSet`).
+/// Encodes one ingredient `SlotDisplay` (`minecraft:tag` and a `HolderSet`).
 fn encode_ingredient_slot_display(
     ingredient: &Ingredient,
     ids: &ProtocolIds,
@@ -180,6 +180,13 @@ pub(super) fn recipe_book_add_packet(recipes: Option<&Recipes>, ids: &ProtocolId
     let mut count: u32 = 0;
     for recipe in recipes.book_recipes() {
         let Some(category) = ids.recipe_book_id(RECIPE_BOOK_CATEGORY, &recipe.category) else {
+            crate::server::log::event(
+                "recipe_book_skipped",
+                &[
+                    ("category", &recipe.category),
+                    ("reason", &"not in the registries"),
+                ],
+            );
             continue;
         };
         let start = entries_bytes.len();

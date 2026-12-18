@@ -23,12 +23,28 @@ use crate::item::ItemStack;
 /// Number of inventory slots in one chest block or barrel.
 pub const CONTAINER_SLOTS: usize = 27;
 
+/// Block entity types of the containers RustMC models, from the 26.3
+/// `minecraft:block_entity_type` registry. Each is also the name of a block;
+/// every other chest block, such as the copper chests, saves as `chest`.
+const CONTAINER_ENTITY_IDS: [&str; 3] = [
+    "minecraft:chest",
+    "minecraft:trapped_chest",
+    "minecraft:barrel",
+];
+/// The block entity type of chest blocks without one of their own.
+const CHEST_ENTITY_ID: &str = "minecraft:chest";
+
 /// Container block entity ids modelled by RustMC.
 pub fn is_container_entity_id(id: &str) -> bool {
-    matches!(
-        id,
-        "minecraft:chest" | "minecraft:trapped_chest" | "minecraft:barrel"
-    )
+    CONTAINER_ENTITY_IDS.contains(&id)
+}
+
+/// The chunk `block_entities` `id` saved for container block `base`.
+pub fn entity_id_for_block(base: &str) -> &'static str {
+    CONTAINER_ENTITY_IDS
+        .into_iter()
+        .find(|id| *id == base)
+        .unwrap_or(CHEST_ENTITY_ID)
 }
 
 /// Contents and preserved tags of one 27-slot container block entity.

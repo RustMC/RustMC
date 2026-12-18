@@ -3,9 +3,9 @@
 //! block-state updates, multi-viewer sync, breaking drops, and official 26.3
 //! chunk `block_entities` persistence.
 //!
-//! Why: furnaces run autonomously in loaded chunks, consume measured fuel
-//! durations, cook recipes from official 26.3 data (at 2x speed in smokers
-//! and blast furnaces), and save/load in the exact official chunk format.
+//! Why: furnaces run autonomously in loaded chunks, burn fuel and cook
+//! recipes as the official 26.3 data says (at 2x speed in smokers and blast
+//! furnaces), and save/load in the exact official chunk format.
 //! Done: `minecraft:furnace`, `minecraft:smoker`, `minecraft:blast_furnace`;
 //! `Open Screen`, `Set Container Content`, `Set Container Slot`, `Set
 //! Container Data`, `Close Container`; all 7 click modes and fuel/smelt
@@ -22,8 +22,10 @@
 //! Container Data, Set Container Content, Set Container Slot); menu ids,
 //! titles, 26.3 NBT schema (`lit_time_remaining`, `lit_total_time`,
 //! `cooking_time_spent`, `cooking_total_time`, `speed_multiplier`,
-//! `RecipesUsed`), fuel burn durations, and exact tick transitions were
-//! measured against the official Java 26.3 server (`docs/PROVENANCE.md`).
+//! `RecipesUsed`) and exact tick transitions were measured against the
+//! official Java 26.3 server; burn times and speeds come from each item's
+//! `minecraft:cooking_fuel` component and the context providers it names
+//! (`recipes/fuels.rs`, `docs/PROVENANCE.md`).
 
 use std::collections::{BTreeMap, HashSet};
 

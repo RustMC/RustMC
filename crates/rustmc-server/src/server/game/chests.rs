@@ -40,7 +40,9 @@ use crate::server::placement;
 use crate::server::world::view::chunk_of;
 use crate::server::world::view::chunk_of_block;
 use crate::storage::container_journal::ContainerEdit;
-use crate::storage::containers::{CONTAINER_SLOTS, ContainerData, read_container_entity};
+use crate::storage::containers::{
+    CONTAINER_SLOTS, ContainerData, entity_id_for_block, read_container_entity,
+};
 use crate::storage::world_files::StorageError;
 use crate::vanilla::feature::BlockTags;
 use crate::world::container::Layout;
@@ -133,15 +135,6 @@ pub(super) fn is_container_block(base: &str, tags: &BlockTags) -> bool {
     is_chest_block(base, tags) || is_barrel_block(base)
 }
 
-/// The chunk `block_entities` `id` stored for block `base`.
-fn entity_id_for_block(base: &str) -> &'static str {
-    match base {
-        "minecraft:barrel" => "minecraft:barrel",
-        "minecraft:trapped_chest" => "minecraft:trapped_chest",
-        _ => "minecraft:chest",
-    }
-}
-
 /// Open/close sound event for `base`. Measured on the official 26.3 server for
 /// all eleven kinds: copper chests sound by how far they have weathered,
 /// waxed or not, and the first two stages share one sound.
@@ -210,8 +203,11 @@ const LOW_BUT_BLOCKING: [&str; 2] = ["mud", "soul_sand"];
 
 /// Whether the block above a chest keeps it shut. Measured with each of the
 /// 1,283 blocks above a chest on the official 26.3 server: it stays shut under
-/// 397 of them, which are the full blocks without leaves, glass, copper
-/// grates and bulbs and [`SEE_THROUGH`], and the two in [`LOW_BUT_BLOCKING`].
+/// 397 of them. Those are the two in [`LOW_BUT_BLOCKING`] and the full blocks
+/// except leaves, `impermeable` blocks other than barriers (glass), `ice`
+/// blocks other than packed and blue ice, copper grates and bulbs, and
+/// [`SEE_THROUGH`]. This rule gave the measured answer for all 1,283
+/// (docs/PROVENANCE.md).
 pub(super) fn blocks_chest_lid(state_name: &str, tags: &BlockTags) -> bool {
     let (base, _) = split_state(state_name);
     let name = base.strip_prefix("minecraft:").unwrap_or(base);
