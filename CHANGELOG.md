@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 for Minecraft Java 26.3 (18 December 2026)
+
+Blocks you can use: crafting, chests and furnaces, and blocks placed the way you face.
+
 
 - Blocks are placed the way you face and click: logs, stairs, slabs, trapdoors, buttons, signs, torches on walls and the rest. Doors, beds and tall plants get both halves, and breaking one removes the other. Grass and similar plants are replaced.
 - Doors, trapdoors and fence gates open and close, levers switch, and buttons press and release, with the sounds of the official server. Sneaking with something in the hand places it instead.
