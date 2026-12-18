@@ -3,14 +3,14 @@
 **Stage: early, but playable.** You can join, build, mine and talk with friends
 in a world that looks like vanilla. It is not a full survival game yet.
 
-Version 0.1.0 for Minecraft Java 26.3. Last updated 18 December 2026.
+Version 0.2.0 for Minecraft Java 26.3. Last updated 18 December 2026.
 
 | Step | | State |
 | ---: | --- | --- |
 | 1 | Join, build and play together | Done |
 | 2 | Vanilla-style terrain | Done, without structures |
 | 3 | Inventory, health and saving | Done |
-| 4 | Doors, chests, stairs, water and lava | **In progress** |
+| 4 | Doors, chests, stairs, water and lava | **In progress**: doors, trapdoors, chests, barrels and placing blocks done |
 | 5 | Crafting, furnaces, tools and hunger | Started: crafting table, furnaces, smokers and blast furnaces |
 | 6 | Animals, then monsters and fighting | Planned |
 | 7 | Villages and other structures | Planned |
