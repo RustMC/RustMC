@@ -326,13 +326,7 @@ impl Game {
             Event::Packet { id, packet } => self.packet(id, packet),
             Event::Console(line) => self.run_command(chat::Sender::Console, &line),
             Event::Left { id, reason } => {
-                if !self.close_open_window(id, false) {
-                    self.put_held_back(id);
-                }
-                if let Some(player) = self.players.remove(&id) {
-                    self.online.store(self.players.len(), Ordering::Relaxed);
-                    self.save_player(&player);
-                    self.depart(player.profile.uuid, player.entity_id);
+                if let Some(player) = self.take_leaving_player(id) {
                     log::event(
                         "player_left",
                         &[("name", &player.profile.name), ("reason", &reason)],
@@ -351,13 +345,8 @@ impl Game {
             .map(|(id, _)| *id)
             .collect();
         for id in duplicates {
-            if !self.close_open_window(id, false) {
-                self.put_held_back(id);
-            }
-            if let Some(old) = self.players.remove(&id) {
+            if let Some(old) = self.take_leaving_player(id) {
                 disconnect(&old.handle, reason::DUPLICATE);
-                self.save_player(&old);
-                self.depart(old.profile.uuid, old.entity_id);
             }
         }
         // Counted now: the join below may still fail and return early.
@@ -595,16 +584,24 @@ impl Game {
 
     /// Disconnects a player with `text`, saving their state first.
     fn remove_player(&mut self, id: ConnectionId, text: &str) {
+        if let Some(player) = self.take_leaving_player(id) {
+            disconnect(&player.handle, text);
+        }
+    }
+
+    /// Takes a leaving player out of the game: returns what they held to
+    /// their inventory, journals and then writes their file, and tells the
+    /// others. Every way of leaving goes through here.
+    fn take_leaving_player(&mut self, id: ConnectionId) -> Option<Player> {
         if !self.close_open_window(id, false) {
             self.put_held_back(id);
         }
         self.journal_player(id);
-        if let Some(player) = self.players.remove(&id) {
-            disconnect(&player.handle, text);
-            self.save_player(&player);
-            self.online.store(self.players.len(), Ordering::Relaxed);
-            self.depart(player.profile.uuid, player.entity_id);
-        }
+        let player = self.players.remove(&id)?;
+        self.save_player(&player);
+        self.online.store(self.players.len(), Ordering::Relaxed);
+        self.depart(player.profile.uuid, player.entity_id);
+        Some(player)
     }
 
     /// Players currently joined.

@@ -210,10 +210,22 @@ impl WorldFiles {
     /// file already holds that RustMC does not model.
     pub fn player_file(&self, uuid: &[u8; 16], player: &PlayerData) -> Result<Tag, StorageError> {
         let path = self.player_path(uuid);
-        let mut tags = match read_gzip_nbt(&path)? {
-            Some(Tag::Compound(tags)) => tags,
-            Some(_) => return Err(StorageError::Malformed(path, "player")),
-            None => BTreeMap::new(),
+        // A damaged file is replaced, as loading it started the player
+        // afresh; only a failure to read the disk stops the save.
+        let mut tags = match read_gzip_nbt(&path) {
+            Ok(Some(Tag::Compound(tags))) => tags,
+            Ok(_) | Err(StorageError::Malformed(..) | StorageError::Chunk(..)) => BTreeMap::new(),
+            Err(StorageError::Io(_, error))
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::InvalidData
+                        | std::io::ErrorKind::InvalidInput
+                        | std::io::ErrorKind::UnexpectedEof
+                ) =>
+            {
+                BTreeMap::new()
+            }
+            Err(error) => return Err(error),
         };
         let (inventory, worn) = stacks_to_store(player);
         // Other equipment a file may hold is kept.

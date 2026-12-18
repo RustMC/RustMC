@@ -164,14 +164,14 @@ impl Game {
     /// Writes this tick's container changes and the files of the players who
     /// made them, once each.
     fn write_container_journal(&mut self) -> Result<(), String> {
-        let containers = std::mem::take(&mut self.journal_work.containers);
-        let furnaces = std::mem::take(&mut self.journal_work.furnaces);
-        let players = std::mem::take(&mut self.journal_work.players);
-        if containers.is_empty() && furnaces.is_empty() && players.is_empty() {
+        let work = &self.journal_work;
+        if work.containers.is_empty() && work.furnaces.is_empty() && work.players.is_empty() {
             return Ok(());
         }
+        // The work is cleared only once its records are committed; until
+        // then a forced save still covers it.
         let mut edits = Vec::new();
-        for pos in containers {
+        for &pos in &work.containers {
             edits.push(match self.containers.blocks.get(&pos) {
                 Some(data) => ContainerEdit::Set {
                     pos,
@@ -180,7 +180,7 @@ impl Game {
                 None => ContainerEdit::Remove { pos },
             });
         }
-        for pos in furnaces {
+        for &pos in &work.furnaces {
             edits.push(match self.furnaces.blocks.get(&pos) {
                 Some(data) => ContainerEdit::Set {
                     pos,
@@ -189,8 +189,8 @@ impl Game {
                 None => ContainerEdit::Remove { pos },
             });
         }
-        for id in players {
-            let Some(player) = self.players.get(&id) else {
+        for id in &work.players {
+            let Some(player) = self.players.get(id) else {
                 continue;
             };
             let tag = self
@@ -210,7 +210,11 @@ impl Game {
         }
         self.container_journal
             .commit()
-            .map_err(|error| error.to_string())
+            .map_err(|error| error.to_string())?;
+        self.journal_work.containers.clear();
+        self.journal_work.furnaces.clear();
+        self.journal_work.players.clear();
+        Ok(())
     }
 
     /// Writes this tick's container records and makes them durable.
@@ -265,6 +269,18 @@ impl Game {
     /// journal only when all of it succeeded.
     pub(super) fn save_all(&mut self) {
         let started = Instant::now();
+        // Everything pending is journaled first, player files included, so
+        // that if this save is not complete no older journaled copy of a
+        // player is replayed over the file written below.
+        let online: Vec<ConnectionId> = self.players.keys().copied().collect();
+        self.journal_work.players.extend(online);
+        let journaled = self.flush_container_journal();
+        if let Err(error) = &journaled {
+            log::event(
+                "save_failed",
+                &[("what", &"container journal"), ("error", error)],
+            );
+        }
         let timestamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |elapsed| elapsed.as_secs() as u32);
@@ -291,16 +307,14 @@ impl Game {
                 false
             }
         };
-        // Player files are journaled first, so that if this save is not
-        // complete no older journaled copy is replayed over them.
-        let online: Vec<ConnectionId> = self.players.keys().copied().collect();
-        self.journal_work.players.extend(online);
-        if let Err(error) = self.flush_container_journal() {
-            log::event(
-                "save_failed",
-                &[("what", &"container journal"), ("error", &error)],
-            );
-            complete = false;
+        if complete && journaled.is_err() {
+            // Every container is in its chunk now; the journal's old player
+            // records must not outlive the files written next, and a stalled
+            // journal starts over.
+            if let Err(error) = self.container_journal.reset() {
+                log::event("container_journal_reset_failed", &[("error", &error)]);
+                complete = false;
+            }
         }
         for player in self.players.values() {
             complete &= self.save_player(player);
@@ -314,12 +328,14 @@ impl Game {
             log::event("save_failed", &[("what", &"level"), ("error", &error)]);
             complete = false;
         }
-        // Edits on damaged columns exist only in the journal.
-        let keep_journal = self.store.has_journal_only_edits();
-        if complete && !keep_journal {
+        // Block edits on damaged columns exist only in the block journal;
+        // containers are always in their chunks after a complete save.
+        if complete && !self.store.has_journal_only_edits() {
             if let Err(error) = self.journal.reset() {
                 log::event("journal_reset_failed", &[("error", &error)]);
             }
+        }
+        if complete {
             if let Err(error) = self.container_journal.reset() {
                 log::event("container_journal_reset_failed", &[("error", &error)]);
             }
