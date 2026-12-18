@@ -112,9 +112,11 @@ impl Game {
         let state_id = window.next_state();
         slots.extend(player.read_player_storage());
         let cursor = player.held.cursor.clone();
+        let Ok(open_pkt) = open_screen_packet(window_id, menu_id, CRAFTING_TITLE_KEY) else {
+            return true;
+        };
         player.open_window = Some(window);
 
-        let open_pkt = open_screen_packet(window_id, menu_id, CRAFTING_TITLE_KEY);
         let content_pkt = container_content_packet(
             window_id,
             state_id,

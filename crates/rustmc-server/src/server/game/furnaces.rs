@@ -375,13 +375,12 @@ impl Game {
         let state_id = window.next_state();
         slots.extend(player.read_player_storage());
         let cursor = player.held.cursor.clone();
+        let Ok(open_pkt) = open_screen_packet(window_id, menu_id, &kind.title()) else {
+            return true;
+        };
         player.open_window = Some(window);
 
-        player.handle.send(Outgoing::Packet(open_screen_packet(
-            window_id,
-            menu_id,
-            &kind.title(),
-        )));
+        player.handle.send(Outgoing::Packet(open_pkt));
         player
             .handle
             .send(Outgoing::Packet(container_content_packet(

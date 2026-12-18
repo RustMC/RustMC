@@ -27,7 +27,7 @@ use std::sync::Arc;
 
 use super::Game;
 use super::clicks::ClickPacket;
-use super::use_block::{prop, sound_packet, split_state, with_props};
+use super::use_block::{block_centre, prop, split_state, with_props};
 use super::windows::{
     OpenKind, OpenWindow, PLAYER_OFF_HAND_WINDOW_SLOT, container_content_packet,
     container_slot_packet, open_screen_packet,
@@ -53,8 +53,6 @@ const CHEST_SOUND_VOLUME: f32 = 0.5;
 /// Base and random span of chest/barrel sound pitch (`0.9..1.0`).
 const CHEST_SOUND_PITCH_BASE: f32 = 0.9;
 const CHEST_SOUND_PITCH_SPAN: f32 = 0.1;
-/// Base hearing range for sounds of volume `<= 1.0`.
-const SOUND_BASE_RANGE: f64 = 16.0;
 
 /// World block coordinate `(x, y, z)`.
 type BlockPos = (i32, i32, i32);
@@ -249,31 +247,6 @@ pub(super) fn block_event_packet(
     }
 }
 
-/// Builds a `Sound Effect` packet at exact 1/8-block coordinates (needed for
-/// double chest midpoints).
-fn sound_packet_raw(
-    sound_id: u32,
-    raw_pos: (i32, i32, i32),
-    volume: f32,
-    pitch: f32,
-    seed: i64,
-) -> Packet {
-    const SOUND_SOURCE_BLOCKS: u32 = 4;
-    let mut body = Vec::new();
-    put_varint(sound_id.saturating_add(1), &mut body);
-    put_varint(SOUND_SOURCE_BLOCKS, &mut body);
-    body.extend(raw_pos.0.to_be_bytes());
-    body.extend(raw_pos.1.to_be_bytes());
-    body.extend(raw_pos.2.to_be_bytes());
-    body.extend(volume.to_be_bytes());
-    body.extend(pitch.to_be_bytes());
-    body.extend(seed.to_be_bytes());
-    Packet {
-        id: clientbound::SOUND,
-        body,
-    }
-}
-
 impl Game {
     /// Ensures saved container block entities for chunk `(cx, cz)` are loaded
     /// from disk into `self.containers`.
@@ -423,9 +396,11 @@ impl Game {
         let state_id = window.next_state();
         slots.extend(player.read_player_storage());
         let cursor = player.held.cursor.clone();
+        let Ok(open_pkt) = open_screen_packet(window_id, menu_id, title_key) else {
+            return true;
+        };
         player.open_window = Some(window);
 
-        let open_pkt = open_screen_packet(window_id, menu_id, title_key);
         let content_pkt = container_content_packet(
             window_id,
             state_id,
@@ -583,53 +558,15 @@ impl Game {
 
     fn play_container_sound(&mut self, open: &OpenContainer, opening: bool) {
         let name = container_sound(&open.block_name, opening);
-        let Some(sound_id) = self.ids.sound_event_id(name) else {
-            return;
-        };
         let pitch = CHEST_SOUND_PITCH_BASE + self.random.next_float() * CHEST_SOUND_PITCH_SPAN;
-        let seed = self.random.next_long() as i64;
-        let (packet, centre) = match open.secondary {
-            Some(sec) => {
-                let raw = (
-                    (open.primary.0 + sec.0).saturating_mul(4).saturating_add(4),
-                    open.primary.1.saturating_mul(8).saturating_add(4),
-                    (open.primary.2 + sec.2).saturating_mul(4).saturating_add(4),
-                );
-                let centre = [
-                    f64::from(open.primary.0 + sec.0) * 0.5 + 0.5,
-                    f64::from(open.primary.1) + 0.5,
-                    f64::from(open.primary.2 + sec.2) * 0.5 + 0.5,
-                ];
-                (
-                    sound_packet_raw(sound_id, raw, CHEST_SOUND_VOLUME, pitch, seed),
-                    centre,
-                )
-            }
-            None => {
-                let centre = [
-                    f64::from(open.primary.0) + 0.5,
-                    f64::from(open.primary.1) + 0.5,
-                    f64::from(open.primary.2) + 0.5,
-                ];
-                (
-                    sound_packet(sound_id, open.primary, CHEST_SOUND_VOLUME, pitch, seed),
-                    centre,
-                )
-            }
-        };
-        let packet = Arc::new(packet);
-        let range_sq = SOUND_BASE_RANGE * SOUND_BASE_RANGE;
-        for player in self.players.values() {
-            let dist_sq: f64 = player
-                .position
-                .iter()
-                .zip(centre)
-                .map(|(a, b)| (a - b) * (a - b))
-                .sum();
-            if dist_sq < range_sq {
-                player.handle.send(Outgoing::Shared(Arc::clone(&packet)));
+        // A double chest sounds from the middle of its two halves.
+        let mut at = block_centre(open.primary);
+        if let Some(other) = open.secondary {
+            for (axis, far) in at.iter_mut().zip(block_centre(other)) {
+                *axis = (*axis + far) / 2.0;
             }
         }
+        self.play_sound_at(name, at, CHEST_SOUND_VOLUME, pitch, None);
     }
 
     pub(super) fn read_container_slots(&self, open: &OpenContainer) -> Vec<Option<ItemStack>> {

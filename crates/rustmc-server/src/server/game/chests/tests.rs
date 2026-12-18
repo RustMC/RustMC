@@ -97,7 +97,7 @@ fn full_opaque_blocks_keep_a_chest_shut() {
 
 #[test]
 fn open_screen_and_block_event_packets_match_measured_bytes() {
-    let open = open_screen_packet(1, 2, "container.chest");
+    let open = open_screen_packet(1, 2, "container.chest").expect("title");
     assert_eq!(open.id, clientbound::OPEN_SCREEN);
     let mut expected = vec![1, 2];
     expected.extend([0x0a, 0x08, 0x00, 0x09]);

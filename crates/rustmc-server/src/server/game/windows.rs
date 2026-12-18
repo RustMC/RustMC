@@ -24,7 +24,7 @@ use super::inventory::{WINDOW_STATES, put_slot};
 use super::{Game, Player};
 use crate::item::ItemStack;
 use crate::java_packets::play::clientbound;
-use crate::java_wire::put_varint;
+use crate::java_wire::{WireError, put_nbt_string_payload, put_varint};
 use crate::net::framing::Packet;
 use crate::protocol::ids::{DynamicRegistryIds, ProtocolIds};
 use crate::server::connection::{ConnectionId, Outgoing};
@@ -80,30 +80,32 @@ pub(super) fn can_stay_open(position: [f64; 3], mode: GameMode, pos: (i32, i32, 
 }
 
 /// Encodes an anonymous network NBT text component `{"translate": key}`.
-pub(super) fn put_nbt_translate(key: &str, out: &mut Vec<u8>) {
+fn put_nbt_translate(key: &str, out: &mut Vec<u8>) -> Result<(), WireError> {
     const TAG_COMPOUND: u8 = 10;
     const TAG_STRING: u8 = 8;
     const TAG_END: u8 = 0;
-    const FIELD: &[u8] = b"translate";
     out.push(TAG_COMPOUND);
     out.push(TAG_STRING);
-    out.extend((FIELD.len() as u16).to_be_bytes());
-    out.extend(FIELD);
-    out.extend((key.len() as u16).to_be_bytes());
-    out.extend(key.as_bytes());
+    put_nbt_string_payload("translate", out)?;
+    put_nbt_string_payload(key, out)?;
     out.push(TAG_END);
+    Ok(())
 }
 
 /// Clientbound `Open Screen` packet.
-pub(super) fn open_screen_packet(window_id: u32, menu_type: u32, title_key: &str) -> Packet {
+pub(super) fn open_screen_packet(
+    window_id: u32,
+    menu_type: u32,
+    title_key: &str,
+) -> Result<Packet, WireError> {
     let mut body = Vec::new();
     put_varint(window_id, &mut body);
     put_varint(menu_type, &mut body);
-    put_nbt_translate(title_key, &mut body);
-    Packet {
+    put_nbt_translate(title_key, &mut body)?;
+    Ok(Packet {
         id: clientbound::OPEN_SCREEN,
         body,
-    }
+    })
 }
 
 /// Clientbound `Close Container` packet.
@@ -418,7 +420,7 @@ mod tests {
 
     #[test]
     fn open_screen_encodes_crafting_and_chest_titles() {
-        let open = open_screen_packet(1, 12, "container.crafting");
+        let open = open_screen_packet(1, 12, "container.crafting").expect("title");
         assert_eq!(open.id, clientbound::OPEN_SCREEN);
         let mut expected = vec![1, 12, 0x0a, 0x08, 0x00, 0x09];
         expected.extend(b"translate");
