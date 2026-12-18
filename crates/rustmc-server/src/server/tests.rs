@@ -3,10 +3,12 @@
 
 mod chests;
 mod crafting_table;
+mod fluids;
 mod furnaces;
 mod inventory;
 mod placement;
 mod speed;
+mod ticks;
 mod use_block;
 
 use std::io::{Read, Write};

@@ -125,6 +125,7 @@ pub mod play {
         pub const GAME_EVENT: u32 = 39;
         pub const KEEP_ALIVE: u32 = 45;
         pub const LEVEL_CHUNK_WITH_LIGHT: u32 = 46;
+        pub const LEVEL_EVENT: u32 = 47;
         pub const LOGIN: u32 = 50;
         pub const OPEN_SCREEN: u32 = 60;
         pub const PLACE_GHOST_RECIPE: u32 = 64;

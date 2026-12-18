@@ -20,6 +20,8 @@ mod commands;
 mod crafting;
 mod crafting_table;
 mod drops;
+mod falling;
+mod fluids;
 mod furnaces;
 mod health;
 mod inventory;
@@ -29,6 +31,7 @@ mod players;
 mod recipe_book;
 mod speed;
 mod stats;
+mod ticks;
 mod use_block;
 mod windows;
 
@@ -36,7 +39,7 @@ pub use players::PLAYER_ENTITY_TYPE;
 pub use speed::NORMAL_SPEED;
 mod persist;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
@@ -69,6 +72,7 @@ use crate::storage::container_journal::ContainerJournal;
 use crate::storage::journal::Journal;
 use crate::storage::players::{KeptStack, PlayerData};
 use crate::storage::world_files::LevelData;
+use crate::vanilla::feature::BlockTags;
 use crate::vanilla::random::RandomSource;
 use crate::world::inventory::PlayerInventory;
 
@@ -164,10 +168,14 @@ pub struct Game {
     recent_ticks: about::RecentTicks,
     started: Instant,
     loot: Option<LootTables>,
+    fluid_rules: fluids::FluidRules,
     recipes: Option<Recipes>,
     drops: HashMap<i32, drops::Dropped>,
+    falling: BTreeMap<i32, falling::FallingBlock>,
+    ticks: ticks::ScheduledTicks,
     later: later::Later,
     item_entity_type: Option<u32>,
+    falling_block_entity_type: Option<u32>,
     random: RandomSource,
     players: HashMap<ConnectionId, Player>,
     next_entity_id: i32,
@@ -188,12 +196,12 @@ pub struct World {
     pub level: LevelData,
 }
 
-/// Who may do what, and the item, loot and recipe facts play needs.
+/// Who may do what, and the item, block-tag, loot and recipe facts play needs.
 pub struct Rules {
     pub ops: Ops,
     pub items: ItemTable,
     pub loot: Option<LootTables>,
-    pub block_tags: crate::vanilla::feature::BlockTags,
+    pub block_tags: BlockTags,
     pub recipes: Option<Recipes>,
 }
 
@@ -240,10 +248,14 @@ impl Game {
             recent_ticks: about::RecentTicks::default(),
             started: Instant::now(),
             loot: rules.loot,
+            fluid_rules: fluids::FluidRules::default(),
             recipes: rules.recipes,
             drops: HashMap::new(),
+            falling: BTreeMap::new(),
+            ticks: ticks::ScheduledTicks::default(),
             later: later::Later::default(),
             item_entity_type: ids.entity_type_id(drops::ITEM_ENTITY_TYPE),
+            falling_block_entity_type: ids.entity_type_id(falling::FALLING_BLOCK_ENTITY_TYPE),
             random: RandomSource::from_world_seed(level.seed as u64),
             ids,
             dynamic_ids,
@@ -303,6 +315,7 @@ impl Game {
         for player in self.players.values() {
             disconnect(&player.handle, reason::SHUTDOWN);
         }
+        self.persist_falling_on_shutdown();
         self.save_all();
         self.players.clear();
         self.online.store(0, Ordering::Relaxed);
@@ -314,6 +327,13 @@ impl Game {
             Event::ChunkReady(ready) => {
                 let (cx, cz) = (ready.column.x, ready.column.z);
                 let saved = ready.saved;
+                if !self.store.is_loaded((cx, cz)) {
+                    self.load_chunk_ticks(
+                        (cx, cz),
+                        ready.column.block_ticks(),
+                        ready.column.fluid_ticks(),
+                    );
+                }
                 self.store.insert(*ready);
                 // A chunk generated just now holds no furnace to read.
                 if saved {
@@ -560,6 +580,8 @@ impl Game {
             self.remove_player(id, text);
         }
         self.track_players();
+        self.tick_scheduled();
+        self.tick_falling();
         self.tick_drops();
         self.tick_later();
         self.tick_furnaces();
@@ -575,8 +597,16 @@ impl Game {
         }
         if tick.is_multiple_of(UNLOAD_INTERVAL_TICKS) {
             let players = &self.players;
-            self.store
-                .unload_unviewed(|position| players.values().any(|p| p.view.contains(position)));
+            let falling_chunks: HashSet<(i32, i32)> = self
+                .falling
+                .values()
+                .map(falling::FallingBlock::chunk)
+                .collect();
+            let unloaded = self.store.unload_unviewed(|position| {
+                falling_chunks.contains(&position)
+                    || players.values().any(|p| p.view.contains(position))
+            });
+            self.unload_chunk_ticks(&unloaded);
             self.prune_unloaded_containers();
             self.prune_unloaded_furnaces();
         }
