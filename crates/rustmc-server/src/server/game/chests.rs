@@ -38,6 +38,7 @@ use crate::net::framing::Packet;
 use crate::server::connection::{ConnectionId, Outgoing};
 use crate::server::placement;
 use crate::server::world::view::chunk_of;
+use crate::server::world::view::chunk_of_block;
 use crate::storage::container_journal::ContainerEdit;
 use crate::storage::containers::{CONTAINER_SLOTS, ContainerData, read_container_entity};
 use crate::vanilla::feature::BlockTags;
@@ -247,7 +248,7 @@ pub(super) fn block_event_packet(
 impl Game {
     /// Ensures saved container block entities for chunk `(cx, cz)` are loaded
     /// from disk into `self.containers`.
-    pub(super) fn ensure_chunk_containers(&mut self, cx: i32, cz: i32) {
+    pub(super) fn ensure_chunk_containers(&mut self, (cx, cz): (i32, i32)) {
         if self.containers.loaded_chunks.contains(&(cx, cz)) {
             return;
         }
@@ -289,7 +290,7 @@ impl Game {
             let Some(pos) = edit.pos() else {
                 continue;
             };
-            self.ensure_chunk_containers(pos.0.div_euclid(16), pos.2.div_euclid(16));
+            self.ensure_chunk_containers(chunk_of_block(pos));
             match edit {
                 ContainerEdit::Set { pos, tag } => {
                     if let Some((_, data)) =
@@ -314,11 +315,9 @@ impl Game {
         self.containers
             .loaded_chunks
             .retain(|chunk| store.column(*chunk).is_some());
-        self.containers.blocks.retain(|pos, _| {
-            store
-                .column((pos.0.div_euclid(16), pos.2.div_euclid(16)))
-                .is_some()
-        });
+        self.containers
+            .blocks
+            .retain(|pos, _| store.column(chunk_of_block(*pos)).is_some());
     }
 
     /// Tries to open a chest or barrel at `pos`. Returns `true` when the block
@@ -374,9 +373,9 @@ impl Game {
             self.put_held_back(id);
         }
 
-        self.ensure_chunk_containers(open.primary.0.div_euclid(16), open.primary.2.div_euclid(16));
+        self.ensure_chunk_containers(chunk_of_block(open.primary));
         if let Some(sec) = open.secondary {
-            self.ensure_chunk_containers(sec.0.div_euclid(16), sec.2.div_euclid(16));
+            self.ensure_chunk_containers(chunk_of_block(sec));
         }
         let prev_viewers = self.container_viewer_count(open.primary);
 
@@ -699,7 +698,7 @@ impl Game {
         for viewer in viewers {
             self.close_open_window(viewer, true);
         }
-        self.ensure_chunk_containers(pos.0.div_euclid(16), pos.2.div_euclid(16));
+        self.ensure_chunk_containers(chunk_of_block(pos));
         if let Some(data) = self.containers.blocks.remove(&pos) {
             self.note_container_change(pos, None);
             for stack in data.slots.into_iter().flatten() {

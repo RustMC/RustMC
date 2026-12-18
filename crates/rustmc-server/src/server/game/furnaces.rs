@@ -40,6 +40,7 @@ use crate::net::framing::Packet;
 use crate::recipes::{FurnaceKind, Recipes};
 use crate::server::connection::{ConnectionId, Outgoing};
 use crate::server::items::ItemTable;
+use crate::server::world::view::chunk_of_block;
 use crate::storage::container_journal::ContainerEdit;
 use crate::storage::furnaces::{FURNACE_SLOTS, FurnaceData, read_furnace_entity};
 use crate::world::container::Layout;
@@ -258,7 +259,7 @@ fn next_cooking_total(data: &FurnaceData, recipes: Option<&Recipes>) -> u16 {
 impl Game {
     /// Loads any saved furnace block entities for chunk `(cx, cz)` into
     /// `self.furnaces` so active furnaces tick even before anyone opens them.
-    pub(super) fn ensure_chunk_furnaces(&mut self, cx: i32, cz: i32) {
+    pub(super) fn ensure_chunk_furnaces(&mut self, (cx, cz): (i32, i32)) {
         if self.furnaces.loaded_chunks.contains(&(cx, cz)) {
             return;
         }
@@ -292,13 +293,13 @@ impl Game {
                 else {
                     return false;
                 };
-                self.ensure_chunk_furnaces(pos.0.div_euclid(16), pos.2.div_euclid(16));
+                self.ensure_chunk_furnaces(chunk_of_block(*pos));
                 self.furnaces.blocks.insert(*pos, data);
                 self.store.mark_dirty(pos.0, pos.2);
                 true
             }
             ContainerEdit::Remove { pos } => {
-                self.ensure_chunk_furnaces(pos.0.div_euclid(16), pos.2.div_euclid(16));
+                self.ensure_chunk_furnaces(chunk_of_block(*pos));
                 if self.furnaces.blocks.remove(pos).is_some() {
                     self.store.mark_dirty(pos.0, pos.2);
                 }
@@ -314,11 +315,9 @@ impl Game {
         self.furnaces
             .loaded_chunks
             .retain(|chunk| store.column(*chunk).is_some());
-        self.furnaces.blocks.retain(|pos, _| {
-            store
-                .column((pos.0.div_euclid(16), pos.2.div_euclid(16)))
-                .is_some()
-        });
+        self.furnaces
+            .blocks
+            .retain(|pos, _| store.column(chunk_of_block(*pos)).is_some());
     }
 
     /// Whether `pos` still holds the furnace block `open.block_name`.
@@ -348,7 +347,7 @@ impl Game {
             self.put_held_back(id);
         }
 
-        self.ensure_chunk_furnaces(pos.0.div_euclid(16), pos.2.div_euclid(16));
+        self.ensure_chunk_furnaces(chunk_of_block(pos));
         let (mut slots, props) = match self.furnaces.blocks.get(&pos) {
             Some(data) => (data.slots.to_vec(), furnace_properties(data)),
             None => (vec![None; FURNACE_SLOTS], [0; 4]),
@@ -442,7 +441,7 @@ impl Game {
         }
         let mut updated_props = None;
         if any_furnace_change {
-            self.ensure_chunk_furnaces(open.pos.0.div_euclid(16), open.pos.2.div_euclid(16));
+            self.ensure_chunk_furnaces(chunk_of_block(open.pos));
             let data = self
                 .furnaces
                 .blocks
@@ -651,7 +650,7 @@ impl Game {
         for viewer in viewers {
             self.close_open_window(viewer, true);
         }
-        self.ensure_chunk_furnaces(pos.0.div_euclid(16), pos.2.div_euclid(16));
+        self.ensure_chunk_furnaces(chunk_of_block(pos));
         if let Some(data) = self.furnaces.blocks.remove(&pos) {
             self.note_furnace_change(pos, None);
             for stack in data.slots.into_iter().flatten() {

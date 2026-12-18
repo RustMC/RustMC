@@ -187,24 +187,9 @@ impl Recipes {
             }
         }
 
-        self.smelting_index.clear();
-        for (idx, recipe) in self.smelting.iter().enumerate() {
-            for item in recipe.ingredient.iter() {
-                self.smelting_index.entry(item.to_owned()).or_insert(idx);
-            }
-        }
-        self.blasting_index.clear();
-        for (idx, recipe) in self.blasting.iter().enumerate() {
-            for item in recipe.ingredient.iter() {
-                self.blasting_index.entry(item.to_owned()).or_insert(idx);
-            }
-        }
-        self.smoking_index.clear();
-        for (idx, recipe) in self.smoking.iter().enumerate() {
-            for item in recipe.ingredient.iter() {
-                self.smoking_index.entry(item.to_owned()).or_insert(idx);
-            }
-        }
+        self.smelting_index = first_by_ingredient(&self.smelting);
+        self.blasting_index = first_by_ingredient(&self.blasting);
+        self.smoking_index = first_by_ingredient(&self.smoking);
 
         // Build deterministic 1-based recipe book entries for shaped and shapeless
         // crafting recipes, assigning compact 1-based group ids for shared groups.
@@ -247,6 +232,17 @@ impl Recipes {
             next_display += 1;
         }
     }
+}
+
+/// For each ingredient item, the first recipe that takes it.
+fn first_by_ingredient(recipes: &[SmeltRecipe]) -> HashMap<String, usize> {
+    let mut index = HashMap::new();
+    for (idx, recipe) in recipes.iter().enumerate() {
+        for item in recipe.ingredient.iter() {
+            index.entry(item.to_owned()).or_insert(idx);
+        }
+    }
+    index
 }
 
 /// The recipe book tab of a crafting recipe, from its `category`.

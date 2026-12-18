@@ -317,7 +317,7 @@ impl Game {
                 self.store.insert(*ready);
                 // A chunk generated just now holds no furnace to read.
                 if saved {
-                    self.ensure_chunk_furnaces(cx, cz);
+                    self.ensure_chunk_furnaces((cx, cz));
                 } else {
                     self.furnaces.loaded_chunks.insert((cx, cz));
                 }

@@ -20,6 +20,7 @@ use crate::server::connection::ConnectionId;
 use crate::server::connection::Event;
 use crate::server::log;
 use crate::server::world::column::MAX_Y;
+use crate::server::world::view::chunk_of_block;
 use crate::storage::container_journal::ContainerEdit;
 use crate::storage::containers::container_tag;
 use crate::storage::furnaces::furnace_tag;
@@ -51,10 +52,10 @@ impl Game {
         let mut later = Vec::new();
         let mut changed: BTreeSet<(i32, i32)> = edits
             .iter()
-            .map(|edit| (edit.x.div_euclid(16), edit.z.div_euclid(16)))
+            .map(|edit| chunk_of_block((edit.x, edit.y, edit.z)))
             .collect();
         for pos in container_edits.iter().filter_map(ContainerEdit::pos) {
-            changed.insert((pos.0.div_euclid(16), pos.2.div_euclid(16)));
+            changed.insert(chunk_of_block(pos));
         }
         self.load(changed.iter().copied(), events, &mut later);
         for edit in edits {
