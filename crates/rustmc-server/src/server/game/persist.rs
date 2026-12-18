@@ -34,7 +34,16 @@ pub(super) struct JournalWork {
     containers: BTreeSet<BlockPos>,
     furnaces: BTreeSet<BlockPos>,
     players: BTreeSet<ConnectionId>,
+    /// Tick of the last save forced by the journal.
+    forced_save: Option<u64>,
 }
+
+/// Ticks between two saves forced by a failing or full journal, so that a
+/// journal that cannot take a record does not save the world every tick.
+const FORCED_SAVE_INTERVAL_TICKS: u64 = 100;
+/// Journal size at which the world is saved so the journal can start over;
+/// bounds disk use between autosaves.
+const MAX_CONTAINER_JOURNAL_BYTES: u64 = 64 * 1024 * 1024;
 use crate::storage::journal::BlockEdit;
 use crate::storage::players::PlayerData;
 use crate::storage::world_files::{BlockEntitySaveView, LevelData, StorageError};
@@ -61,7 +70,7 @@ impl Game {
         for edit in edits {
             self.store.set_block(edit.x, edit.y, edit.z, edit.state);
         }
-        self.replay_container_edits(container_edits);
+        self.replay_container_edits(container_edits)?;
         if !edits.is_empty() || !container_edits.is_empty() {
             log::event(
                 "journal_recovered",
@@ -155,9 +164,14 @@ impl Game {
     /// Writes this tick's container changes and the files of the players who
     /// made them, once each.
     fn write_container_journal(&mut self) -> Result<(), String> {
-        let work = std::mem::take(&mut self.journal_work);
+        let containers = std::mem::take(&mut self.journal_work.containers);
+        let furnaces = std::mem::take(&mut self.journal_work.furnaces);
+        let players = std::mem::take(&mut self.journal_work.players);
+        if containers.is_empty() && furnaces.is_empty() && players.is_empty() {
+            return Ok(());
+        }
         let mut edits = Vec::new();
-        for pos in work.containers {
+        for pos in containers {
             edits.push(match self.containers.blocks.get(&pos) {
                 Some(data) => ContainerEdit::Set {
                     pos,
@@ -166,7 +180,7 @@ impl Game {
                 None => ContainerEdit::Remove { pos },
             });
         }
-        for pos in work.furnaces {
+        for pos in furnaces {
             edits.push(match self.furnaces.blocks.get(&pos) {
                 Some(data) => ContainerEdit::Set {
                     pos,
@@ -175,7 +189,7 @@ impl Game {
                 None => ContainerEdit::Remove { pos },
             });
         }
-        for id in work.players {
+        for id in players {
             let Some(player) = self.players.get(&id) else {
                 continue;
             };
@@ -194,24 +208,55 @@ impl Game {
                 .append(edit)
                 .map_err(|error| error.to_string())?;
         }
-        Ok(())
+        self.container_journal
+            .commit()
+            .map_err(|error| error.to_string())
+    }
+
+    /// Writes this tick's container records and makes them durable.
+    fn flush_container_journal(&mut self) -> Result<(), String> {
+        self.write_container_journal()?;
+        self.container_journal
+            .sync()
+            .map_err(|error| error.to_string())
+    }
+
+    /// Journals the current file of player `id` before it is written, so
+    /// that no older record of that player can be replayed over it.
+    pub(super) fn journal_player(&mut self, id: ConnectionId) {
+        self.journal_work.players.insert(id);
+        if let Err(error) = self.flush_container_journal() {
+            log::event("container_journal_sync_failed", &[("error", &error)]);
+        }
     }
 
     /// Makes this tick's journaled edits durable. Containers and players go
-    /// first: if the server stops between the two, an item may be lost, but
-    /// never doubled. When a journal fails, everything is saved at once.
+    /// first, then blocks. A tick's container and player records are kept or
+    /// dropped together. When a journal fails, or grows too large, the world
+    /// is saved, at most once per [`FORCED_SAVE_INTERVAL_TICKS`].
     pub(super) fn sync_journal(&mut self) {
-        let containers = self.write_container_journal().and_then(|()| {
-            self.container_journal
-                .sync()
-                .map_err(|error| error.to_string())
-        });
+        let containers = self.flush_container_journal();
         let blocks = self.journal.sync().map_err(|error| error.to_string());
-        if let Err(error) = containers.and(blocks) {
+        let problem = match containers.and(blocks) {
+            Err(error) => Some(error),
+            Ok(()) if self.container_journal.len() > MAX_CONTAINER_JOURNAL_BYTES => {
+                Some("container journal is full".to_owned())
+            }
+            Ok(()) => None,
+        };
+        let Some(problem) = problem else {
+            return;
+        };
+        let due = self
+            .journal_work
+            .forced_save
+            .is_none_or(|last| self.tick.saturating_sub(last) >= FORCED_SAVE_INTERVAL_TICKS);
+        if due {
             log::event(
                 "journal_sync_failed",
-                &[("error", &error), ("effect", &"saving now")],
+                &[("error", &problem), ("effect", &"saving now")],
             );
+            self.journal_work.forced_save = Some(self.tick);
             self.save_all();
         }
     }
@@ -246,6 +291,17 @@ impl Game {
                 false
             }
         };
+        // Player files are journaled first, so that if this save is not
+        // complete no older journaled copy is replayed over them.
+        let online: Vec<ConnectionId> = self.players.keys().copied().collect();
+        self.journal_work.players.extend(online);
+        if let Err(error) = self.flush_container_journal() {
+            log::event(
+                "save_failed",
+                &[("what", &"container journal"), ("error", &error)],
+            );
+            complete = false;
+        }
         for player in self.players.values() {
             complete &= self.save_player(player);
         }
@@ -279,7 +335,6 @@ impl Game {
         );
     }
 
-    /// Saves one player's state; `false` when it could not be written.
     /// The state of `player` as it is saved.
     pub(super) fn player_data(&self, player: &Player) -> PlayerData {
         PlayerData {
@@ -297,6 +352,7 @@ impl Game {
         }
     }
 
+    /// Saves one player's state; `false` when it could not be written.
     pub(super) fn save_player(&self, player: &Player) -> bool {
         let data = self.player_data(player);
         match self.source.files.save_player(&player.profile.uuid, &data) {

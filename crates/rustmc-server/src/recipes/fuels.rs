@@ -47,17 +47,12 @@ impl std::fmt::Display for FuelError {
 
 impl std::error::Error for FuelError {}
 
-/// What a fuel does in one kind of furnace.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Burn {
-    pub ticks: u16,
-    pub speed: f32,
-}
-
 /// Every fuel, by item name, for each kind of furnace in [`FurnaceKind::ALL`].
 #[derive(Debug, Default, Clone)]
 pub struct FuelTable {
-    burns: HashMap<String, [Burn; FurnaceKind::ALL.len()]>,
+    /// Burn ticks of each fuel; `0` where it does not burn.
+    burns: HashMap<String, [u16; FurnaceKind::ALL.len()]>,
+    /// Cooking speed of each kind, the same for all its fuels.
     speeds: [f32; FurnaceKind::ALL.len()],
 }
 
@@ -179,19 +174,13 @@ impl FuelTable {
         let mut table = Self::default();
         let mut speeds: [Option<f32>; FurnaceKind::ALL.len()] = [None; FurnaceKind::ALL.len()];
         for (item, (time, speed)) in items.cooking_fuels() {
-            let mut burns = [Burn {
-                ticks: 0,
-                speed: 0.0,
-            }; FurnaceKind::ALL.len()];
+            let mut burns = [0; FurnaceKind::ALL.len()];
             for (index, kind) in FurnaceKind::ALL.iter().enumerate() {
                 let block = kind.block_id();
                 let ticks = formulas.number(INT_PROVIDERS, &Value::from(time), block, 0)?;
                 let speed = formulas.number(FLOAT_PROVIDERS, &Value::from(speed), block, 0)? as f32;
-                burns[index] = Burn {
-                    ticks: u16::try_from(ticks as i64)
-                        .map_err(|_| FuelError::Invalid(format!("{item} burns {ticks} ticks")))?,
-                    speed,
-                };
+                burns[index] = u16::try_from(ticks as i64)
+                    .map_err(|_| FuelError::Invalid(format!("{item} burns {ticks} ticks")))?;
                 if *speeds[index].get_or_insert(speed) != speed {
                     return Err(FuelError::Invalid(format!(
                         "{item} cooks at another speed in {block}"
@@ -206,19 +195,13 @@ impl FuelTable {
         Ok(table)
     }
 
-    /// What `item` does in `kind`, if it burns there.
+    /// How many ticks `item` burns in `kind`, if it burns there.
     #[must_use]
-    pub fn burn(&self, kind: FurnaceKind, item: &str) -> Option<Burn> {
+    pub fn burn(&self, kind: FurnaceKind, item: &str) -> Option<u16> {
         self.burns
             .get(item)
             .map(|burns| burns[kind.index()])
-            .filter(|burn| burn.ticks > 0)
-    }
-
-    /// How many ticks `item` burns in `kind`, or `0` if it does not.
-    #[must_use]
-    pub fn ticks_for(&self, kind: FurnaceKind, item: &str) -> u16 {
-        self.burn(kind, item).map_or(0, |burn| burn.ticks)
+            .filter(|ticks| *ticks > 0)
     }
 
     /// Whether `item` burns in `kind`.
@@ -246,10 +229,7 @@ impl FuelTable {
             .map(|(item, ticks)| {
                 let burns = FurnaceKind::ALL.map(|kind| {
                     let fast = kind != FurnaceKind::Furnace;
-                    Burn {
-                        ticks: if fast { ticks / 2 } else { *ticks },
-                        speed: if fast { 2.0 } else { 1.0 },
-                    }
+                    if fast { ticks / 2 } else { *ticks }
                 });
                 ((*item).to_owned(), burns)
             })
@@ -309,13 +289,16 @@ mod tests {
         let table = FuelTable::load(&dir, &items).expect("load");
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(
-            table.ticks_for(FurnaceKind::Furnace, "minecraft:coal"),
-            1_600
+            table.burn(FurnaceKind::Furnace, "minecraft:coal"),
+            Some(1_600)
         );
-        assert_eq!(table.ticks_for(FurnaceKind::Smoking, "minecraft:coal"), 800);
         assert_eq!(
-            table.ticks_for(FurnaceKind::Blasting, "minecraft:coal"),
-            800
+            table.burn(FurnaceKind::Smoking, "minecraft:coal"),
+            Some(800)
+        );
+        assert_eq!(
+            table.burn(FurnaceKind::Blasting, "minecraft:coal"),
+            Some(800)
         );
         assert_eq!(table.speed(FurnaceKind::Furnace), 1.0);
         assert_eq!(table.speed(FurnaceKind::Blasting), 2.0);

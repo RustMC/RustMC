@@ -598,6 +598,7 @@ impl Game {
         if !self.close_open_window(id, false) {
             self.put_held_back(id);
         }
+        self.journal_player(id);
         if let Some(player) = self.players.remove(&id) {
             disconnect(&player.handle, text);
             self.save_player(&player);

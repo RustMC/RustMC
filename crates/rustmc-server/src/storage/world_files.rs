@@ -16,6 +16,7 @@
 //! `level.dat` (`Data.Time`); its day clock is not read yet, so day time
 //! starts at 0 there.
 
+use crate::server::world::view::chunk_of_block;
 use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 use std::io::{self, Read, Write};
@@ -215,19 +216,7 @@ impl WorldFiles {
         chunk_z: i32,
         max_stack: impl Fn(&str) -> Option<u16>,
     ) -> Result<BTreeMap<(i32, i32, i32), ContainerData>, StorageError> {
-        let path = self.region_path(chunk_x, chunk_z);
-        let side = REGION_SIDE as i32;
-        let bytes = read_chunk(
-            &path,
-            chunk_x.rem_euclid(side) as usize,
-            chunk_z.rem_euclid(side) as usize,
-        )
-        .map_err(|error| StorageError::Io(path.clone(), error))?;
-        let Some(bytes) = bytes else {
-            return Ok(BTreeMap::new());
-        };
-        let tag = parse_root(&bytes).map_err(|_| StorageError::Malformed(path, "chunk"))?;
-        Ok(read_block_entities(&tag, max_stack))
+        self.chunk_block_entities(chunk_x, chunk_z, |tag| read_block_entities(tag, max_stack))
     }
 
     /// Reads furnace, smoker, and blast furnace block entities saved in chunk
@@ -238,6 +227,19 @@ impl WorldFiles {
         chunk_z: i32,
         max_stack: impl Fn(&str) -> Option<u16>,
     ) -> Result<BTreeMap<(i32, i32, i32), FurnaceData>, StorageError> {
+        self.chunk_block_entities(chunk_x, chunk_z, |tag| {
+            read_furnace_block_entities(tag, max_stack)
+        })
+    }
+
+    /// The block entities `read` finds in chunk `(chunk_x, chunk_z)`, keeping
+    /// only those whose position lies in that chunk.
+    fn chunk_block_entities<T>(
+        &self,
+        chunk_x: i32,
+        chunk_z: i32,
+        read: impl FnOnce(&Tag) -> BTreeMap<(i32, i32, i32), T>,
+    ) -> Result<BTreeMap<(i32, i32, i32), T>, StorageError> {
         let path = self.region_path(chunk_x, chunk_z);
         let side = REGION_SIDE as i32;
         let bytes = read_chunk(
@@ -250,7 +252,9 @@ impl WorldFiles {
             return Ok(BTreeMap::new());
         };
         let tag = parse_root(&bytes).map_err(|_| StorageError::Malformed(path, "chunk"))?;
-        Ok(read_furnace_block_entities(&tag, max_stack))
+        let mut found = read(&tag);
+        found.retain(|pos, _| chunk_of_block(*pos) == (chunk_x, chunk_z));
+        Ok(found)
     }
 
     /// Saves columns, one atomic rewrite per region file touched.
@@ -307,10 +311,14 @@ impl WorldFiles {
             );
             count += 1;
         }
+        // One region that cannot be written does not stop the others.
+        let mut failed = None;
         for (path, chunks) in regions {
-            save_chunks(&path, chunks, timestamp).map_err(|error| StorageError::Io(path, error))?;
+            if let Err(error) = save_chunks(&path, chunks, timestamp) {
+                failed.get_or_insert(StorageError::Io(path, error));
+            }
         }
-        Ok(count)
+        failed.map_or(Ok(count), Err)
     }
 
     /// The tags of the chunk already saved in a slot, or none.

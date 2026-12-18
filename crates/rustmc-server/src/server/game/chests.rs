@@ -41,6 +41,7 @@ use crate::server::world::view::chunk_of;
 use crate::server::world::view::chunk_of_block;
 use crate::storage::container_journal::ContainerEdit;
 use crate::storage::containers::{CONTAINER_SLOTS, ContainerData, read_container_entity};
+use crate::storage::world_files::StorageError;
 use crate::vanilla::feature::BlockTags;
 use crate::world::container::Layout;
 
@@ -246,51 +247,61 @@ pub(super) fn block_event_packet(
 }
 
 impl Game {
-    /// Ensures saved container block entities for chunk `(cx, cz)` are loaded
-    /// from disk into `self.containers`.
-    pub(super) fn ensure_chunk_containers(&mut self, (cx, cz): (i32, i32)) {
+    /// Loads the saved container block entities of chunk `(cx, cz)` once.
+    /// A read that fails is not counted as loaded, so the chunk is never
+    /// saved without its contents and the read is tried again.
+    pub(super) fn try_ensure_chunk_containers(
+        &mut self,
+        (cx, cz): (i32, i32),
+    ) -> Result<(), StorageError> {
         if self.containers.loaded_chunks.contains(&(cx, cz)) {
-            return;
+            return Ok(());
         }
-        match self
+        let loaded = self
             .source
             .files
-            .load_chunk_containers(cx, cz, |item| self.items.max_stack(item))
-        {
-            Ok(loaded) => {
-                // Only a read that worked counts: a failed one is tried again
-                // instead of saving the chunk without its contents.
-                self.containers.loaded_chunks.insert((cx, cz));
-                for (pos, data) in loaded {
-                    // Keep any entry already loaded (e.g. replayed from journal).
-                    self.containers.blocks.entry(pos).or_insert(data);
-                }
-            }
+            .load_chunk_containers(cx, cz, |item| self.items.max_stack(item))?;
+        self.containers.loaded_chunks.insert((cx, cz));
+        for (pos, data) in loaded {
+            // Keep any entry already there, such as one replayed from the journal.
+            self.containers.blocks.entry(pos).or_insert(data);
+        }
+        Ok(())
+    }
+
+    /// [`Self::try_ensure_chunk_containers`], logging a failure; `true` when loaded.
+    pub(super) fn ensure_chunk_containers(&mut self, chunk: (i32, i32)) -> bool {
+        match self.try_ensure_chunk_containers(chunk) {
+            Ok(()) => true,
             Err(error) => {
                 crate::server::log::event(
                     "container_load_failed",
-                    &[("cx", &cx), ("cz", &cz), ("error", &error)],
+                    &[("cx", &chunk.0), ("cz", &chunk.1), ("error", &error)],
                 );
+                false
             }
         }
     }
 
     /// Replays recovered container and furnace journal edits on startup.
-    pub(super) fn replay_container_edits(&mut self, edits: &[ContainerEdit]) {
+    /// Fails, so the server does not start and the journal is kept, when a
+    /// player file cannot be written or a chunk's contents cannot be read.
+    pub(super) fn replay_container_edits(
+        &mut self,
+        edits: &[ContainerEdit],
+    ) -> Result<(), StorageError> {
         for edit in edits {
             if let ContainerEdit::Player { uuid, tag } = edit {
-                if let Err(error) = self.source.files.write_player_file(uuid, tag) {
-                    crate::server::log::event("player_recovery_failed", &[("error", &error)]);
-                }
+                self.source.files.write_player_file(uuid, tag)?;
                 continue;
             }
-            if self.replay_furnace_edit(edit) {
+            if self.replay_furnace_edit(edit)? {
                 continue;
             }
             let Some(pos) = edit.pos() else {
                 continue;
             };
-            self.ensure_chunk_containers(chunk_of_block(pos));
+            self.try_ensure_chunk_containers(chunk_of_block(pos))?;
             match edit {
                 ContainerEdit::Set { pos, tag } => {
                     if let Some((_, data)) =
@@ -307,6 +318,7 @@ impl Game {
                 ContainerEdit::Player { .. } => {}
             }
         }
+        Ok(())
     }
 
     /// Drops container state for chunks that `ChunkStore` just unloaded.
@@ -373,9 +385,13 @@ impl Game {
             self.put_held_back(id);
         }
 
-        self.ensure_chunk_containers(chunk_of_block(open.primary));
-        if let Some(sec) = open.secondary {
-            self.ensure_chunk_containers(chunk_of_block(sec));
+        // Contents that could not be read stay unopened rather than empty.
+        let readable = self.ensure_chunk_containers(chunk_of_block(open.primary))
+            && open
+                .secondary
+                .is_none_or(|sec| self.ensure_chunk_containers(chunk_of_block(sec)));
+        if !readable {
+            return true;
         }
         let prev_viewers = self.container_viewer_count(open.primary);
 

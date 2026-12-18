@@ -37,12 +37,13 @@ use crate::item::{ItemStack, default_max_stack};
 use crate::java_packets::play::clientbound;
 use crate::java_wire::put_varint;
 use crate::net::framing::Packet;
-use crate::recipes::{FurnaceKind, Recipes};
+use crate::recipes::{FurnaceKind, Recipes, crafting_remainder};
 use crate::server::connection::{ConnectionId, Outgoing};
 use crate::server::items::ItemTable;
 use crate::server::world::view::chunk_of_block;
 use crate::storage::container_journal::ContainerEdit;
 use crate::storage::furnaces::{FURNACE_SLOTS, FurnaceData, read_furnace_entity};
+use crate::storage::world_files::StorageError;
 use crate::world::container::Layout;
 
 type BlockPos = (i32, i32, i32);
@@ -127,20 +128,20 @@ pub(crate) fn step_furnace(
         && let Some(fuel_stack) = &data.slots[FUEL_SLOT]
     {
         let fuel = recipes.and_then(|r| r.fuels.burn(data.kind, fuel_stack.item()));
-        if let Some(fuel) = fuel {
-            let burn = fuel.ticks;
-            data.speed_multiplier = fuel.speed;
-            let is_lava_bucket = fuel_stack.item() == "minecraft:lava_bucket";
+        if let (Some(burn), Some(recipes)) = (fuel, recipes) {
+            // Saved like the official server does; cooking reads the speed
+            // of the block from the data, which every fuel shares.
+            data.speed_multiplier = recipes.fuels.speed(data.kind);
+            // A burnt fuel leaves what it leaves in a crafting grid (a lava
+            // bucket its bucket), measured on the official server.
+            let remainder = crafting_remainder(fuel_stack.item(), items);
             if let Some(stack) = data.slots[FUEL_SLOT].take()
                 && let Ok((_, rest)) = stack.split(1)
             {
                 data.slots[FUEL_SLOT] = rest;
             }
-            if is_lava_bucket && data.slots[FUEL_SLOT].is_none() {
-                let max = items
-                    .max_stack("minecraft:bucket")
-                    .unwrap_or_else(|| default_max_stack("minecraft:bucket"));
-                data.slots[FUEL_SLOT] = ItemStack::try_new("minecraft:bucket", 1, max).ok();
+            if data.slots[FUEL_SLOT].is_none() {
+                data.slots[FUEL_SLOT] = remainder;
             }
             data.lit_time_remaining = burn;
             data.lit_total_time = burn;
@@ -257,55 +258,66 @@ fn next_cooking_total(data: &FurnaceData, recipes: Option<&Recipes>) -> u16 {
 }
 
 impl Game {
-    /// Loads any saved furnace block entities for chunk `(cx, cz)` into
-    /// `self.furnaces` so active furnaces tick even before anyone opens them.
-    pub(super) fn ensure_chunk_furnaces(&mut self, (cx, cz): (i32, i32)) {
+    /// Loads the saved furnace block entities of chunk `(cx, cz)` once.
+    /// A read that fails is not counted as loaded, so the chunk is never
+    /// saved without its contents and the read is tried again.
+    pub(super) fn try_ensure_chunk_furnaces(
+        &mut self,
+        (cx, cz): (i32, i32),
+    ) -> Result<(), StorageError> {
         if self.furnaces.loaded_chunks.contains(&(cx, cz)) {
-            return;
+            return Ok(());
         }
-        match self
+        let loaded = self
             .source
             .files
-            .load_chunk_furnaces(cx, cz, |item| self.items.max_stack(item))
-        {
-            Ok(loaded) => {
-                // Only a read that worked counts: a failed one is tried again
-                // instead of saving the chunk without its contents.
-                self.furnaces.loaded_chunks.insert((cx, cz));
-                for (pos, data) in loaded {
-                    self.furnaces.blocks.entry(pos).or_insert(data);
-                }
-            }
+            .load_chunk_furnaces(cx, cz, |item| self.items.max_stack(item))?;
+        self.furnaces.loaded_chunks.insert((cx, cz));
+        for (pos, data) in loaded {
+            // Keep any entry already there, such as one replayed from the journal.
+            self.furnaces.blocks.entry(pos).or_insert(data);
+        }
+        Ok(())
+    }
+
+    /// [`Self::try_ensure_chunk_furnaces`], logging a failure; `true` when loaded.
+    pub(super) fn ensure_chunk_furnaces(&mut self, chunk: (i32, i32)) -> bool {
+        match self.try_ensure_chunk_furnaces(chunk) {
+            Ok(()) => true,
             Err(error) => {
                 crate::server::log::event(
                     "furnace_load_failed",
-                    &[("cx", &cx), ("cz", &cz), ("error", &error)],
+                    &[("cx", &chunk.0), ("cz", &chunk.1), ("error", &error)],
                 );
+                false
             }
         }
     }
 
     /// Replays recovered furnace edits from the shared container journal.
-    pub(super) fn replay_furnace_edit(&mut self, edit: &ContainerEdit) -> bool {
+    pub(super) fn replay_furnace_edit(
+        &mut self,
+        edit: &ContainerEdit,
+    ) -> Result<bool, StorageError> {
         match edit {
             ContainerEdit::Set { pos, tag } => {
                 let Some((_, data)) = read_furnace_entity(tag, |item| self.items.max_stack(item))
                 else {
-                    return false;
+                    return Ok(false);
                 };
-                self.ensure_chunk_furnaces(chunk_of_block(*pos));
+                self.try_ensure_chunk_furnaces(chunk_of_block(*pos))?;
                 self.furnaces.blocks.insert(*pos, data);
                 self.store.mark_dirty(pos.0, pos.2);
-                true
+                Ok(true)
             }
             ContainerEdit::Remove { pos } => {
-                self.ensure_chunk_furnaces(chunk_of_block(*pos));
+                self.try_ensure_chunk_furnaces(chunk_of_block(*pos))?;
                 if self.furnaces.blocks.remove(pos).is_some() {
                     self.store.mark_dirty(pos.0, pos.2);
                 }
-                false
+                Ok(false)
             }
-            ContainerEdit::Player { .. } => false,
+            ContainerEdit::Player { .. } => Ok(false),
         }
     }
 
@@ -347,7 +359,10 @@ impl Game {
             self.put_held_back(id);
         }
 
-        self.ensure_chunk_furnaces(chunk_of_block(pos));
+        // Contents that could not be read stay unopened rather than empty.
+        if !self.ensure_chunk_furnaces(chunk_of_block(pos)) {
+            return true;
+        }
         let (mut slots, props) = match self.furnaces.blocks.get(&pos) {
             Some(data) => (data.slots.to_vec(), furnace_properties(data)),
             None => (vec![None; FURNACE_SLOTS], [0; 4]),

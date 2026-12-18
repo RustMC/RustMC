@@ -5,9 +5,10 @@
 //! This journal makes chest, barrel and furnace contents durable each tick,
 //! together with the inventory of every player who moved items that tick, so
 //! that after a crash both match and nothing is duplicated or lost.
-//! Done: length-prefixed NBT records with a CRC-32 per record, synced once per
-//! tick, replayed on startup while dropping any torn tail, and reset after a
-//! complete save.
+//! Done: length-prefixed NBT records with a CRC-32 per record; each tick's
+//! records end with a commit record and are synced together, so startup
+//! replays only whole ticks and drops anything after the last commit; reset
+//! after a complete save.
 //! Not done: compaction between autosaves.
 //!
 //! Sources: RustMC internal design modeled on `storage/journal.rs`.
@@ -19,11 +20,14 @@ use std::path::{Path, PathBuf};
 use super::nbt::{Tag, parse_root, write_root};
 use super::region_file::{create_dir_durably, replace_atomically};
 
-/// Maximum encoded payload length for a single container journal record.
-const MAX_PAYLOAD_BYTES: usize = 1024 * 1024;
+/// Maximum encoded payload length for a single record: a whole player file,
+/// whose items may carry large components, must fit.
+const MAX_PAYLOAD_BYTES: usize = 8 * 1024 * 1024;
 const KIND_SET: u8 = 1;
 const KIND_REMOVE: u8 = 2;
 const KIND_PLAYER: u8 = 3;
+/// Ends the records of one tick; records after the last one are dropped.
+const KIND_COMMIT: u8 = 4;
 const UUID_BYTES: usize = 16;
 /// Fixed record header: kind (1) + x/y/z (12) + payload_len (4).
 const HEADER_BYTES: usize = 17;
@@ -50,7 +54,7 @@ impl ContainerEdit {
     }
 
     fn encode(&self) -> io::Result<Vec<u8>> {
-        let (kind, (x, y, z), payload) = match self {
+        let (kind, pos, payload) = match self {
             Self::Set { pos, tag } => {
                 let mut nbt = Vec::new();
                 write_root(tag, &mut nbt);
@@ -63,24 +67,37 @@ impl ContainerEdit {
                 (KIND_PLAYER, (0, 0, 0), payload)
             }
         };
-        if payload.len() > MAX_PAYLOAD_BYTES {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "container record exceeds size limit",
-            ));
-        }
-        let mut out = Vec::with_capacity(HEADER_BYTES + payload.len() + CRC_BYTES);
-        out.push(kind);
-        out.extend(x.to_be_bytes());
-        out.extend(y.to_be_bytes());
-        out.extend(z.to_be_bytes());
-        out.extend((payload.len() as u32).to_be_bytes());
-        out.extend(&payload);
-        let crc = crc32fast::hash(&out);
-        out.extend(crc.to_be_bytes());
-        Ok(out)
+        encode_record(kind, pos, &payload)
     }
+}
 
+/// One framed record: header, payload and CRC.
+fn encode_record(kind: u8, (x, y, z): (i32, i32, i32), payload: &[u8]) -> io::Result<Vec<u8>> {
+    if payload.len() > MAX_PAYLOAD_BYTES {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "container record exceeds size limit",
+        ));
+    }
+    let mut out = Vec::with_capacity(HEADER_BYTES + payload.len() + CRC_BYTES);
+    out.push(kind);
+    out.extend(x.to_be_bytes());
+    out.extend(y.to_be_bytes());
+    out.extend(z.to_be_bytes());
+    out.extend((payload.len() as u32).to_be_bytes());
+    out.extend(payload);
+    let crc = crc32fast::hash(&out);
+    out.extend(crc.to_be_bytes());
+    Ok(out)
+}
+
+/// One record read back: an edit, or the end of a tick.
+enum Record {
+    Edit(ContainerEdit),
+    Commit,
+}
+
+impl Record {
     fn decode_next(bytes: &[u8]) -> Option<(Self, usize)> {
         if bytes.len() < HEADER_BYTES + CRC_BYTES {
             return None;
@@ -105,24 +122,25 @@ impl ContainerEdit {
         }
         let payload = &bytes[HEADER_BYTES..payload_end];
         let edit = match kind {
+            KIND_COMMIT if len == 0 => return Some((Self::Commit, total)),
             KIND_SET => {
                 let tag = parse_root(payload).ok()?;
-                Self::Set {
+                ContainerEdit::Set {
                     pos: (x, y, z),
                     tag,
                 }
             }
-            KIND_REMOVE if len == 0 => Self::Remove { pos: (x, y, z) },
+            KIND_REMOVE if len == 0 => ContainerEdit::Remove { pos: (x, y, z) },
             KIND_PLAYER if len > UUID_BYTES => {
                 let (uuid, nbt) = payload.split_at(UUID_BYTES);
-                Self::Player {
+                ContainerEdit::Player {
                     uuid: uuid.try_into().ok()?,
                     tag: parse_root(nbt).ok()?,
                 }
             }
             _ => return None,
         };
-        Some((edit, total))
+        Some((Self::Edit(edit), total))
     }
 }
 
@@ -132,6 +150,8 @@ pub struct ContainerJournal {
     writer: BufWriter<File>,
     pending: bool,
     stalled: bool,
+    /// Bytes in the file, committed or not.
+    len: u64,
 }
 
 impl ContainerJournal {
@@ -152,13 +172,21 @@ impl ContainerJournal {
             Err(error) => return Err(error),
         }
         let mut edits = Vec::new();
+        let mut tick = Vec::new();
         let mut cursor = 0;
-        while let Some((edit, consumed)) = ContainerEdit::decode_next(&bytes[cursor..]) {
-            edits.push(edit);
+        let mut committed = 0;
+        while let Some((record, consumed)) = Record::decode_next(&bytes[cursor..]) {
             cursor += consumed;
+            match record {
+                Record::Edit(edit) => tick.push(edit),
+                Record::Commit => {
+                    edits.append(&mut tick);
+                    committed = cursor;
+                }
+            }
         }
-        if cursor < bytes.len() {
-            replace_atomically(path, &[&bytes[..cursor]])?;
+        if committed < bytes.len() {
+            replace_atomically(path, &[&bytes[..committed]])?;
         }
         let file = OpenOptions::new().append(true).open(path)?;
         Ok((
@@ -167,6 +195,7 @@ impl ContainerJournal {
                 writer: BufWriter::new(file),
                 pending: false,
                 stalled: false,
+                len: committed as u64,
             },
             edits,
         ))
@@ -177,10 +206,43 @@ impl ContainerJournal {
         if self.stalled {
             return Err(io::Error::other("previous container journal sync failed"));
         }
-        let encoded = edit.encode()?;
-        self.writer.write_all(&encoded)?;
+        let written = edit.encode().and_then(|encoded| self.write(&encoded));
+        if written.is_err() {
+            // Part of a tick is in the buffer; nothing more may follow it
+            // until the journal is reset.
+            self.stalled = true;
+        }
+        written
+    }
+
+    /// Ends the records of this tick; replayed only if this record is read.
+    pub fn commit(&mut self) -> io::Result<()> {
+        if self.stalled {
+            return Err(io::Error::other("container journal is stalled"));
+        }
+        let written =
+            encode_record(KIND_COMMIT, (0, 0, 0), &[]).and_then(|encoded| self.write(&encoded));
+        if written.is_err() {
+            self.stalled = true;
+        }
+        written
+    }
+
+    fn write(&mut self, encoded: &[u8]) -> io::Result<()> {
+        self.writer.write_all(encoded)?;
+        self.len += encoded.len() as u64;
         self.pending = true;
         Ok(())
+    }
+
+    /// Bytes in the journal file.
+    pub fn len(&self) -> u64 {
+        self.len
+    }
+
+    /// Whether the journal holds nothing.
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
     }
 
     /// Flushes and syncs every edit appended since the last sync.
@@ -212,6 +274,7 @@ impl ContainerJournal {
         self.writer = BufWriter::new(file);
         self.pending = false;
         self.stalled = false;
+        self.len = 0;
         Ok(())
     }
 }
@@ -247,6 +310,7 @@ mod tests {
             .expect("append set");
             j.append(&ContainerEdit::Remove { pos: (4, 64, 5) })
                 .expect("append remove");
+            j.commit().expect("commit");
             j.sync().expect("sync");
         }
         // Append torn garbage bytes simulating a crash mid-write.
@@ -293,6 +357,7 @@ mod tests {
                     tag: player.clone(),
                 })
                 .expect("player");
+            journal.commit().expect("commit");
             journal.sync().expect("sync");
         }
         let (_, replay) = ContainerJournal::open(&path).expect("reopen");
@@ -305,5 +370,32 @@ mod tests {
             ]
         );
         assert_eq!(replay[1].pos(), None);
+    }
+
+    #[test]
+    fn records_after_the_last_commit_are_not_replayed() {
+        let dir =
+            std::env::temp_dir().join(format!("rustmc-cjournal-{}-commit", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("containers.journal");
+        {
+            let (mut journal, _) = ContainerJournal::open(&path).expect("open");
+            journal
+                .append(&ContainerEdit::Remove { pos: (1, 2, 3) })
+                .expect("first");
+            journal.commit().expect("commit");
+            // A tick cut short: its records must not come back without the rest.
+            journal
+                .append(&ContainerEdit::Remove { pos: (4, 5, 6) })
+                .expect("second");
+            journal.sync().expect("sync");
+        }
+        let (journal, replay) = ContainerJournal::open(&path).expect("reopen");
+        let committed = journal.len();
+        drop(journal);
+        let on_disk = std::fs::metadata(&path).expect("file").len();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(replay, [ContainerEdit::Remove { pos: (1, 2, 3) }]);
+        assert_eq!(on_disk, committed);
     }
 }
