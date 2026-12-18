@@ -378,3 +378,45 @@ fn crafting_table_shift_click_fills_grid_first_then_overflows_between_main_and_h
     test.click(37, 0, 1);
     assert_eq!((test.at(37), test.at(10)), (None, Some(("stone", 6))));
 }
+
+#[test]
+fn a_drag_begun_in_a_larger_window_does_not_end_in_a_smaller_one() {
+    let worn = |_: &str| None;
+    let window = |layout: Layout, cursor: Option<ItemStack>| Window {
+        layout,
+        slots: vec![None; layout.len()],
+        hidden_off_hand: None,
+        cursor,
+        facts: Facts {
+            worn: &worn,
+            creative: false,
+            furnace: None,
+        },
+        thrown: Vec::new(),
+    };
+    let stone = ItemStack::try_new("minecraft:stone", 8, 64).ok();
+    let mut drag = Drag::default();
+    let mut chest = window(Layout::Chest(27), stone.clone());
+    for (slot, button) in [(OUTSIDE, 0), (9, 1), (50, 1)] {
+        chest.click(
+            Click {
+                slot,
+                button,
+                mode: 5,
+            },
+            &mut drag,
+        );
+    }
+    // The end of the drag arrives for the player window, which has 46 slots.
+    let mut player = window(Layout::Player, stone);
+    player.click(
+        Click {
+            slot: OUTSIDE,
+            button: 2,
+            mode: 5,
+        },
+        &mut drag,
+    );
+    assert!(player.slots.iter().all(Option::is_none));
+    assert_eq!(player.cursor.as_ref().map(ItemStack::count), Some(8));
+}

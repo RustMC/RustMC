@@ -592,6 +592,10 @@ impl Window<'_> {
     }
 
     fn finish_drag(&mut self, kind: DragKind, slots: &[usize]) {
+        // The slots were checked against the window the drag began in.
+        if slots.iter().any(|slot| *slot >= self.slots.len()) {
+            return;
+        }
         // A drag over one slot is a plain click on it.
         if let [slot] = slots
             && kind != DragKind::Full

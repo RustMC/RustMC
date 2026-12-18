@@ -223,6 +223,12 @@ impl Game {
         if player.health.dead {
             return Ok(());
         }
+        // Only the open window takes clicks; while a chest or another window
+        // is open, the inventory window is not it.
+        if player.open_window.is_some() {
+            self.resync_open_window(id);
+            return Ok(());
+        }
         if player.game_mode == GameMode::Spectator {
             self.send_inventory(id);
             return Ok(());
