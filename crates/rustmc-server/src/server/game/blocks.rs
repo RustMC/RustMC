@@ -415,7 +415,7 @@ impl Game {
             crate::server::log::event("journal_append_failed", &[("error", &error)]);
             return false;
         }
-        self.store.set_block(x, y, z, state);
+        let previous = self.store.set_block(x, y, z, state);
         let chunk = chunk_of(f64::from(x), f64::from(z));
         let update = std::sync::Arc::new(block_update((x, y, z), state));
         for player in self.players.values() {
@@ -425,6 +425,7 @@ impl Game {
                     .send(Outgoing::Shared(std::sync::Arc::clone(&update)));
             }
         }
+        self.on_block_changed((x, y, z), previous, state);
         true
     }
 }
