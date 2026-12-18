@@ -7,6 +7,7 @@ use crate::chunk_adapter::RegistryTables;
 use crate::item::ItemStack;
 use crate::protocol::ids::{DynamicRegistryIds, ProtocolIds};
 use crate::storage::world_files::WorldFiles;
+use std::time::Instant;
 
 fn tick_registry_table() -> String {
     use crate::world::{Biome, Block};
@@ -159,11 +160,35 @@ fn scheduled_fluid_tick_persists_across_shutdown_and_runs_after_restart() {
     );
 
     {
-        // Restart, wait past the remaining 30-tick delay so the saved tick runs.
+        // Restart and wait until the saved tick runs: the client sees lava
+        // appear next to the source. Waiting on the event, not a fixed sleep,
+        // keeps slow CI runners from failing.
         let server = start_tick_server(&dir);
         let mut client = join_playing(server.address, "Ticker");
         receive_until(&mut client, play::clientbound::CHUNK_BATCH_FINISHED);
-        thread::sleep(Duration::from_millis(1800));
+        let neighbours = [
+            (target.0 - 1, target.1, target.2),
+            (target.0 + 1, target.1, target.2),
+            (target.0, target.1, target.2 - 1),
+            (target.0, target.1, target.2 + 1),
+            (target.0, target.1 - 1, target.2),
+        ];
+        let deadline = Instant::now() + Duration::from_secs(15);
+        let mut spread_seen = false;
+        while !spread_seen && Instant::now() < deadline {
+            let packet = client.receive();
+            if packet.id == play::clientbound::BLOCK_UPDATE {
+                let (pos, state) = block_update_of(&packet);
+                spread_seen = neighbours.contains(&pos)
+                    && tables
+                        .state_name(state)
+                        .is_some_and(|name| name.starts_with("minecraft:lava"));
+            }
+        }
+        assert!(
+            spread_seen,
+            "the saved lava tick did not run within 15 s after restart"
+        );
         drop(client);
         drop(server);
     }
