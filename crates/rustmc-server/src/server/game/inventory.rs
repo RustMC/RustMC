@@ -23,10 +23,10 @@ use crate::world::inventory::{ALL_SLOTS, PlayerInventory};
 /// Player inventory window id.
 pub const PLAYER_WINDOW: u32 = 0;
 /// State ids count up and start again after 15 bits.
-const WINDOW_STATES: u32 = 1 << 15;
+pub(super) const WINDOW_STATES: u32 = 1 << 15;
 
 /// Appends a slot; a stack that cannot be encoded shows as empty.
-fn put_slot(
+pub(super) fn put_slot(
     stack: Option<&ItemStack>,
     ids: &ProtocolIds,
     dynamic: &DynamicRegistryIds,

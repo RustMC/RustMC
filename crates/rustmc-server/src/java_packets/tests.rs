@@ -405,6 +405,12 @@ fn every_packet_id_matches_the_official_report() {
         (
             "play",
             "clientbound",
+            "minecraft:block_event",
+            play::clientbound::BLOCK_EVENT,
+        ),
+        (
+            "play",
+            "clientbound",
             "minecraft:block_update",
             play::clientbound::BLOCK_UPDATE,
         ),
@@ -495,6 +501,12 @@ fn every_packet_id_matches_the_official_report() {
         (
             "play",
             "clientbound",
+            "minecraft:sound",
+            play::clientbound::SOUND,
+        ),
+        (
+            "play",
+            "clientbound",
             "minecraft:system_chat",
             play::clientbound::SYSTEM_CHAT,
         ),
@@ -525,14 +537,68 @@ fn every_packet_id_matches_the_official_report() {
         (
             "play",
             "clientbound",
+            "minecraft:container_close",
+            play::clientbound::CONTAINER_CLOSE,
+        ),
+        (
+            "play",
+            "clientbound",
             "minecraft:container_set_content",
             play::clientbound::CONTAINER_SET_CONTENT,
         ),
         (
             "play",
             "clientbound",
+            "minecraft:open_screen",
+            play::clientbound::OPEN_SCREEN,
+        ),
+        (
+            "play",
+            "clientbound",
             "minecraft:set_held_slot",
             play::clientbound::SET_HELD_SLOT,
+        ),
+        (
+            "play",
+            "serverbound",
+            "minecraft:place_recipe",
+            play::serverbound::PLACE_RECIPE,
+        ),
+        (
+            "play",
+            "serverbound",
+            "minecraft:recipe_book_change_settings",
+            play::serverbound::RECIPE_BOOK_CHANGE_SETTINGS,
+        ),
+        (
+            "play",
+            "serverbound",
+            "minecraft:recipe_book_seen_recipe",
+            play::serverbound::RECIPE_BOOK_SEEN_RECIPE,
+        ),
+        (
+            "play",
+            "clientbound",
+            "minecraft:place_ghost_recipe",
+            play::clientbound::PLACE_GHOST_RECIPE,
+        ),
+        (
+            "play",
+            "clientbound",
+            "minecraft:recipe_book_add",
+            play::clientbound::RECIPE_BOOK_ADD,
+        ),
+        (
+            "play",
+            "clientbound",
+            "minecraft:recipe_book_settings",
+            play::clientbound::RECIPE_BOOK_SETTINGS,
+        ),
+        (
+            "play",
+            "clientbound",
+            "minecraft:update_recipes",
+            play::clientbound::UPDATE_RECIPES,
         ),
     ];
     let mismatches: Vec<String> = ids

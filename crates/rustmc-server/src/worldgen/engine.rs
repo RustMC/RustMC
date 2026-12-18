@@ -73,6 +73,8 @@ pub struct Finished {
     /// Network biome numbers.
     pub biomes: Vec<u16>,
     pub damaged: bool,
+    /// Read from the world's files rather than generated.
+    pub saved: bool,
     shade: Shade,
 }
 
@@ -83,6 +85,7 @@ impl Finished {
             cells: saved.cells,
             biomes: saved.biomes,
             damaged: false,
+            saved: true,
         }
     }
 }
@@ -352,6 +355,7 @@ fn finish(shared: &Shared, x: i32, z: i32, inputs: &[Piece]) -> Option<Finished>
         cells,
         biomes,
         damaged,
+        saved: false,
         shade,
     })
 }
