@@ -420,3 +420,68 @@ fn a_drag_begun_in_a_larger_window_does_not_end_in_a_smaller_one() {
     assert!(player.slots.iter().all(Option::is_none));
     assert_eq!(player.cursor.as_ref().map(ItemStack::count), Some(8));
 }
+
+#[test]
+fn a_shift_click_into_a_furnace_goes_only_to_the_slot_the_item_belongs_in() {
+    // Cases measured on the official 26.3 server (docs/PROVENANCE.md).
+    const FIRST_HOTBAR: usize = 30;
+    const FIRST_MAIN: usize = 3;
+    let worn = |_: &str| None;
+    let is_fuel = |item: &str| {
+        matches!(
+            item,
+            "minecraft:coal" | "minecraft:stick" | "minecraft:oak_log"
+        )
+    };
+    let can_smelt = |item: &str| matches!(item, "minecraft:oak_log" | "minecraft:beef");
+    let shift = |item: &str, input: Option<ItemStack>, fuel: Option<ItemStack>| {
+        let mut window = Window {
+            layout: Layout::Furnace,
+            slots: vec![None; Layout::Furnace.len()],
+            hidden_off_hand: None,
+            cursor: None,
+            facts: Facts {
+                worn: &worn,
+                creative: false,
+                furnace: Some(FurnaceFacts {
+                    is_fuel: &is_fuel,
+                    can_smelt: &can_smelt,
+                }),
+            },
+            thrown: Vec::new(),
+        };
+        window.slots[0] = input;
+        window.slots[1] = fuel;
+        window.slots[FIRST_HOTBAR] = stack(item, 1);
+        let click = Click {
+            slot: FIRST_HOTBAR as i16,
+            button: 0,
+            mode: 1,
+        };
+        window.click(click, &mut Drag::default());
+        [0, 1, FIRST_MAIN, FIRST_HOTBAR]
+            .map(|slot| describe(&window.slots[slot]).map(|(item, _)| item.to_owned()))
+    };
+    let name = |item: &str| Some(item.to_owned());
+    // Smeltable and fuel: the input only, never the fuel slot.
+    assert_eq!(
+        shift("oak_log", None, None),
+        [name("oak_log"), None, None, None]
+    );
+    assert_eq!(
+        shift("oak_log", stack("beef", 1), None),
+        [name("beef"), None, None, name("oak_log")]
+    );
+    // Smeltable with the input taken: stays put rather than going to storage.
+    assert_eq!(
+        shift("beef", stack("oak_log", 1), None),
+        [name("oak_log"), None, None, name("beef")]
+    );
+    // Fuel with the fuel slot taken by another fuel: stays put.
+    assert_eq!(
+        shift("coal", None, stack("stick", 1)),
+        [None, name("stick"), None, name("coal")]
+    );
+    // Neither: from the hotbar into storage.
+    assert_eq!(shift("dirt", None, None), [None, None, name("dirt"), None]);
+}

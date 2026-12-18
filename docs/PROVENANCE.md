@@ -1856,3 +1856,10 @@ Measured side-by-side against the official Java 26.3 server:
 - Copper chests are recognised by the official `copper_chests` block tag.
 - The recipe book's display, slot display and category ids are looked up by
   name in `reports/registries.json` instead of being written into the code.
+- Shift-clicking into a furnace, smoker and blast furnace: 144 cases (12
+  items with the input empty or taken, 6 with the fuel slot holding another
+  fuel) on the official 26.3 server. A stack the furnace can smelt goes only
+  to the input, otherwise a fuel goes only to the fuel slot, and when that
+  slot is full the stack stays where it was; other items move between storage
+  and the hotbar. RustMC matched in all 144 after the fix (it used to fall
+  back to the fuel slot or to storage).

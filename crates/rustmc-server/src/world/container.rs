@@ -373,15 +373,14 @@ impl Window<'_> {
                 if slot == Layout::FURNACE_INPUT || slot == Layout::FURNACE_FUEL {
                     return (storage, false);
                 }
-                let has_room = |target_slot: usize| match &self.slots[target_slot] {
-                    None => true,
-                    Some(held) => held.can_stack_with(stack) && held.count() < held.max_stack(),
-                };
+                // Measured on the official 26.3 server: a stack this furnace
+                // can smelt goes only to the input, else a fuel only to the
+                // fuel slot; when that slot is full the stack stays put.
                 if let Some(f) = self.facts.furnace {
-                    if (f.can_smelt)(stack.item()) && has_room(Layout::FURNACE_INPUT) {
+                    if (f.can_smelt)(stack.item()) {
                         return (Layout::FURNACE_INPUT..Layout::FURNACE_INPUT + 1, false);
                     }
-                    if (f.is_fuel)(stack.item()) && has_room(Layout::FURNACE_FUEL) {
+                    if (f.is_fuel)(stack.item()) {
                         return (Layout::FURNACE_FUEL..Layout::FURNACE_FUEL + 1, false);
                     }
                 }
