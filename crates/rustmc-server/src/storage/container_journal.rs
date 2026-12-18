@@ -1,8 +1,10 @@
-//! Crash-safe append-only journal of chest and barrel content changes.
+//! Crash-safe journal of container contents and of the players who changed
+//! them.
 //!
-//! Why: Anvil region files are rewritten only at autosave and shutdown; this
-//! journal makes container edits durable each tick alongside the block-edit
-//! journal so a crash loses at most the tick in progress.
+//! Why: chunk and player files are rewritten only at autosave and shutdown.
+//! This journal makes chest, barrel and furnace contents durable each tick,
+//! together with the inventory of every player who moved items that tick, so
+//! that after a crash both match and nothing is duplicated or lost.
 //! Done: length-prefixed NBT records with a CRC-32 per record, synced once per
 //! tick, replayed on startup while dropping any torn tail, and reset after a
 //! complete save.
@@ -21,6 +23,8 @@ use super::region_file::{create_dir_durably, replace_atomically};
 const MAX_PAYLOAD_BYTES: usize = 1024 * 1024;
 const KIND_SET: u8 = 1;
 const KIND_REMOVE: u8 = 2;
+const KIND_PLAYER: u8 = 3;
+const UUID_BYTES: usize = 16;
 /// Fixed record header: kind (1) + x/y/z (12) + payload_len (4).
 const HEADER_BYTES: usize = 17;
 const CRC_BYTES: usize = 4;
@@ -32,13 +36,16 @@ pub enum ContainerEdit {
     Set { pos: (i32, i32, i32), tag: Tag },
     /// Remove the container block entity at `pos` (broken or cleared).
     Remove { pos: (i32, i32, i32) },
+    /// The whole file of the player with `uuid`.
+    Player { uuid: [u8; 16], tag: Tag },
 }
 
 impl ContainerEdit {
-    /// World block position affected by this edit.
-    pub fn pos(&self) -> (i32, i32, i32) {
+    /// World block position affected by this edit, if it is about a block.
+    pub fn pos(&self) -> Option<(i32, i32, i32)> {
         match self {
-            Self::Set { pos, .. } | Self::Remove { pos } => *pos,
+            Self::Set { pos, .. } | Self::Remove { pos } => Some(*pos),
+            Self::Player { .. } => None,
         }
     }
 
@@ -50,6 +57,11 @@ impl ContainerEdit {
                 (KIND_SET, *pos, nbt)
             }
             Self::Remove { pos } => (KIND_REMOVE, *pos, Vec::new()),
+            Self::Player { uuid, tag } => {
+                let mut payload = uuid.to_vec();
+                write_root(tag, &mut payload);
+                (KIND_PLAYER, (0, 0, 0), payload)
+            }
         };
         if payload.len() > MAX_PAYLOAD_BYTES {
             return Err(io::Error::new(
@@ -101,6 +113,13 @@ impl ContainerEdit {
                 }
             }
             KIND_REMOVE if len == 0 => Self::Remove { pos: (x, y, z) },
+            KIND_PLAYER if len > UUID_BYTES => {
+                let (uuid, nbt) = payload.split_at(UUID_BYTES);
+                Self::Player {
+                    uuid: uuid.try_into().ok()?,
+                    tag: parse_root(nbt).ok()?,
+                }
+            }
             _ => return None,
         };
         Some((edit, total))
@@ -250,5 +269,41 @@ mod tests {
         let (_, empty) = ContainerJournal::open(&path).expect("after reset");
         assert!(empty.is_empty());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_player_file_comes_back_with_the_containers_of_the_same_tick() {
+        let dir =
+            std::env::temp_dir().join(format!("rustmc-cjournal-{}-player", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("containers.journal");
+        let player = compound(&[
+            ("Health", Tag::Float(20.0)),
+            ("Inventory", Tag::List(vec![])),
+        ]);
+        let uuid = [7; 16];
+        {
+            let (mut journal, _) = ContainerJournal::open(&path).expect("open");
+            journal
+                .append(&ContainerEdit::Remove { pos: (1, 2, 3) })
+                .expect("remove");
+            journal
+                .append(&ContainerEdit::Player {
+                    uuid,
+                    tag: player.clone(),
+                })
+                .expect("player");
+            journal.sync().expect("sync");
+        }
+        let (_, replay) = ContainerJournal::open(&path).expect("reopen");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(
+            replay,
+            [
+                ContainerEdit::Remove { pos: (1, 2, 3) },
+                ContainerEdit::Player { uuid, tag: player }
+            ]
+        );
+        assert_eq!(replay[1].pos(), None);
     }
 }

@@ -31,6 +31,8 @@ pub struct ReadyChunk {
     pub packet: Option<Arc<Packet>>,
     /// The saved copy could not be read; this column must never be saved.
     pub damaged: bool,
+    /// Read from the world's files, so it may hold block entities.
+    pub saved: bool,
 }
 
 struct Stored {

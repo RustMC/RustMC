@@ -43,7 +43,7 @@ use crate::server::connection::{ConnectionId, Outgoing};
 use crate::server::items::ItemTable;
 use crate::server::join::GameMode;
 use crate::storage::container_journal::ContainerEdit;
-use crate::storage::furnaces::{FURNACE_SLOTS, FurnaceData, furnace_tag, read_furnace_entity};
+use crate::storage::furnaces::{FURNACE_SLOTS, FurnaceData, read_furnace_entity};
 use crate::world::container::{Facts, FurnaceFacts, Layout, PLAYER_STORAGE, Window};
 use crate::world::inventory::OFF_HAND_SLOT;
 
@@ -197,7 +197,8 @@ pub(crate) fn step_furnace(
                 out.slots_changed[FUEL_SLOT] = true;
             }
 
-            *data.recipes_used.entry(recipe_name).or_insert(0) += 1;
+            let used = data.recipes_used.entry(recipe_name).or_insert(0);
+            *used = used.saturating_add(1);
             data.cooking_total_time = next_cooking_total(data, recipes);
             out.finished_item = true;
         }
@@ -264,13 +265,15 @@ impl Game {
         if self.furnaces.loaded_chunks.contains(&(cx, cz)) {
             return;
         }
-        self.furnaces.loaded_chunks.insert((cx, cz));
         match self
             .source
             .files
             .load_chunk_furnaces(cx, cz, |item| self.items.max_stack(item))
         {
             Ok(loaded) => {
+                // Only a read that worked counts: a failed one is tried again
+                // instead of saving the chunk without its contents.
+                self.furnaces.loaded_chunks.insert((cx, cz));
                 for (pos, data) in loaded {
                     self.furnaces.blocks.entry(pos).or_insert(data);
                 }
@@ -304,6 +307,7 @@ impl Game {
                 }
                 false
             }
+            ContainerEdit::Player { .. } => false,
         }
     }
 
@@ -489,7 +493,7 @@ impl Game {
                 data.cooking_total_time = next_cooking_total(data, self.recipes.as_ref());
                 updated_props = Some(furnace_properties(data));
             }
-            self.record_furnace_change(open.pos);
+            self.note_furnace_change(open.pos, Some(id));
         }
 
         // Apply player inventory storage & off-hand changes.
@@ -590,7 +594,9 @@ impl Game {
                 self.set_furnace_lit_state(pos, lit);
             }
             if let Some(slots) = slots_snapshot {
-                self.record_furnace_change(pos);
+                // Smelting on its own needs no journal: after a crash it
+                // simply goes on from the last save, as on the official server.
+                self.store.mark_dirty(pos.0, pos.2);
                 self.sync_furnace_slots_to_viewers(pos, &slots, outcome.slots_changed);
             } else if outcome.data_changed {
                 self.store.mark_dirty(pos.0, pos.2);
@@ -675,19 +681,6 @@ impl Game {
         }
     }
 
-    fn record_furnace_change(&mut self, pos: BlockPos) {
-        self.store.mark_dirty(pos.0, pos.2);
-        if let Some(data) = self.furnaces.blocks.get(&pos) {
-            let edit = ContainerEdit::Set {
-                pos,
-                tag: furnace_tag(pos, data),
-            };
-            if let Err(error) = self.container_journal.append(&edit) {
-                crate::server::log::event("container_journal_failed", &[("error", &error)]);
-            }
-        }
-    }
-
     /// Closes viewers and drops all items when a furnace/smoker/blast furnace
     /// is broken.
     pub(super) fn on_block_broken_furnace(&mut self, pos: BlockPos, old_state: u32) {
@@ -717,13 +710,7 @@ impl Game {
         }
         self.ensure_chunk_furnaces(pos.0.div_euclid(16), pos.2.div_euclid(16));
         if let Some(data) = self.furnaces.blocks.remove(&pos) {
-            self.store.mark_dirty(pos.0, pos.2);
-            if let Err(error) = self
-                .container_journal
-                .append(&ContainerEdit::Remove { pos })
-            {
-                crate::server::log::event("container_journal_failed", &[("error", &error)]);
-            }
+            self.note_furnace_change(pos, None);
             for stack in data.slots.into_iter().flatten() {
                 self.spawn_item(stack, pos);
             }

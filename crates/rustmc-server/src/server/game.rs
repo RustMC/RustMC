@@ -149,6 +149,7 @@ pub struct Game {
     store: ChunkStore,
     journal: Journal,
     container_journal: ContainerJournal,
+    journal_work: persist::JournalWork,
     containers: chests::Containers,
     furnaces: furnaces::Furnaces,
     ids: Arc<ProtocolIds>,
@@ -253,6 +254,7 @@ impl Game {
             store,
             journal,
             container_journal,
+            journal_work: persist::JournalWork::default(),
             containers: chests::Containers::default(),
             furnaces: furnaces::Furnaces::default(),
             players: HashMap::new(),
@@ -311,8 +313,14 @@ impl Game {
         match event {
             Event::ChunkReady(ready) => {
                 let (cx, cz) = (ready.column.x, ready.column.z);
+                let saved = ready.saved;
                 self.store.insert(*ready);
-                self.ensure_chunk_furnaces(cx, cz);
+                // A chunk generated just now holds no furnace to read.
+                if saved {
+                    self.ensure_chunk_furnaces(cx, cz);
+                } else {
+                    self.furnaces.loaded_chunks.insert((cx, cz));
+                }
             }
             Event::Joined { handle, join } => self.join(handle, *join),
             Event::Packet { id, packet } => self.packet(id, packet),

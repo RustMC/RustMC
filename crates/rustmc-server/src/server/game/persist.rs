@@ -16,10 +16,24 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use super::{Game, Player};
 use crate::chunk_adapter::{OVERWORLD_MIN_Y, StateKind};
 use crate::net::identity::{GameProfile, uuid_text};
+use crate::server::connection::ConnectionId;
 use crate::server::connection::Event;
 use crate::server::log;
 use crate::server::world::column::MAX_Y;
 use crate::storage::container_journal::ContainerEdit;
+use crate::storage::containers::container_tag;
+use crate::storage::furnaces::furnace_tag;
+
+/// A block position.
+type BlockPos = (i32, i32, i32);
+
+/// What changed this tick and goes into the container journal at its end.
+#[derive(Debug, Default)]
+pub(super) struct JournalWork {
+    containers: BTreeSet<BlockPos>,
+    furnaces: BTreeSet<BlockPos>,
+    players: BTreeSet<ConnectionId>,
+}
 use crate::storage::journal::BlockEdit;
 use crate::storage::players::PlayerData;
 use crate::storage::world_files::{BlockEntitySaveView, LevelData, StorageError};
@@ -39,8 +53,7 @@ impl Game {
             .iter()
             .map(|edit| (edit.x.div_euclid(16), edit.z.div_euclid(16)))
             .collect();
-        for edit in container_edits {
-            let pos = edit.pos();
+        for pos in container_edits.iter().filter_map(ContainerEdit::pos) {
             changed.insert((pos.0.div_euclid(16), pos.2.div_euclid(16)));
         }
         self.load(changed.iter().copied(), events, &mut later);
@@ -123,13 +136,82 @@ impl Game {
         best.map_or(self.spawn, |(_, position)| position)
     }
 
-    /// Makes this tick's journaled edits durable.
-    pub(super) fn sync_journal(&mut self) {
-        if let Err(error) = self.journal.sync() {
-            log::event("journal_sync_failed", &[("error", &error)]);
+    /// Notes that a chest or barrel changed this tick, and the player who
+    /// changed it, if one did.
+    pub(super) fn note_container_change(&mut self, pos: BlockPos, actor: Option<ConnectionId>) {
+        self.store.mark_dirty(pos.0, pos.2);
+        self.journal_work.containers.insert(pos);
+        self.journal_work.players.extend(actor);
+    }
+
+    /// Notes that a player changed a furnace this tick, or that it was broken.
+    pub(super) fn note_furnace_change(&mut self, pos: BlockPos, actor: Option<ConnectionId>) {
+        self.store.mark_dirty(pos.0, pos.2);
+        self.journal_work.furnaces.insert(pos);
+        self.journal_work.players.extend(actor);
+    }
+
+    /// Writes this tick's container changes and the files of the players who
+    /// made them, once each.
+    fn write_container_journal(&mut self) -> Result<(), String> {
+        let work = std::mem::take(&mut self.journal_work);
+        let mut edits = Vec::new();
+        for pos in work.containers {
+            edits.push(match self.containers.blocks.get(&pos) {
+                Some(data) => ContainerEdit::Set {
+                    pos,
+                    tag: container_tag(pos, data),
+                },
+                None => ContainerEdit::Remove { pos },
+            });
         }
-        if let Err(error) = self.container_journal.sync() {
-            log::event("container_journal_sync_failed", &[("error", &error)]);
+        for pos in work.furnaces {
+            edits.push(match self.furnaces.blocks.get(&pos) {
+                Some(data) => ContainerEdit::Set {
+                    pos,
+                    tag: furnace_tag(pos, data),
+                },
+                None => ContainerEdit::Remove { pos },
+            });
+        }
+        for id in work.players {
+            let Some(player) = self.players.get(&id) else {
+                continue;
+            };
+            let tag = self
+                .source
+                .files
+                .player_file(&player.profile.uuid, &self.player_data(player))
+                .map_err(|error| error.to_string())?;
+            edits.push(ContainerEdit::Player {
+                uuid: player.profile.uuid,
+                tag,
+            });
+        }
+        for edit in &edits {
+            self.container_journal
+                .append(edit)
+                .map_err(|error| error.to_string())?;
+        }
+        Ok(())
+    }
+
+    /// Makes this tick's journaled edits durable. Containers and players go
+    /// first: if the server stops between the two, an item may be lost, but
+    /// never doubled. When a journal fails, everything is saved at once.
+    pub(super) fn sync_journal(&mut self) {
+        let containers = self.write_container_journal().and_then(|()| {
+            self.container_journal
+                .sync()
+                .map_err(|error| error.to_string())
+        });
+        let blocks = self.journal.sync().map_err(|error| error.to_string());
+        if let Err(error) = containers.and(blocks) {
+            log::event(
+                "journal_sync_failed",
+                &[("error", &error), ("effect", &"saving now")],
+            );
+            self.save_all();
         }
     }
 
@@ -197,8 +279,9 @@ impl Game {
     }
 
     /// Saves one player's state; `false` when it could not be written.
-    pub(super) fn save_player(&self, player: &Player) -> bool {
-        let data = PlayerData {
+    /// The state of `player` as it is saved.
+    pub(super) fn player_data(&self, player: &Player) -> PlayerData {
+        PlayerData {
             position: player.position,
             yaw: player.yaw,
             pitch: player.pitch,
@@ -210,7 +293,11 @@ impl Game {
             saturation: player.health.saturation,
             inventory: player.inventory.clone(),
             kept: player.kept.clone(),
-        };
+        }
+    }
+
+    pub(super) fn save_player(&self, player: &Player) -> bool {
+        let data = self.player_data(player);
         match self.source.files.save_player(&player.profile.uuid, &data) {
             Ok(()) => true,
             Err(error) => {

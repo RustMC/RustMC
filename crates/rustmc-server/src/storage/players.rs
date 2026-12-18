@@ -197,6 +197,18 @@ impl WorldFiles {
     /// (experience, effects and so on) are kept; a damaged existing file is
     /// an error rather than being overwritten.
     pub fn save_player(&self, uuid: &[u8; 16], player: &PlayerData) -> Result<(), StorageError> {
+        let tag = self.player_file(uuid, player)?;
+        self.write_player_file(uuid, &tag)
+    }
+
+    /// Writes a whole player file, as [`Self::player_file`] made it.
+    pub fn write_player_file(&self, uuid: &[u8; 16], tag: &Tag) -> Result<(), StorageError> {
+        write_gzip_nbt(&self.player_path(uuid), tag)
+    }
+
+    /// The whole player file with `player`'s state in it, keeping what the
+    /// file already holds that RustMC does not model.
+    pub fn player_file(&self, uuid: &[u8; 16], player: &PlayerData) -> Result<Tag, StorageError> {
         let path = self.player_path(uuid);
         let mut tags = match read_gzip_nbt(&path)? {
             Some(Tag::Compound(tags)) => tags,
@@ -243,7 +255,7 @@ impl WorldFiles {
             return Err(StorageError::Malformed(path, "player"));
         };
         tags.extend(modelled);
-        write_gzip_nbt(&path, &Tag::Compound(tags))
+        Ok(Tag::Compound(tags))
     }
 }
 

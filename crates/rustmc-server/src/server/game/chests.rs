@@ -41,9 +41,7 @@ use crate::server::join::GameMode;
 use crate::server::placement;
 use crate::server::world::view::chunk_of;
 use crate::storage::container_journal::ContainerEdit;
-use crate::storage::containers::{
-    CONTAINER_SLOTS, ContainerData, container_tag, read_container_entity,
-};
+use crate::storage::containers::{CONTAINER_SLOTS, ContainerData, read_container_entity};
 use crate::vanilla::feature::BlockTags;
 use crate::world::container::{Facts, Layout, PLAYER_STORAGE, Window};
 use crate::world::inventory::OFF_HAND_SLOT;
@@ -286,13 +284,15 @@ impl Game {
         if self.containers.loaded_chunks.contains(&(cx, cz)) {
             return;
         }
-        self.containers.loaded_chunks.insert((cx, cz));
         match self
             .source
             .files
             .load_chunk_containers(cx, cz, |item| self.items.max_stack(item))
         {
             Ok(loaded) => {
+                // Only a read that worked counts: a failed one is tried again
+                // instead of saving the chunk without its contents.
+                self.containers.loaded_chunks.insert((cx, cz));
                 for (pos, data) in loaded {
                     // Keep any entry already loaded (e.g. replayed from journal).
                     self.containers.blocks.entry(pos).or_insert(data);
@@ -310,10 +310,18 @@ impl Game {
     /// Replays recovered container and furnace journal edits on startup.
     pub(super) fn replay_container_edits(&mut self, edits: &[ContainerEdit]) {
         for edit in edits {
+            if let ContainerEdit::Player { uuid, tag } = edit {
+                if let Err(error) = self.source.files.write_player_file(uuid, tag) {
+                    crate::server::log::event("player_recovery_failed", &[("error", &error)]);
+                }
+                continue;
+            }
             if self.replay_furnace_edit(edit) {
                 continue;
             }
-            let pos = edit.pos();
+            let Some(pos) = edit.pos() else {
+                continue;
+            };
             self.ensure_chunk_containers(pos.0.div_euclid(16), pos.2.div_euclid(16));
             match edit {
                 ContainerEdit::Set { pos, tag } => {
@@ -328,6 +336,7 @@ impl Game {
                     self.containers.blocks.remove(pos);
                     self.store.mark_dirty(pos.0, pos.2);
                 }
+                ContainerEdit::Player { .. } => {}
             }
         }
     }
@@ -699,7 +708,7 @@ impl Game {
             }
         }
         for bpos in touched_blocks {
-            self.record_container_change(bpos);
+            self.note_container_change(bpos, Some(id));
         }
 
         // Apply player inventory storage & off-hand changes.
@@ -765,19 +774,6 @@ impl Game {
         }
     }
 
-    fn record_container_change(&mut self, pos: (i32, i32, i32)) {
-        self.store.mark_dirty(pos.0, pos.2);
-        if let Some(data) = self.containers.blocks.get(&pos) {
-            let edit = ContainerEdit::Set {
-                pos,
-                tag: container_tag(pos, data),
-            };
-            if let Err(error) = self.container_journal.append(&edit) {
-                crate::server::log::event("container_journal_failed", &[("error", &error)]);
-            }
-        }
-    }
-
     pub(super) fn container_block_intact(&self, open: &OpenContainer) -> bool {
         let matches_block = |pos: (i32, i32, i32)| {
             self.store
@@ -819,13 +815,7 @@ impl Game {
         }
         self.ensure_chunk_containers(pos.0.div_euclid(16), pos.2.div_euclid(16));
         if let Some(data) = self.containers.blocks.remove(&pos) {
-            self.store.mark_dirty(pos.0, pos.2);
-            if let Err(error) = self
-                .container_journal
-                .append(&ContainerEdit::Remove { pos })
-            {
-                crate::server::log::event("container_journal_failed", &[("error", &error)]);
-            }
+            self.note_container_change(pos, None);
             for stack in data.slots.into_iter().flatten() {
                 self.spawn_item(stack, pos);
             }
