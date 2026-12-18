@@ -43,9 +43,7 @@ use crate::server::connection::{ConnectionId, Outgoing};
 use crate::server::items::ItemTable;
 use crate::server::join::GameMode;
 use crate::storage::container_journal::ContainerEdit;
-use crate::storage::furnaces::{
-    FURNACE_SLOTS, FurnaceData, furnace_kind_from_id, furnace_tag, read_furnace_entity,
-};
+use crate::storage::furnaces::{FURNACE_SLOTS, FurnaceData, furnace_tag, read_furnace_entity};
 use crate::world::container::{Facts, FurnaceFacts, Layout, PLAYER_STORAGE, Window};
 use crate::world::inventory::OFF_HAND_SLOT;
 
@@ -77,26 +75,6 @@ pub(super) struct OpenFurnace {
     pub block_name: String,
     /// Last 4 `Set Container Data` values sent to this viewer.
     pub last_data: [i16; 4],
-}
-
-/// Maps a furnace block name to `(kind, menu_type, title_key)`.
-pub(super) fn classify_furnace_block(
-    base: &str,
-) -> Option<(FurnaceKind, &'static str, &'static str)> {
-    match base {
-        "minecraft:furnace" => Some((
-            FurnaceKind::Furnace,
-            "minecraft:furnace",
-            "container.furnace",
-        )),
-        "minecraft:smoker" => Some((FurnaceKind::Smoking, "minecraft:smoker", "container.smoker")),
-        "minecraft:blast_furnace" => Some((
-            FurnaceKind::Blasting,
-            "minecraft:blast_furnace",
-            "container.blast_furnace",
-        )),
-        _ => None,
-    }
 }
 
 /// Clientbound `Set Container Data` packet (window property update).
@@ -150,8 +128,10 @@ pub(crate) fn step_furnace(
         && can_burn.is_some()
         && let Some(fuel_stack) = &data.slots[FUEL_SLOT]
     {
-        let burn = recipes.map_or(0, |r| r.fuels.ticks_for(data.kind, fuel_stack.item()));
-        if burn > 0 {
+        let fuel = recipes.and_then(|r| r.fuels.burn(data.kind, fuel_stack.item()));
+        if let Some(fuel) = fuel {
+            let burn = fuel.ticks;
+            data.speed_multiplier = fuel.speed;
             let is_lava_bucket = fuel_stack.item() == "minecraft:lava_bucket";
             if let Some(stack) = data.slots[FUEL_SLOT].take()
                 && let Ok((_, rest)) = stack.split(1)
@@ -260,7 +240,7 @@ fn current_smelt_target(
         (
             recipe.name.clone(),
             recipe.result_id.clone(),
-            recipe.cooking_time(data.kind),
+            recipe.cooking_time(recipes.fuels.speed(data.kind)),
         )
     })
 }
@@ -274,7 +254,7 @@ fn next_cooking_total(data: &FurnaceData, recipes: Option<&Recipes>) -> u16 {
     };
     recipes
         .smelt(data.kind, input.item())
-        .map_or(0, |r| r.cooking_time(data.kind))
+        .map_or(0, |r| r.cooking_time(recipes.fuels.speed(data.kind)))
 }
 
 impl Game {
@@ -356,10 +336,10 @@ impl Game {
         sequence: u32,
         base: &str,
     ) -> bool {
-        let Some((kind, menu_name, title_key)) = classify_furnace_block(base) else {
+        let Some(kind) = FurnaceKind::from_block(base) else {
             return false;
         };
-        let Some(menu_id) = self.ids.menu_id(menu_name) else {
+        let Some(menu_id) = self.ids.menu_id(kind.block_id()) else {
             return false;
         };
 
@@ -394,7 +374,9 @@ impl Game {
         player.open_window = Some(window);
 
         player.handle.send(Outgoing::Packet(open_screen_packet(
-            window_id, menu_id, title_key,
+            window_id,
+            menu_id,
+            &kind.title(),
         )));
         player
             .handle
@@ -584,7 +566,7 @@ impl Game {
                 continue;
             };
             let (base, _) = split_state(state_str);
-            if furnace_kind_from_id(base).is_none() {
+            if FurnaceKind::from_block(base).is_none() {
                 continue;
             }
             let Some(data) = self.furnaces.blocks.get_mut(&pos) else {
@@ -627,7 +609,7 @@ impl Game {
             return;
         };
         let (base, props) = split_state(&state_str);
-        if classify_furnace_block(base).is_none() {
+        if FurnaceKind::from_block(base).is_none() {
             return;
         }
         let lit_str = if lit { "true" } else { "false" };
@@ -713,7 +695,7 @@ impl Game {
             return;
         };
         let (base, _) = split_state(&old_name);
-        if classify_furnace_block(base).is_none() {
+        if FurnaceKind::from_block(base).is_none() {
             return;
         }
         let viewers: Vec<ConnectionId> = self
@@ -757,10 +739,11 @@ mod tests {
     fn test_recipes() -> Recipes {
         let mut r = Recipes {
             // The official `coals` tag; the other fuels used here need no tag.
-            fuels: crate::recipes::fuels::FuelTable::from_tags(|tag| match tag {
-                "coals" => vec!["minecraft:coal".to_owned()],
-                _ => Vec::new(),
-            }),
+            fuels: crate::recipes::fuels::FuelTable::for_tests(&[
+                ("minecraft:coal", 1_600),
+                ("minecraft:stick", 100),
+                ("minecraft:lava_bucket", 20_000),
+            ]),
             ..Recipes::default()
         };
         let make = |name: &str, ing: &str, res: &str| SmeltRecipe {

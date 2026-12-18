@@ -235,14 +235,43 @@ pub enum FurnaceKind {
 }
 
 impl FurnaceKind {
-    /// Speed multiplier applied to both recipe cook time and fuel burn time,
-    /// measured on official 26.3 (`1` for furnace, `2` for smoker & blast furnace).
+    /// All kinds, in the order tables keep them.
+    pub const ALL: [Self; 3] = [Self::Furnace, Self::Blasting, Self::Smoking];
+
+    /// Where the kind is in [`Self::ALL`].
     #[must_use]
-    pub const fn speed_divisor(self) -> u16 {
+    pub const fn index(self) -> usize {
         match self {
-            Self::Furnace => 1,
-            Self::Blasting | Self::Smoking => 2,
+            Self::Furnace => 0,
+            Self::Blasting => 1,
+            Self::Smoking => 2,
         }
+    }
+
+    /// The block, which is also its block entity and menu type.
+    #[must_use]
+    pub const fn block_id(self) -> &'static str {
+        match self {
+            Self::Furnace => "minecraft:furnace",
+            Self::Blasting => "minecraft:blast_furnace",
+            Self::Smoking => "minecraft:smoker",
+        }
+    }
+
+    /// The kind of a block, if it is one.
+    #[must_use]
+    pub fn from_block(block: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.block_id() == block)
+    }
+
+    /// The window title: `container.` and the block's name.
+    #[must_use]
+    pub fn title(self) -> String {
+        let name = self
+            .block_id()
+            .strip_prefix("minecraft:")
+            .unwrap_or(self.block_id());
+        format!("container.{name}")
     }
 }
 
@@ -258,19 +287,17 @@ pub struct SmeltRecipe {
 }
 
 impl SmeltRecipe {
-    /// Effective cooking time in ticks for `kind` (`base_cooking_time / speed_divisor`).
+    /// Ticks to cook at `speed`, at least one.
     #[must_use]
-    pub const fn cooking_time(&self, kind: FurnaceKind) -> u16 {
-        let divisor = kind.speed_divisor();
-        let t = self.base_cooking_time / divisor;
-        if t == 0 { 1 } else { t }
+    pub fn cooking_time(&self, speed: f32) -> u16 {
+        ((f32::from(self.base_cooking_time) / speed) as u16).max(1)
     }
 }
 
 /// Loaded and indexed crafting and smelting recipes.
 #[derive(Debug, Default)]
 pub struct Recipes {
-    /// How long each fuel burns, from the item tags.
+    /// What burns, how long and how fast, from the item reports.
     pub fuels: fuels::FuelTable,
     pub(crate) shaped: Vec<ShapedRecipe>,
     pub(crate) shaped_index: HashMap<ShapedKey, Vec<usize>>,

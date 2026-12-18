@@ -1831,11 +1831,14 @@ Measured side-by-side against the official Java 26.3 server:
 
 ## Fuels and chest lids from the data (18 December 2026)
 
-- **Fuels.** The burn times come from the official item tags (planks, logs that
-  burn, wool, boats, saplings and twenty more), minus `non_flammable_wood`, and
-  a short list of single items. For all 1,658 items this gives the same time as
-  the earlier list of names, except `mangrove_propagule`: the official server
-  burns it for 100 ticks, as its `saplings` tag says, and the list had 0.
+- **Fuels.** Every fuel names its burn time and cooking speed in its item report
+  (`minecraft:cooking_fuel`), as formulas in `context_int_provider` and
+  `context_float_provider` that depend on `predicate/block/fast_cooking`.
+  RustMC works them out for all three blocks. For all 347 fuel items the times
+  equal those an independent script computed from the same files. An earlier
+  version of this branch typed the fuels out and was wrong for 33 items: the
+  mangrove propagule, cushions and wool stairs; the official server burns the
+  propagule for 100 ticks, as the data says.
 - **Chest lids.** Each of the 1,283 blocks was placed above a chest on the
   official server and the chest clicked: it stayed shut under 397 of them. The
   rule in `chests.rs` (full blocks without leaves, glass and a few named ones,

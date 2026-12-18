@@ -22,7 +22,6 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-use super::fuels::FuelTable;
 use super::{
     BookCloningRecipe, BookEntry, BookTarget, CATEGORY_BUILDING, CATEGORY_EQUIPMENT, CATEGORY_MISC,
     CATEGORY_REDSTONE, DyeRecipe, FireworkRocketRecipe, FireworkStarFadeRecipe, FireworkStarRecipe,
@@ -103,12 +102,6 @@ impl Recipes {
             ));
         }
 
-        recipes.fuels = FuelTable::from_tags(|tag| {
-            let mut items = BTreeSet::new();
-            // A tag the data does not have holds no fuel.
-            let _ = loader.add_item(&format!("#minecraft:{tag}"), &mut items, 0);
-            items.into_iter().collect()
-        });
         recipes.build_indices();
         Ok(recipes)
     }

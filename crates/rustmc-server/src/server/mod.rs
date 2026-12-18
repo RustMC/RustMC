@@ -175,6 +175,26 @@ pub fn run(
         );
         None
     };
+    let mut recipes = recipes;
+    if let Some(recipes) = recipes.as_mut() {
+        if config
+            .loot_data
+            .join("minecraft")
+            .join("context_int_provider")
+            .is_dir()
+        {
+            recipes.fuels = crate::recipes::fuels::FuelTable::load(&config.loot_data, &items)
+                .map_err(|error| ServerError::Registry(error.to_string()))?;
+        } else {
+            log::event(
+                "fuels_missing",
+                &[
+                    ("path", &config.loot_data.display()),
+                    ("effect", &"nothing burns in furnaces"),
+                ],
+            );
+        }
+    }
     let ops =
         ops::Ops::load(&config.ops_file).map_err(|error| ServerError::Ops(error.to_string()))?;
     let tags_root = config.loot_data.parent().unwrap_or(&config.worldgen_data);

@@ -9,7 +9,8 @@ use crate::storage::journal::{BlockEdit, Journal};
 /// How long to wait for what a click causes, and for a button to release;
 /// generous, because the tests share a busy machine.
 const REACTION_MS: u64 = 300;
-const RELEASE_MS: u64 = 1_800;
+/// Longest wait for something that comes later, such as a button release.
+const WAIT_LIMIT: Duration = Duration::from_secs(10);
 
 fn switch_registry_table() -> (String, std::collections::HashMap<String, u32>) {
     use crate::world::{Biome, Block};
@@ -175,6 +176,20 @@ fn use_block(client: &mut Client, pos: (i32, i32, i32), face: u32, sequence: u32
         sequence,
     });
     client.send(play::serverbound::USE_ITEM_ON, &body);
+}
+
+/// Reads packets until one satisfies `wanted`, for at most [`WAIT_LIMIT`].
+fn wait_for(client: &mut Client, wanted: impl Fn(&Packet) -> bool) -> bool {
+    let deadline = std::time::Instant::now() + WAIT_LIMIT;
+    while std::time::Instant::now() < deadline {
+        if collect_for(client, Duration::from_millis(REACTION_MS))
+            .iter()
+            .any(&wanted)
+        {
+            return true;
+        }
+    }
+    false
 }
 
 fn collect_for(client: &mut Client, duration: Duration) -> Vec<Packet> {
@@ -402,25 +417,24 @@ fn doors_gates_levers_buttons_and_sneak_match_official_packets() {
             .filter(|p| p.id == play::clientbound::SOUND)
             .any(|p| decode_sound_id_and_pitch(&p.body) == (1602, 1.0))
     );
-    // Wait past 20 ticks (~1.0s) for automatic release.
-    let a_off = collect_for(&mut actor, Duration::from_millis(RELEASE_MS));
-    let o_off = collect_for(&mut obs, Duration::from_millis(RELEASE_MS));
+    // The release comes 20 ticks later; on a busy machine ticks take longer,
+    // so both clients are read until it arrived, for at most the limit.
+    let released_sound = |p: &Packet| {
+        p.id == play::clientbound::SOUND && decode_sound_id_and_pitch(&p.body) == (1601, 1.0)
+    };
+    let released_block = |p: &Packet| {
+        p.id == play::clientbound::BLOCK_UPDATE && {
+            let (pos, state) = decode_block_update(&p.body);
+            pos == button_pos
+                && state == ids["minecraft:stone_button[face=floor,facing=north,powered=false]"]
+        }
+    };
     assert!(
-        a_on.iter()
-            .chain(&a_off)
-            .filter(|p| p.id == play::clientbound::SOUND)
-            .any(|p| decode_sound_id_and_pitch(&p.body) == (1601, 1.0)),
+        a_on.iter().any(released_sound) || wait_for(&mut actor, released_sound),
         "actor must hear stone button release"
     );
     assert!(
-        o_on.iter()
-            .chain(&o_off)
-            .filter(|p| p.id == play::clientbound::BLOCK_UPDATE)
-            .map(|p| decode_block_update(&p.body))
-            .any(|(pos, st)| {
-                pos == button_pos
-                    && st == ids["minecraft:stone_button[face=floor,facing=north,powered=false]"]
-            }),
+        o_on.iter().any(released_block) || wait_for(&mut obs, released_block),
         "observer must see stone button release"
     );
 

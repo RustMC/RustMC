@@ -28,28 +28,9 @@ use crate::recipes::FurnaceKind;
 /// (`0` input, `1` fuel, `2` output).
 pub const FURNACE_SLOTS: usize = 3;
 
-/// Maps a block entity `id` to its [`FurnaceKind`].
-pub fn furnace_kind_from_id(id: &str) -> Option<FurnaceKind> {
-    match id {
-        "minecraft:furnace" => Some(FurnaceKind::Furnace),
-        "minecraft:smoker" => Some(FurnaceKind::Smoking),
-        "minecraft:blast_furnace" => Some(FurnaceKind::Blasting),
-        _ => None,
-    }
-}
-
-/// Official 26.3 block entity `id` for `kind`.
-pub const fn furnace_entity_id(kind: FurnaceKind) -> &'static str {
-    match kind {
-        FurnaceKind::Furnace => "minecraft:furnace",
-        FurnaceKind::Smoking => "minecraft:smoker",
-        FurnaceKind::Blasting => "minecraft:blast_furnace",
-    }
-}
-
 /// Whether `id` is a furnace, smoker, or blast furnace block entity.
 pub fn is_furnace_entity_id(id: &str) -> bool {
-    furnace_kind_from_id(id).is_some()
+    FurnaceKind::from_block(id).is_some()
 }
 
 /// Persistent state of one furnace, smoker, or blast furnace block entity.
@@ -62,6 +43,8 @@ pub struct FurnaceData {
     pub lit_total_time: u16,
     pub cooking_time_spent: u16,
     pub cooking_total_time: u16,
+    /// How fast the fuel that burns now cooks.
+    pub speed_multiplier: f32,
     /// Recipe id -> count smelted (official `RecipesUsed` map).
     pub recipes_used: BTreeMap<String, i32>,
     /// Unreadable item stacks kept untouched until their slot is filled.
@@ -79,6 +62,7 @@ impl FurnaceData {
             lit_total_time: 0,
             cooking_time_spent: 0,
             cooking_total_time: 0,
+            speed_multiplier: 1.0,
             recipes_used: BTreeMap::new(),
             kept: Vec::new(),
             extra: BTreeMap::new(),
@@ -114,7 +98,7 @@ pub fn read_furnace_entity(
         return None;
     };
     let id = fields.get("id").and_then(Tag::as_str)?;
-    let kind = furnace_kind_from_id(id)?;
+    let kind = FurnaceKind::from_block(id)?;
     let x = fields.get("x").and_then(Tag::as_i32)?;
     let y = fields.get("y").and_then(Tag::as_i32)?;
     let z = fields.get("z").and_then(Tag::as_i32)?;
@@ -140,6 +124,9 @@ pub fn read_furnace_entity(
                 }),
             }
         }
+    }
+    if let Some(Tag::Float(speed)) = fields.get("speed_multiplier") {
+        data.speed_multiplier = *speed;
     }
     if let Some(Tag::Compound(used)) = fields.get("RecipesUsed") {
         for (recipe, val) in used {
@@ -193,7 +180,7 @@ pub fn furnace_tag((x, y, z): (i32, i32, i32), data: &FurnaceData) -> Tag {
     let mut fields = data.extra.clone();
     fields.insert(
         "id".to_owned(),
-        Tag::String(furnace_entity_id(data.kind).to_owned()),
+        Tag::String(data.kind.block_id().to_owned()),
     );
     fields.insert("x".to_owned(), Tag::Int(x));
     fields.insert("y".to_owned(), Tag::Int(y));
@@ -217,7 +204,7 @@ pub fn furnace_tag((x, y, z): (i32, i32, i32), data: &FurnaceData) -> Tag {
     );
     fields.insert(
         "speed_multiplier".to_owned(),
-        Tag::Float(f32::from(data.kind.speed_divisor())),
+        Tag::Float(data.speed_multiplier),
     );
     let mut items = Vec::new();
     for (slot, stack) in data.slots.iter().enumerate() {
@@ -285,6 +272,7 @@ mod tests {
     #[test]
     fn round_trips_26_3_furnace_nbt_fields_and_recipes_used() {
         let mut data = FurnaceData::empty(FurnaceKind::Blasting);
+        data.speed_multiplier = 2.0;
         data.slots[0] = Some(ItemStack::try_new("minecraft:raw_iron", 3, 64).unwrap());
         data.slots[2] = Some(ItemStack::try_new("minecraft:iron_ingot", 1, 64).unwrap());
         data.lit_time_remaining = 750;

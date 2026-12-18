@@ -83,12 +83,37 @@ fn start_furnace_server(
 
     let items = reports_dir.join("minecraft/components/item");
     std::fs::create_dir_all(&items).expect("items");
-    for name in ["coal", "raw_iron", "iron_ingot"] {
+    for name in ["raw_iron", "iron_ingot"] {
         std::fs::write(
             items.join(format!("{name}.json")),
             r#"{"components":{"minecraft:max_stack_size":64}}"#,
         )
         .expect("item");
+    }
+    // Coal burns 1,600 ticks, halved in a blast furnace, as the official data says.
+    std::fs::write(
+        items.join("coal.json"),
+        r#"{"components":{"minecraft:max_stack_size":64,"minecraft:cooking_fuel":{"burn_time":"minecraft:cooking/time_coal","speed_multiplier":"minecraft:cooking/speed_default"}}}"#,
+    )
+    .expect("coal");
+    let data = dir.join("data/minecraft");
+    for (path, text) in [
+        (
+            "context_int_provider/cooking/time_coal.json",
+            r#"{"type":"minecraft:div","left":1600,"right":{"type":"minecraft:conditional","condition":"minecraft:block/fast_cooking","on_false":1,"on_true":2}}"#,
+        ),
+        (
+            "context_float_provider/cooking/speed_default.json",
+            r#"{"type":"minecraft:conditional","condition":"minecraft:block/fast_cooking","on_false":1.0,"on_true":2.0}"#,
+        ),
+        (
+            "predicate/block/fast_cooking.json",
+            r#"{"type":"minecraft:match_block","blocks":["minecraft:smoker","minecraft:blast_furnace"]}"#,
+        ),
+    ] {
+        let file = data.join(path);
+        std::fs::create_dir_all(file.parent().expect("folder")).expect("folder");
+        std::fs::write(file, text).expect("formula");
     }
 
     let recipes_dir = dir.join("data/minecraft/recipe");
@@ -105,14 +130,6 @@ fn start_furnace_server(
         }"#,
     )
     .expect("blast recipe");
-    // Coal is a fuel through the official `coals` item tag.
-    let item_tags = dir.join("data/minecraft/tags/item");
-    std::fs::create_dir_all(&item_tags).expect("item tags");
-    std::fs::write(
-        item_tags.join("coals.json"),
-        r#"{"values":["minecraft:coal"]}"#,
-    )
-    .expect("coals tag");
     // Keep at least one crafting recipe so Recipes::load treats the directory as non-empty.
     std::fs::write(
         recipes_dir.join("dummy_craft.json"),
