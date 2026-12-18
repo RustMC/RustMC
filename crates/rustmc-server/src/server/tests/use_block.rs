@@ -178,20 +178,6 @@ fn use_block(client: &mut Client, pos: (i32, i32, i32), face: u32, sequence: u32
     client.send(play::serverbound::USE_ITEM_ON, &body);
 }
 
-/// Reads packets until one satisfies `wanted`, for at most [`WAIT_LIMIT`].
-fn wait_for(client: &mut Client, wanted: impl Fn(&Packet) -> bool) -> bool {
-    let deadline = std::time::Instant::now() + WAIT_LIMIT;
-    while std::time::Instant::now() < deadline {
-        if collect_for(client, Duration::from_millis(REACTION_MS))
-            .iter()
-            .any(&wanted)
-        {
-            return true;
-        }
-    }
-    false
-}
-
 fn collect_for(client: &mut Client, duration: Duration) -> Vec<Packet> {
     let mut out = Vec::new();
     let deadline = std::time::Instant::now() + duration;
@@ -429,14 +415,18 @@ fn doors_gates_levers_buttons_and_sneak_match_official_packets() {
                 && state == ids["minecraft:stone_button[face=floor,facing=north,powered=false]"]
         }
     };
-    assert!(
-        a_on.iter().any(released_sound) || wait_for(&mut actor, released_sound),
-        "actor must hear stone button release"
-    );
-    assert!(
-        o_on.iter().any(released_block) || wait_for(&mut obs, released_block),
-        "observer must see stone button release"
-    );
+    // Both clients are read in turn, so that neither stops answering
+    // keep-alives while the other is waited for.
+    let mut heard = a_on.iter().any(released_sound);
+    let mut seen = o_on.iter().any(released_block);
+    let deadline = std::time::Instant::now() + WAIT_LIMIT;
+    while !(heard && seen) && std::time::Instant::now() < deadline {
+        let reaction = Duration::from_millis(REACTION_MS);
+        heard |= collect_for(&mut actor, reaction).iter().any(released_sound);
+        seen |= collect_for(&mut obs, reaction).iter().any(released_block);
+    }
+    assert!(heard, "actor must hear stone button release");
+    assert!(seen, "observer must see stone button release");
 
     drop(actor);
     drop(obs);
