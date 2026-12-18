@@ -28,11 +28,10 @@
 use std::collections::{BTreeMap, HashSet};
 
 use super::Game;
-use super::clicks::ClickPacket;
+use super::clicks::{BlockWindowClick, ClickPacket};
 use super::use_block::{prop, split_state, with_props};
 use super::windows::{
-    OpenKind, OpenWindow, PLAYER_OFF_HAND_WINDOW_SLOT, container_content_packet,
-    container_slot_packet, open_screen_packet,
+    OpenKind, OpenWindow, container_content_packet, container_slot_packet, open_screen_packet,
 };
 use crate::item::{ItemStack, default_max_stack};
 use crate::java_packets::play::clientbound;
@@ -41,11 +40,9 @@ use crate::net::framing::Packet;
 use crate::recipes::{FurnaceKind, Recipes};
 use crate::server::connection::{ConnectionId, Outgoing};
 use crate::server::items::ItemTable;
-use crate::server::join::GameMode;
 use crate::storage::container_journal::ContainerEdit;
 use crate::storage::furnaces::{FURNACE_SLOTS, FurnaceData, read_furnace_entity};
-use crate::world::container::{Facts, FurnaceFacts, Layout, PLAYER_STORAGE, Window};
-use crate::world::inventory::OFF_HAND_SLOT;
+use crate::world::container::Layout;
 
 type BlockPos = (i32, i32, i32);
 
@@ -422,45 +419,14 @@ impl Game {
         packet: ClickPacket,
         open: OpenFurnace,
     ) {
-        let Some(player) = self.players.get(&id) else {
+        let block_slots = self.read_furnace_slots(open.pos).to_vec();
+        let Some(BlockWindowClick {
+            before,
+            after,
+            thrown,
+        }) = self.click_block_window(id, &packet, Layout::Furnace, block_slots, Some(open.kind))
+        else {
             return;
-        };
-        if player.game_mode == GameMode::Spectator {
-            self.resync_open_window(id);
-            return;
-        }
-        let mut before = self.read_furnace_slots(open.pos);
-        before.extend(player.read_player_storage());
-        let before_off_hand = player.inventory.get_slot(OFF_HAND_SLOT).cloned();
-
-        let (after, after_off_hand, thrown) = {
-            let Some(player) = self.players.get_mut(&id) else {
-                return;
-            };
-            let items = &self.items;
-            let recipes = self.recipes.as_ref();
-            let kind = open.kind;
-            let worn = |item: &str| items.worn(item).map(|w| w.slot);
-            let fuel_pred = |item: &str| recipes.is_some_and(|r| r.fuels.is_fuel(kind, item));
-            let smelt_pred = |item: &str| recipes.is_some_and(|r| r.smelt(kind, item).is_some());
-            let mut window = Window {
-                layout: Layout::Furnace,
-                slots: before.clone(),
-                hidden_off_hand: before_off_hand.clone(),
-                cursor: player.held.cursor.take(),
-                facts: Facts {
-                    worn: &worn,
-                    creative: player.game_mode == GameMode::Creative,
-                    furnace: Some(FurnaceFacts {
-                        is_fuel: &fuel_pred,
-                        can_smelt: &smelt_pred,
-                    }),
-                },
-                thrown: Vec::new(),
-            };
-            window.click(packet.click, &mut player.held.drag);
-            player.held.cursor = window.cursor;
-            (window.slots, window.hidden_off_hand, window.thrown)
         };
 
         // Apply furnace slot changes.
@@ -493,28 +459,6 @@ impl Game {
                 updated_props = Some(furnace_properties(data));
             }
             self.note_furnace_change(open.pos, Some(id));
-        }
-
-        // Apply player inventory storage & off-hand changes.
-        let off_hand_changed = before_off_hand != after_off_hand;
-        if let Some(player) = self.players.get_mut(&id) {
-            for offset in 0..PLAYER_STORAGE {
-                let slot = FURNACE_SLOTS + offset;
-                if before[slot] != after[slot] {
-                    player.write_player_storage(offset, after[slot].clone());
-                }
-            }
-            if off_hand_changed {
-                let _ = player
-                    .inventory
-                    .set_slot(OFF_HAND_SLOT, after_off_hand.clone());
-                player.send_window_slot(
-                    PLAYER_OFF_HAND_WINDOW_SLOT,
-                    after_off_hand.as_ref(),
-                    &self.ids,
-                    &self.dynamic_ids,
-                );
-            }
         }
 
         self.sync_clicked_open_window(id, &packet, &before, &after);

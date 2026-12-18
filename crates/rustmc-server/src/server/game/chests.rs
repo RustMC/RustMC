@@ -26,25 +26,22 @@ use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
 use super::Game;
-use super::clicks::ClickPacket;
+use super::clicks::{BlockWindowClick, ClickPacket};
 use super::use_block::{block_centre, prop, split_state, with_props};
 use super::windows::{
-    OpenKind, OpenWindow, PLAYER_OFF_HAND_WINDOW_SLOT, container_content_packet,
-    container_slot_packet, open_screen_packet,
+    OpenKind, OpenWindow, container_content_packet, container_slot_packet, open_screen_packet,
 };
 use crate::item::ItemStack;
 use crate::java_packets::play::clientbound;
 use crate::java_wire::{pack_block_position, put_varint};
 use crate::net::framing::Packet;
 use crate::server::connection::{ConnectionId, Outgoing};
-use crate::server::join::GameMode;
 use crate::server::placement;
 use crate::server::world::view::chunk_of;
 use crate::storage::container_journal::ContainerEdit;
 use crate::storage::containers::{CONTAINER_SLOTS, ContainerData, read_container_entity};
 use crate::vanilla::feature::BlockTags;
-use crate::world::container::{Facts, Layout, PLAYER_STORAGE, Window};
-use crate::world::inventory::OFF_HAND_SLOT;
+use crate::world::container::Layout;
 
 /// `Block Event` action id 1: number of players viewing a chest.
 const CHEST_VIEWER_EVENT: u8 = 1;
@@ -586,39 +583,16 @@ impl Game {
         packet: ClickPacket,
         open: OpenContainer,
     ) {
-        let Some(player) = self.players.get(&id) else {
-            return;
-        };
-        if player.game_mode == GameMode::Spectator {
-            self.resync_open_window(id);
-            return;
-        }
         let chest_size = open.chest_slots();
-        let mut before = self.read_container_slots(&open);
-        before.extend(player.read_player_storage());
-        let before_off_hand = player.inventory.get_slot(OFF_HAND_SLOT).cloned();
-
-        let (after, after_off_hand, thrown) = {
-            let Some(player) = self.players.get_mut(&id) else {
-                return;
-            };
-            let items = &self.items;
-            let worn = |item: &str| items.worn(item).map(|w| w.slot);
-            let mut window = Window {
-                layout: Layout::Chest(chest_size),
-                slots: before.clone(),
-                hidden_off_hand: before_off_hand.clone(),
-                cursor: player.held.cursor.take(),
-                facts: Facts {
-                    worn: &worn,
-                    creative: player.game_mode == GameMode::Creative,
-                    furnace: None,
-                },
-                thrown: Vec::new(),
-            };
-            window.click(packet.click, &mut player.held.drag);
-            player.held.cursor = window.cursor;
-            (window.slots, window.hidden_off_hand, window.thrown)
+        let block_slots = self.read_container_slots(&open);
+        let layout = Layout::Chest(chest_size);
+        let Some(BlockWindowClick {
+            before,
+            after,
+            thrown,
+        }) = self.click_block_window(id, &packet, layout, block_slots, None)
+        else {
+            return;
         };
 
         // Apply container slot changes and collect blocks modified.
@@ -643,28 +617,6 @@ impl Game {
         }
         for bpos in touched_blocks {
             self.note_container_change(bpos, Some(id));
-        }
-
-        // Apply player inventory storage & off-hand changes.
-        let off_hand_changed = before_off_hand != after_off_hand;
-        if let Some(player) = self.players.get_mut(&id) {
-            for offset in 0..PLAYER_STORAGE {
-                let slot = chest_size + offset;
-                if before[slot] != after[slot] {
-                    player.write_player_storage(offset, after[slot].clone());
-                }
-            }
-            if off_hand_changed {
-                let _ = player
-                    .inventory
-                    .set_slot(OFF_HAND_SLOT, after_off_hand.clone());
-                player.send_window_slot(
-                    PLAYER_OFF_HAND_WINDOW_SLOT,
-                    after_off_hand.as_ref(),
-                    &self.ids,
-                    &self.dynamic_ids,
-                );
-            }
         }
 
         // Sync the clicking player.

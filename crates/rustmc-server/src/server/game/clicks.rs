@@ -5,8 +5,9 @@
 //! Done: Click Container for the player inventory with every click mode,
 //! 2x2 crafting output and ingredient consumption, returning the grid and the
 //! cursor when the window closes, the drop keys, the off-hand key, and putting
-//! armor on by using it.
-//! Not done: other windows, equip sounds.
+//! armor on by using it; the part of a chest or furnace window click that is
+//! the same for both (running it and applying the player's side).
+//! Not done: equip sounds.
 //!
 //! Sources: minecraft.wiki `Java Edition protocol/Packets` (Click Container,
 //! Close Container, Use Item, Player Action) and `Java Edition protocol/Slot
@@ -15,14 +16,18 @@
 
 use super::crafting::{CraftingGrid, OUTPUT_SLOT, apply_crafting_click};
 use super::inventory::PLAYER_WINDOW;
+use super::windows::PLAYER_OFF_HAND_WINDOW_SLOT;
 use super::{Game, Player, reason};
 use crate::item::ItemStack;
 use crate::java_wire::{read_i16_be, read_varint};
+use crate::recipes::FurnaceKind;
 use crate::recipes::Recipes;
 use crate::server::connection::ConnectionId;
 use crate::server::items::ItemTable;
 use crate::server::join::GameMode;
-use crate::world::container::{Click, Drag, EquipmentSlot, Facts, Layout, Window};
+use crate::world::container::{
+    Click, Drag, EquipmentSlot, Facts, FurnaceFacts, Layout, PLAYER_STORAGE, Window,
+};
 use crate::world::inventory::{
     CHEST_SLOT, FEET_SLOT, HEAD_SLOT, LEGS_SLOT, OFF_HAND_SLOT, PlayerInventory,
     WINDOW_GRID as GRID,
@@ -442,6 +447,88 @@ impl Game {
             player.sync_changed_slots(before, &self.ids, &self.dynamic_ids);
         }
         Ok(())
+    }
+}
+
+/// What one click in an open block window did: the window's slots, block
+/// slots first and then the player's storage, before and after it, and the
+/// stacks it threw.
+pub(super) struct BlockWindowClick {
+    pub before: Vec<Option<ItemStack>>,
+    pub after: Vec<Option<ItemStack>>,
+    pub thrown: Vec<ItemStack>,
+}
+
+impl Game {
+    /// Runs one click in a chest or furnace window whose own slots hold
+    /// `block_slots`, and applies its effect on the player's storage and off
+    /// hand. Returns `None` when the click is refused (spectators).
+    pub(super) fn click_block_window(
+        &mut self,
+        id: ConnectionId,
+        packet: &ClickPacket,
+        layout: Layout,
+        mut block_slots: Vec<Option<ItemStack>>,
+        furnace: Option<FurnaceKind>,
+    ) -> Option<BlockWindowClick> {
+        let player = self.players.get_mut(&id)?;
+        if player.game_mode == GameMode::Spectator {
+            self.resync_open_window(id);
+            return None;
+        }
+        let block_len = block_slots.len();
+        block_slots.extend(player.read_player_storage());
+        let before = block_slots;
+        let before_off_hand = player.inventory.get_slot(OFF_HAND_SLOT).cloned();
+        let items = &self.items;
+        let recipes = self.recipes.as_ref();
+        let worn = |item: &str| items.worn(item).map(|w| w.slot);
+        let is_fuel = |item: &str| {
+            furnace.is_some_and(|kind| recipes.is_some_and(|r| r.fuels.is_fuel(kind, item)))
+        };
+        let can_smelt = |item: &str| {
+            furnace.is_some_and(|kind| recipes.is_some_and(|r| r.smelt(kind, item).is_some()))
+        };
+        let mut window = Window {
+            layout,
+            slots: before.clone(),
+            hidden_off_hand: before_off_hand.clone(),
+            cursor: player.held.cursor.take(),
+            facts: Facts {
+                worn: &worn,
+                creative: player.game_mode == GameMode::Creative,
+                furnace: furnace.map(|_| FurnaceFacts {
+                    is_fuel: &is_fuel,
+                    can_smelt: &can_smelt,
+                }),
+            },
+            thrown: Vec::new(),
+        };
+        window.click(packet.click, &mut player.held.drag);
+        player.held.cursor = window.cursor;
+        let after = window.slots;
+        for offset in 0..PLAYER_STORAGE {
+            let slot = block_len + offset;
+            if before[slot] != after[slot] {
+                player.write_player_storage(offset, after[slot].clone());
+            }
+        }
+        if before_off_hand != window.hidden_off_hand {
+            let _ = player
+                .inventory
+                .set_slot(OFF_HAND_SLOT, window.hidden_off_hand.clone());
+            player.send_window_slot(
+                PLAYER_OFF_HAND_WINDOW_SLOT,
+                window.hidden_off_hand.as_ref(),
+                &self.ids,
+                &self.dynamic_ids,
+            );
+        }
+        Some(BlockWindowClick {
+            before,
+            after,
+            thrown: window.thrown,
+        })
     }
 }
 
