@@ -330,15 +330,14 @@ impl Game {
         }
         // Block edits on damaged columns exist only in the block journal;
         // containers are always in their chunks after a complete save.
-        if complete && !self.store.has_journal_only_edits() {
-            if let Err(error) = self.journal.reset() {
-                log::event("journal_reset_failed", &[("error", &error)]);
-            }
+        if complete
+            && !self.store.has_journal_only_edits()
+            && let Err(error) = self.journal.reset()
+        {
+            log::event("journal_reset_failed", &[("error", &error)]);
         }
-        if complete {
-            if let Err(error) = self.container_journal.reset() {
-                log::event("container_journal_reset_failed", &[("error", &error)]);
-            }
+        if complete && let Err(error) = self.container_journal.reset() {
+            log::event("container_journal_reset_failed", &[("error", &error)]);
         }
         log::event(
             "world_saved",
