@@ -6,6 +6,9 @@
 //! Done: NBT reading and writing, region reading. Not done: see submodules.
 
 pub mod chunk;
+pub mod container_journal;
+pub mod containers;
+pub mod furnaces;
 pub mod items;
 pub mod journal;
 pub mod nbt;

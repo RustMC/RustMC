@@ -5,14 +5,14 @@
 //! request that is checked, applied, journaled and broadcast, or refused and
 //! corrected on that client.
 //! Done: creative inventory slots and the held hotbar slot; breaking
-//! (instantly in creative, on finished digging in survival); placing the held
-//! block item against the clicked face of an existing block into air, within
-//! reach and not inside a player; survival placement uses up the item; Block Update to every
-//! player who has the chunk and Block Changed Ack to the actor.
-//! Not done: dig times and tool rules (survival basics phase), placement
-//! states such as stair facing (the block's default state is placed),
-//! replacing grass and other replaceable blocks, items that place a block of
-//! another name, and a check that
+//! (instantly in creative, on finished digging in survival, removing both
+//! halves of two-part blocks with one survival drop); placing the held
+//! block item with vanilla single-block and two-part states (`placement`),
+//! replacing `#minecraft:replaceable` blocks and merging slabs, within reach
+//! and not inside a player; survival placement uses up one item; Block Update
+//! to every player who has the chunk and Block Changed Ack to the actor.
+//! Not done: dig times and tool rules (survival basics phase), neighbour
+//! connections (`placement`), and a check that
 //! nothing stands between the player and the block: a modified client can act
 //! through walls within reach.
 //!
@@ -31,6 +31,7 @@ use crate::java_wire::{pack_block_position, put_varint, read_i16_be};
 use crate::net::framing::Packet;
 use crate::server::connection::{ConnectionId, Outgoing};
 use crate::server::join::GameMode;
+use crate::server::placement::{self, BlockPos, Face, PlacementRequest};
 use crate::server::world::view::chunk_of;
 use crate::storage::journal::BlockEdit;
 use crate::world::inventory::{CreativeChange, HOTBAR_SLOTS, OFF_HAND_SLOT};
@@ -57,6 +58,7 @@ pub const MALFORMED: &str = "Invalid packet";
 
 /// The block next to `pos` across `face` (0 down, 1 up, 2 north, 3 south,
 /// 4 west, 5 east).
+#[cfg(test)]
 fn neighbour((x, y, z): (i32, i32, i32), face: u32) -> Option<(i32, i32, i32)> {
     Some(match face {
         0 => (x, y - 1, z),
@@ -206,12 +208,27 @@ impl Game {
         let allowed = within_reach(player.position, player.game_mode, action.pos)
             && current.is_some_and(|state| self.source.tables.kind(state) != Some(StateKind::Air));
         let survival = player.game_mode == GameMode::Survival;
+        let partner = if allowed && let Some(state) = current {
+            placement::break_partner(action.pos, state, &self.source.tables, |p| {
+                self.store.block(p.0, p.1, p.2)
+            })
+        } else {
+            None
+        };
         let broken = self.resolve(id, action.pos, allowed.then_some(air), action.sequence);
-        if broken
-            && survival
-            && let Some(state) = current
-        {
-            self.drop_block_loot(id, action.pos, state);
+        if broken && let Some(state) = current {
+            self.on_block_broken_window(action.pos, state);
+            if survival {
+                let (loot_pos, loot_state) =
+                    placement::loot_source(action.pos, state, partner, &self.source.tables);
+                self.drop_block_loot(id, loot_pos, loot_state);
+            }
+            if let Some((partner_pos, _)) = partner {
+                let clear = placement::clear_state_for(partner_pos, &self.source.tables, |p| {
+                    self.store.block(p.0, p.1, p.2)
+                });
+                self.set_block(partner_pos, clear);
+            }
         }
         Ok(())
     }
@@ -223,7 +240,7 @@ impl Game {
         body: &[u8],
     ) -> Result<(), &'static str> {
         let action = decode_use_item_on(body).map_err(|_| MALFORMED)?;
-        let Some(target) = neighbour(action.pos, action.face) else {
+        let Some(face) = Face::from_protocol(action.face) else {
             return Err(MALFORMED);
         };
         if self.try_use_block(id, &action) {
@@ -247,6 +264,8 @@ impl Game {
             && within_reach(player.position, player.game_mode, action.pos)
         {
             let survival = player.game_mode == GameMode::Survival;
+            // The egg spawns in the block next to the clicked face.
+            let target = face.step(action.pos);
             let spawned = self
                 .spawn_animal(
                     kind,
@@ -269,35 +288,97 @@ impl Game {
             }
             return Ok(());
         }
-        let state = held
-            .as_deref()
-            .and_then(|item| self.source.tables.state(item).ok())
-            .map(|entry| entry.id);
         // A real client only clicks an existing block.
         let clicked = self
             .store
             .block(action.pos.0, action.pos.1, action.pos.2)
             .is_some_and(|current| self.source.tables.kind(current) != Some(StateKind::Air));
-        let free = self
-            .store
-            .block(target.0, target.1, target.2)
-            .is_some_and(|current| self.source.tables.kind(current) == Some(StateKind::Air));
-        let allowed = matches!(player.game_mode, GameMode::Survival | GameMode::Creative)
-            && state.is_some()
+        let can_place = matches!(player.game_mode, GameMode::Survival | GameMode::Creative)
             && clicked
-            && free
-            && within_reach(player.position, player.game_mode, action.pos)
-            && !self
-                .players
-                .values()
-                .any(|other| overlaps(other.position, target));
-        if self.resolve(id, target, state.filter(|_| allowed), action.sequence)
+            && within_reach(player.position, player.game_mode, action.pos);
+        let fallback = held.as_deref().map_or_else(
+            || face.step(action.pos),
+            |item| {
+                let request = PlacementRequest {
+                    item,
+                    clicked_pos: action.pos,
+                    face,
+                    cursor: [action.cursor_x, action.cursor_y, action.cursor_z],
+                    yaw: player.yaw,
+                    pitch: player.pitch,
+                    sneaking: player.sneaking,
+                };
+                placement::fallback_target(&request, &self.source.tables, &self.block_tags, |p| {
+                    self.store.block(p.0, p.1, p.2)
+                })
+            },
+        );
+        let edits = if can_place && let Some(item) = held.as_deref() {
+            let request = PlacementRequest {
+                item,
+                clicked_pos: action.pos,
+                face,
+                cursor: [action.cursor_x, action.cursor_y, action.cursor_z],
+                yaw: player.yaw,
+                pitch: player.pitch,
+                sneaking: player.sneaking,
+            };
+            let air = self.source.tables.air_state();
+            placement::plan(&request, &self.source.tables, &self.block_tags, |p| {
+                self.store.block(p.0, p.1, p.2)
+            })
+            .filter(|planned| {
+                !planned.is_empty()
+                    && planned.iter().all(|&(pos, state)| {
+                        self.store.block(pos.0, pos.1, pos.2).is_some()
+                            && (state == air
+                                || !self
+                                    .players
+                                    .values()
+                                    .any(|other| overlaps(other.position, pos)))
+                    })
+            })
+        } else {
+            None
+        };
+        if self.resolve_edits(id, fallback, edits.as_deref(), action.sequence)
             && let Some(player) = self.players.get_mut(&id)
             && player.game_mode == GameMode::Survival
         {
             player.inventory.consume(slot, 1).map_err(|_| MALFORMED)?;
         }
         Ok(())
+    }
+
+    /// Applies every edit in `changes` (or refuses when `None`), acknowledges
+    /// `sequence` to the actor and sends the resulting state to everyone who
+    /// has the chunk, the actor included, so a refused prediction is undone.
+    /// Returns whether any block changed.
+    fn resolve_edits(
+        &mut self,
+        actor: ConnectionId,
+        fallback: BlockPos,
+        changes: Option<&[(BlockPos, u32)]>,
+        sequence: u32,
+    ) -> bool {
+        let mut changed = false;
+        if let Some(edits) = changes {
+            for &(pos, state) in edits {
+                if self.set_block(pos, state) {
+                    changed = true;
+                }
+            }
+        }
+        if let Some(player) = self.players.get(&actor) {
+            player.acknowledge(sequence);
+            if !changed && let Some(current) = self.store.block(fallback.0, fallback.1, fallback.2)
+            {
+                player
+                    .handle
+                    .send(Outgoing::Packet(block_update(fallback, current)));
+            }
+        }
+        changed
     }
 
     /// Applies `change` at `pos` (or refuses it when `None`), acknowledges

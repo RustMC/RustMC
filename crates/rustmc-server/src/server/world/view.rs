@@ -40,12 +40,17 @@ pub struct View {
     batch_size: usize,
 }
 
-/// The chunk a block position is in.
+/// Blocks along each side of a chunk.
+const CHUNK_WIDTH: i32 = 16;
+
+/// The chunk a position is in.
 pub fn chunk_of(x: f64, z: f64) -> (i32, i32) {
-    (
-        (x.floor() as i32).div_euclid(16),
-        (z.floor() as i32).div_euclid(16),
-    )
+    chunk_of_block((x.floor() as i32, 0, z.floor() as i32))
+}
+
+/// The chunk the block at `pos` is in.
+pub fn chunk_of_block(pos: (i32, i32, i32)) -> (i32, i32) {
+    (pos.0.div_euclid(CHUNK_WIDTH), pos.2.div_euclid(CHUNK_WIDTH))
 }
 
 impl View {

@@ -1,9 +1,15 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 for Minecraft Java 26.3 (18 December 2026)
 
+Blocks you can use: crafting, chests and furnaces, and blocks placed the way you face.
+
+
+- Blocks are placed the way you face and click: logs, stairs, slabs, trapdoors, buttons, signs, torches on walls and the rest. Doors, beds and tall plants get both halves, and breaking one removes the other. Grass and similar plants are replaced.
 - Doors, trapdoors and fence gates open and close, levers switch, and buttons press and release, with the sounds of the official server. Sneaking with something in the hand places it instead.
-- Crafting works in the 2x2 grid of the inventory. All 26.3 crafting recipes are loaded from the official data, also the 3x3 ones for the crafting table that comes next.
+- Furnaces, smokers and blast furnaces smelt official 26.3 recipes with burn times and speeds read from the official data for all 347 fuels (2x speed in smokers and blast furnaces), keep running while nobody looks, update their `lit` state, drop contents when broken, and save in official 26.3 chunk `block_entities` (experience awards come later).
+- Chests (single, double when states carry `type=left`/`right`, trapped, and copper) and barrels open, sync across multiple players, animate lids via Block Event, stay closed under solid blocks, drop contents when broken, survive crashes via a container journal, and save/load in official 26.3 chunk `block_entities` (preserving unread items).
+- Crafting works in the 2x2 grid of the inventory and at a 3x3 crafting table, including the recipe book (`Place Recipe` and ghost outlines) and returning items on close, death, leave, breaking the table, or walking out of range.
 - Items on the ground show their enchantments, names and other components, and items thrown from the creative inventory appear.
 
 ## 0.1.0 for Minecraft Java 26.3 (16 December 2026)
