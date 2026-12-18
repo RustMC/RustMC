@@ -1868,3 +1868,8 @@ Measured side-by-side against the official Java 26.3 server:
 - Chest, barrel and copper chest open and close sounds were captured three
   times each on the official 26.3 server: volume 0.5 every time, pitch between
   0.90 and 1.00 (18 sounds), which is what RustMC sends.
+- Buckets in furnaces, smokers and blast furnaces: 24 cases side by side.
+  An empty bucket placed in the fuel slot by clicking stays there as a single
+  bucket, but shift-clicking never sends one there; a water bucket is not
+  fuel; a lava bucket burnt in a furnace leaves its bucket. RustMC matched all
+  24.
