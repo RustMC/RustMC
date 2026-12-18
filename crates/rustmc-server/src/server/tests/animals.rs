@@ -381,11 +381,19 @@ fn cow_walks_follows_wheat_breeds_milks_and_drops_loot() {
             .any(|p| p.id == play::clientbound::DAMAGE_EVENT),
         "attack must emit DAMAGE_EVENT"
     );
-    send_attack(&mut client, a_eid);
-    let pkts2 = collect_for(&mut client, Duration::from_millis(1_300));
-    let died = pkts2
-        .iter()
-        .any(|p| p.id == play::clientbound::ENTITY_EVENT && p.body.len() == 5 && p.body[4] == 3);
+    // Hit again until the cow dies: a hit inside its hurt immunity (10 ticks)
+    // is ignored, and a slow runner can still be inside it after 650 ms.
+    let is_death =
+        |p: &Packet| p.id == play::clientbound::ENTITY_EVENT && p.body.len() == 5 && p.body[4] == 3;
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    let mut pkts2 = Vec::new();
+    while !pkts2.iter().any(is_death) && std::time::Instant::now() < deadline {
+        send_attack(&mut client, a_eid);
+        pkts2.extend(collect_for(&mut client, Duration::from_millis(600)));
+    }
+    // Loot and removal follow the death within a second.
+    pkts2.extend(collect_for(&mut client, Duration::from_millis(1_300)));
+    let died = pkts2.iter().any(is_death);
     assert!(died, "killed cow must emit Entity Event 3 (death)");
     let item_drops = pkts2
         .iter()
