@@ -23,6 +23,7 @@
 //! `data/minecraft/tags/item/*.json`, minecraft.wiki `Crafting`, and live
 //! crafting comparisons against the official 26.3 server (`docs/PROVENANCE.md`).
 
+pub mod fuels;
 mod load;
 mod special;
 #[cfg(test)]
@@ -52,9 +53,19 @@ pub struct CraftMatch {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Ingredient {
     items: BTreeSet<String>,
+    /// Original tag name (`minecraft:...`, without `#`) when defined as a
+    /// single tag in recipe JSON; used for compact recipe-book wire encoding.
+    tag: Option<String>,
 }
 
 impl Ingredient {
+    #[cfg(test)]
+    pub(crate) fn from_single(item: &str) -> Self {
+        let mut items = BTreeSet::new();
+        items.insert(item.to_owned());
+        Self { items, tag: None }
+    }
+
     pub(crate) fn matches(&self, item: &str) -> bool {
         self.items.contains(item)
     }
@@ -65,6 +76,10 @@ impl Ingredient {
 
     pub(crate) fn iter(&self) -> impl Iterator<Item = &str> {
         self.items.iter().map(String::as_str)
+    }
+
+    pub(crate) fn tag(&self) -> Option<&str> {
+        self.tag.as_deref()
     }
 }
 
@@ -92,6 +107,9 @@ pub(crate) struct ShapedRecipe {
     /// `width * height` row-major pattern cells (trimmed to tight bounding box).
     pub cells: Vec<Option<Ingredient>>,
     pub result: ResultSpec,
+    /// Its tab in the recipe book, such as `minecraft:crafting_misc`.
+    pub category: String,
+    pub group: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -100,6 +118,47 @@ pub(crate) struct ShapelessRecipe {
     pub name: String,
     pub ingredients: Vec<Ingredient>,
     pub result: ResultSpec,
+    /// Its tab in the recipe book, such as `minecraft:crafting_misc`.
+    pub category: String,
+    pub group: Option<String>,
+}
+
+/// Entry pointing from a 1-based recipe-book display id to a crafting recipe.
+#[derive(Debug, Clone)]
+pub(crate) struct BookEntry {
+    pub display_id: u32,
+    pub target: BookTarget,
+    /// Its tab in the recipe book, such as `minecraft:crafting_misc`.
+    pub category: String,
+    /// `0` when ungrouped, otherwise `1..` unique group id.
+    pub group_id: u32,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum BookTarget {
+    Shaped(usize),
+    Shapeless(usize),
+}
+
+/// Borrowed view of one recipe-book entry for wire encoding and `place_recipe`.
+pub(crate) struct BookRecipe<'a> {
+    pub display_id: u32,
+    /// Its tab in the recipe book, such as `minecraft:crafting_misc`.
+    pub category: String,
+    pub group_id: u32,
+    pub result: &'a ResultSpec,
+    pub kind: BookRecipeKind<'a>,
+}
+
+pub(crate) enum BookRecipeKind<'a> {
+    Shaped {
+        width: usize,
+        height: usize,
+        cells: &'a [Option<Ingredient>],
+    },
+    Shapeless {
+        ingredients: &'a [Ingredient],
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -165,9 +224,78 @@ pub(crate) struct BookCloningRecipe {
 /// Key into the shaped recipe index: `(width, height, first_non_empty_cell, item_name)`.
 type ShapedKey = (usize, usize, usize, String);
 
-/// Loaded and indexed crafting recipes.
+/// Which workstation cooks a smelting-family recipe.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FurnaceKind {
+    Furnace,
+    Blasting,
+    Smoking,
+}
+
+impl FurnaceKind {
+    /// All kinds, in the order tables keep them.
+    pub const ALL: [Self; 3] = [Self::Furnace, Self::Blasting, Self::Smoking];
+
+    /// Where the kind is in [`Self::ALL`].
+    #[must_use]
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Furnace => 0,
+            Self::Blasting => 1,
+            Self::Smoking => 2,
+        }
+    }
+
+    /// The block, which is also its block entity and menu type.
+    #[must_use]
+    pub const fn block_id(self) -> &'static str {
+        match self {
+            Self::Furnace => "minecraft:furnace",
+            Self::Blasting => "minecraft:blast_furnace",
+            Self::Smoking => "minecraft:smoker",
+        }
+    }
+
+    /// The kind of a block, if it is one.
+    #[must_use]
+    pub fn from_block(block: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.block_id() == block)
+    }
+
+    /// The window title: `container.` and the block's name.
+    #[must_use]
+    pub fn title(self) -> String {
+        let name = self
+            .block_id()
+            .strip_prefix("minecraft:")
+            .unwrap_or(self.block_id());
+        format!("container.{name}")
+    }
+}
+
+/// One smelting, blasting, or smoking recipe loaded from official 26.3 data.
+#[derive(Debug, Clone)]
+pub struct SmeltRecipe {
+    pub name: String,
+    pub(crate) ingredient: Ingredient,
+    pub result_id: String,
+    /// Base cooking time in ticks from JSON (`cookingtime`, default 200).
+    pub base_cooking_time: u16,
+}
+
+impl SmeltRecipe {
+    /// Ticks to cook at `speed`, at least one.
+    #[must_use]
+    pub fn cooking_time(&self, speed: f32) -> u16 {
+        ((f32::from(self.base_cooking_time) / speed) as u16).max(1)
+    }
+}
+
+/// Loaded and indexed crafting and smelting recipes.
 #[derive(Debug, Default)]
 pub struct Recipes {
+    /// What burns, how long and how fast, from the item reports.
+    pub fuels: fuels::FuelTable,
     pub(crate) shaped: Vec<ShapedRecipe>,
     pub(crate) shaped_index: HashMap<ShapedKey, Vec<usize>>,
     pub(crate) shapeless: Vec<ShapelessRecipe>,
@@ -184,12 +312,73 @@ pub struct Recipes {
     pub(crate) firework_star: Option<FireworkStarRecipe>,
     pub(crate) firework_star_fade: Option<FireworkStarFadeRecipe>,
     pub(crate) book_cloning: Option<BookCloningRecipe>,
+    pub(crate) smelting: Vec<SmeltRecipe>,
+    pub(crate) smelting_index: HashMap<String, usize>,
+    pub(crate) blasting: Vec<SmeltRecipe>,
+    pub(crate) blasting_index: HashMap<String, usize>,
+    pub(crate) smoking: Vec<SmeltRecipe>,
+    pub(crate) smoking_index: HashMap<String, usize>,
     pub(crate) curse_enchantments: HashSet<String>,
+    pub(crate) book_entries: Vec<BookEntry>,
     pub(crate) loaded_files: usize,
     pub(crate) skipped_special: Vec<PathBuf>,
 }
 
 impl Recipes {
+    /// Looks up the smelting, blasting, or smoking recipe for `input_item`.
+    #[must_use]
+    pub fn smelt(&self, kind: FurnaceKind, input_item: &str) -> Option<&SmeltRecipe> {
+        let (list, index) = match kind {
+            FurnaceKind::Furnace => (&self.smelting, &self.smelting_index),
+            FurnaceKind::Blasting => (&self.blasting, &self.blasting_index),
+            FurnaceKind::Smoking => (&self.smoking, &self.smoking_index),
+        };
+        index.get(input_item).and_then(|&idx| list.get(idx))
+    }
+    /// Iterates every recipe-book entry (shaped and shapeless crafting recipes).
+    pub(crate) fn book_recipes(&self) -> impl Iterator<Item = BookRecipe<'_>> {
+        self.book_entries
+            .iter()
+            .filter_map(|entry| self.resolve_book_entry(entry))
+    }
+
+    /// Looks up a recipe-book entry by its 1-based `display_id`.
+    pub(crate) fn book_recipe(&self, display_id: u32) -> Option<BookRecipe<'_>> {
+        let index = usize::try_from(display_id.checked_sub(1)?).ok()?;
+        let entry = self.book_entries.get(index)?;
+        self.resolve_book_entry(entry)
+    }
+
+    fn resolve_book_entry(&self, entry: &BookEntry) -> Option<BookRecipe<'_>> {
+        match entry.target {
+            BookTarget::Shaped(idx) => {
+                let r = self.shaped.get(idx)?;
+                Some(BookRecipe {
+                    display_id: entry.display_id,
+                    category: entry.category.clone(),
+                    group_id: entry.group_id,
+                    result: &r.result,
+                    kind: BookRecipeKind::Shaped {
+                        width: r.width,
+                        height: r.height,
+                        cells: &r.cells,
+                    },
+                })
+            }
+            BookTarget::Shapeless(idx) => {
+                let r = self.shapeless.get(idx)?;
+                Some(BookRecipe {
+                    display_id: entry.display_id,
+                    category: entry.category.clone(),
+                    group_id: entry.group_id,
+                    result: &r.result,
+                    kind: BookRecipeKind::Shapeless {
+                        ingredients: &r.ingredients,
+                    },
+                })
+            }
+        }
+    }
     /// Number of crafting recipes active in this matcher.
     #[must_use]
     pub fn len(&self) -> usize {

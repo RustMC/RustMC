@@ -34,6 +34,13 @@ const REGISTRY_MOB_EFFECT: &str = "minecraft:mob_effect";
 const REGISTRY_ENTITY_TYPE: &str = "minecraft:entity_type";
 const REGISTRY_ATTRIBUTE: &str = "minecraft:attribute";
 const REGISTRY_SOUND_EVENT: &str = "minecraft:sound_event";
+const REGISTRY_MENU: &str = "minecraft:menu";
+const REGISTRY_BLOCK: &str = "minecraft:block";
+/// Registries whose ids the recipe book sends.
+pub const RECIPE_DISPLAY: &str = "minecraft:recipe_display";
+pub const SLOT_DISPLAY: &str = "minecraft:slot_display";
+pub const RECIPE_BOOK_CATEGORY: &str = "minecraft:recipe_book_category";
+const RECIPE_BOOK_REGISTRIES: [&str; 3] = [RECIPE_DISPLAY, SLOT_DISPLAY, RECIPE_BOOK_CATEGORY];
 
 const REGISTRY_ENCHANTMENT: &str = "minecraft:enchantment";
 const REGISTRY_TRIM_PATTERN: &str = "minecraft:trim_pattern";
@@ -217,6 +224,10 @@ pub struct ProtocolIds {
     entity_types: RegistryLookup,
     attributes: RegistryLookup,
     sound_events: RegistryLookup,
+    menus: RegistryLookup,
+    blocks: RegistryLookup,
+    /// The registries the recipe book needs, by name.
+    recipe_book: Vec<(&'static str, RegistryLookup)>,
 }
 
 impl ProtocolIds {
@@ -287,8 +298,27 @@ impl ProtocolIds {
             Some(value) => RegistryLookup::parse(file, REGISTRY_SOUND_EVENT, Some(value))?,
             None => RegistryLookup::default(),
         };
+        let menus = match root_obj.get(REGISTRY_MENU) {
+            Some(value) => RegistryLookup::parse(file, REGISTRY_MENU, Some(value))?,
+            None => RegistryLookup::default(),
+        };
+        let blocks = match root_obj.get(REGISTRY_BLOCK) {
+            Some(value) => RegistryLookup::parse(file, REGISTRY_BLOCK, Some(value))?,
+            None => RegistryLookup::default(),
+        };
+
+        let mut recipe_book = Vec::new();
+        for registry in RECIPE_BOOK_REGISTRIES {
+            if let Some(value) = root_obj.get(registry) {
+                recipe_book.push((
+                    registry,
+                    RegistryLookup::parse(file, registry, Some(value))?,
+                ));
+            }
+        }
 
         Ok(Self {
+            recipe_book,
             items,
             component_types,
             potions,
@@ -296,6 +326,8 @@ impl ProtocolIds {
             entity_types,
             attributes,
             sound_events,
+            menus,
+            blocks,
         })
     }
 
@@ -321,6 +353,27 @@ impl ProtocolIds {
     #[must_use]
     pub fn sound_event_id(&self, name: &str) -> Option<u32> {
         self.sound_events.id(name)
+    }
+
+    /// Returns the `minecraft:menu` protocol ID for `name`.
+    #[must_use]
+    pub fn menu_id(&self, name: &str) -> Option<u32> {
+        self.menus.id(name)
+    }
+
+    /// The protocol id of `name` in one of the recipe book registries ([`RECIPE_DISPLAY`], [`SLOT_DISPLAY`] or [`RECIPE_BOOK_CATEGORY`]).
+    #[must_use]
+    pub fn recipe_book_id(&self, registry: &str, name: &str) -> Option<u32> {
+        self.recipe_book
+            .iter()
+            .find(|(known, _)| *known == registry)
+            .and_then(|(_, lookup)| lookup.id(name))
+    }
+
+    /// Returns the `minecraft:block` protocol ID for `name`.
+    #[must_use]
+    pub fn block_id(&self, name: &str) -> Option<u32> {
+        self.blocks.id(name)
     }
 
     /// Returns the namespaced item identifier for `id`.

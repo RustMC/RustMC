@@ -451,6 +451,94 @@ impl PlayerInventory {
         Ok(remainder)
     }
 
+    /// Returns `stack` to the player's inventory in the order measured on
+    /// official 26.3 when closing a window: top up the selected hotbar slot
+    /// first, then the off-hand slot, then matching stacks in `0..36` (hotbar
+    /// then main), then empty slots in `0..36`. Never places into an empty
+    /// off-hand slot.
+    pub fn return_item(&mut self, stack: ItemStack) -> Result<u16, InventoryError> {
+        let mut available_capacity: usize = 0;
+        if let Some(existing) = self.get_slot(OFF_HAND_SLOT)
+            && existing.can_stack_with(&stack)
+        {
+            available_capacity +=
+                usize::from(existing.max_stack().saturating_sub(existing.count()));
+        }
+        for slot in &self.slots {
+            match slot {
+                Some(existing) if existing.can_stack_with(&stack) => {
+                    available_capacity +=
+                        usize::from(existing.max_stack().saturating_sub(existing.count()));
+                }
+                None => {
+                    available_capacity += usize::from(stack.max_stack());
+                }
+                _ => {}
+            }
+        }
+        if available_capacity == 0 {
+            return Err(InventoryError::InventoryFull);
+        }
+
+        let next_revision = self.next_revision()?;
+        let mut pending = Some(stack);
+        let held = self.held_slot;
+
+        // Pass 1: Top up existing compatible stacks: held slot, off-hand, then 0..36.
+        let top_up_order = [held, OFF_HAND_SLOT]
+            .into_iter()
+            .chain((0..36u8).filter(|&i| i != held));
+        for idx in top_up_order {
+            let Some(incoming) = pending.take() else {
+                break;
+            };
+            if let Some(Some(existing)) = self.slot_mut(idx)
+                && existing.can_stack_with(&incoming)
+            {
+                let space = existing.max_stack().saturating_sub(existing.count());
+                if space > 0 {
+                    match incoming.split(space) {
+                        Ok((taken, rest)) => {
+                            let overflow = existing.add(taken.count());
+                            debug_assert_eq!(overflow, 0);
+                            pending = rest;
+                        }
+                        Err(returned) => {
+                            pending = Some(returned);
+                        }
+                    }
+                    continue;
+                }
+            }
+            pending = Some(incoming);
+        }
+
+        // Pass 2: Place remainder into empty slots in 0..36.
+        for slot in &mut self.slots {
+            let Some(incoming) = pending.take() else {
+                break;
+            };
+            if slot.is_none() {
+                let limit = incoming.max_stack();
+                match incoming.split(limit) {
+                    Ok((placed, rest)) => {
+                        *slot = Some(placed);
+                        pending = rest;
+                    }
+                    Err(returned) => {
+                        pending = Some(returned);
+                    }
+                }
+            } else {
+                pending = Some(incoming);
+            }
+        }
+
+        let remainder = pending.map_or(0, |rem| rem.count());
+        self.revision = next_revision;
+        Ok(remainder)
+    }
+
     /// Takes `count` items from the active hotbar slot; see [`Self::consume`].
     pub fn consume_held(&mut self, count: u16) -> Result<ItemStack, InventoryError> {
         self.consume(self.held_slot, count)

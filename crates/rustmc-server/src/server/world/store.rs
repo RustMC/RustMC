@@ -31,6 +31,8 @@ pub struct ReadyChunk {
     pub packet: Option<Arc<Packet>>,
     /// The saved copy could not be read; this column must never be saved.
     pub damaged: bool,
+    /// Read from the world's files, so it may hold block entities.
+    pub saved: bool,
 }
 
 struct Stored {
@@ -292,6 +294,18 @@ impl ChunkStore {
             y,
             z.rem_euclid(16) as usize,
         )
+    }
+
+    /// Marks the column containing `(x, z)` dirty so container content changes
+    /// are written at the next save even when no block state changed.
+    pub fn mark_dirty(&mut self, x: i32, z: i32) {
+        if let Some(stored) = self.columns.get_mut(&(x.div_euclid(16), z.div_euclid(16))) {
+            if stored.damaged {
+                stored.journal_only = true;
+            } else {
+                stored.dirty = true;
+            }
+        }
     }
 
     /// Unloads saved columns for which `viewed` is false, returning the

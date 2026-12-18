@@ -181,6 +181,9 @@ impl Game {
     }
 
     fn die(&mut self, id: ConnectionId, cause: Cause) {
+        if !self.close_open_window(id, true) {
+            self.put_held_back(id);
+        }
         let Some(player) = self.players.get_mut(&id) else {
             return;
         };

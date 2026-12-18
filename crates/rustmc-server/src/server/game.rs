@@ -12,23 +12,28 @@
 mod about;
 mod blocks;
 mod chat;
+mod chests;
 mod clicks;
 mod command_run;
 mod command_tree;
 mod commands;
 mod crafting;
+mod crafting_table;
 mod drops;
 mod falling;
 mod fluids;
+mod furnaces;
 mod health;
 mod inventory;
 mod later;
 mod movement;
 mod players;
+mod recipe_book;
 mod speed;
 mod stats;
 mod ticks;
 mod use_block;
+mod windows;
 
 pub use players::PLAYER_ENTITY_TYPE;
 pub use speed::NORMAL_SPEED;
@@ -63,6 +68,7 @@ use crate::preview_data::RegistryManifest;
 use crate::protocol::ids::{DynamicRegistryIds, ProtocolIds};
 use crate::protocol::movement::AcceptTeleportation;
 use crate::recipes::Recipes;
+use crate::storage::container_journal::ContainerJournal;
 use crate::storage::journal::Journal;
 use crate::storage::players::{KeptStack, PlayerData};
 use crate::storage::world_files::LevelData;
@@ -118,6 +124,12 @@ struct Player {
     held: clicks::Held,
     /// The last window state id sent.
     window_state: u32,
+    /// Open non-player container screen, if any.
+    open_window: Option<windows::OpenWindow>,
+    /// Counter for assigning container window ids (`1..=100`).
+    next_window_id: u32,
+    /// Open/filtering toggle state for the recipe book tabs.
+    recipe_book: recipe_book::RecipeBookSettings,
     /// Saved stacks RustMC cannot read, written back unchanged.
     kept: Vec<KeptStack>,
     view: View,
@@ -140,11 +152,16 @@ pub struct Game {
     source: Arc<ColumnSource>,
     store: ChunkStore,
     journal: Journal,
+    container_journal: ContainerJournal,
+    journal_work: persist::JournalWork,
+    containers: chests::Containers,
+    furnaces: furnaces::Furnaces,
     ids: Arc<ProtocolIds>,
     dynamic_ids: DynamicRegistryIds,
     player_entity_type: Option<u32>,
     ops: Ops,
     items: ItemTable,
+    block_tags: crate::vanilla::feature::BlockTags,
     /// Set by `/stop`; the loop then shuts the server down.
     stop_requested: bool,
     tick_stats: stats::TickStats,
@@ -176,6 +193,7 @@ pub struct World {
     pub source: Arc<ColumnSource>,
     pub store: ChunkStore,
     pub journal: Journal,
+    pub container_journal: ContainerJournal,
     pub level: LevelData,
 }
 
@@ -215,6 +233,7 @@ impl Game {
             source,
             store,
             journal,
+            container_journal,
             level,
         } = world;
         let spawn = simple_spawn(&source);
@@ -224,6 +243,7 @@ impl Game {
             player_entity_type,
             ops: rules.ops,
             items: rules.items,
+            block_tags: rules.block_tags,
             stop_requested: false,
             tick_stats: stats::TickStats::default(),
             recent_ticks: about::RecentTicks::default(),
@@ -247,6 +267,10 @@ impl Game {
             source,
             store,
             journal,
+            container_journal,
+            journal_work: persist::JournalWork::default(),
+            containers: chests::Containers::default(),
+            furnaces: furnaces::Furnaces::default(),
             players: HashMap::new(),
             next_entity_id: 1,
             spawn,
@@ -284,9 +308,11 @@ impl Game {
                 shutdown.store(true, Ordering::SeqCst);
             }
         }
-        let ids: Vec<ConnectionId> = self.players.keys().copied().collect();
-        for id in ids {
-            self.put_held_back(id);
+        let online_ids: Vec<ConnectionId> = self.players.keys().copied().collect();
+        for id in online_ids {
+            if !self.close_open_window(id, false) {
+                self.put_held_back(id);
+            }
         }
         for player in self.players.values() {
             disconnect(&player.handle, reason::SHUTDOWN);
@@ -301,25 +327,28 @@ impl Game {
     pub fn handle(&mut self, event: Event) {
         match event {
             Event::ChunkReady(ready) => {
-                let pos = (ready.column.x, ready.column.z);
-                if !self.store.is_loaded(pos) {
+                let (cx, cz) = (ready.column.x, ready.column.z);
+                let saved = ready.saved;
+                if !self.store.is_loaded((cx, cz)) {
                     self.load_chunk_ticks(
-                        pos,
+                        (cx, cz),
                         ready.column.block_ticks(),
                         ready.column.fluid_ticks(),
                     );
                 }
                 self.store.insert(*ready);
+                // A chunk generated just now holds no furnace to read.
+                if saved {
+                    self.ensure_chunk_furnaces((cx, cz));
+                } else {
+                    self.furnaces.loaded_chunks.insert((cx, cz));
+                }
             }
             Event::Joined { handle, join } => self.join(handle, *join),
             Event::Packet { id, packet } => self.packet(id, packet),
             Event::Console(line) => self.run_command(chat::Sender::Console, &line),
             Event::Left { id, reason } => {
-                self.put_held_back(id);
-                if let Some(player) = self.players.remove(&id) {
-                    self.online.store(self.players.len(), Ordering::Relaxed);
-                    self.save_player(&player);
-                    self.depart(player.profile.uuid, player.entity_id);
+                if let Some(player) = self.take_leaving_player(id) {
                     log::event(
                         "player_left",
                         &[("name", &player.profile.name), ("reason", &reason)],
@@ -338,11 +367,8 @@ impl Game {
             .map(|(id, _)| *id)
             .collect();
         for id in duplicates {
-            self.put_held_back(id);
-            if let Some(old) = self.players.remove(&id) {
+            if let Some(old) = self.take_leaving_player(id) {
                 disconnect(&old.handle, reason::DUPLICATE);
-                self.save_player(&old);
-                self.depart(old.profile.uuid, old.entity_id);
             }
         }
         // Counted now: the join below may still fail and return early.
@@ -418,6 +444,9 @@ impl Game {
                 kept: data.kept,
                 held: clicks::Held::default(),
                 window_state: 0,
+                open_window: None,
+                next_window_id: 0,
+                recipe_book: recipe_book::RecipeBookSettings::default(),
                 view: View::new(chunk_of(position[0], position[2]), view_distance),
                 entity_id,
                 on_ground: false,
@@ -448,6 +477,11 @@ impl Game {
             | serverbound::MOVE_PLAYER_STATUS_ONLY => Some(self.move_player(id, packet.id, body)),
             serverbound::CONTAINER_CLICK => Some(self.container_click(id, body)),
             serverbound::CONTAINER_CLOSE => Some(self.container_close(id, body)),
+            serverbound::PLACE_RECIPE => Some(self.place_recipe(id, body)),
+            serverbound::RECIPE_BOOK_CHANGE_SETTINGS => {
+                Some(self.recipe_book_change_settings(id, body))
+            }
+            serverbound::RECIPE_BOOK_SEEN_RECIPE => Some(self.recipe_book_seen_recipe(id, body)),
             serverbound::USE_ITEM => Some(self.use_item(id, body)),
             serverbound::CHAT => Some(self.chat(id, body)),
             serverbound::CLIENT_COMMAND => Some(self.client_command(id, body)),
@@ -552,6 +586,8 @@ impl Game {
         self.tick_falling();
         self.tick_drops();
         self.tick_later();
+        self.tick_furnaces();
+        self.tick_open_windows();
         self.tick_health();
         if tick.is_multiple_of(self.config.autosave_interval_seconds * TICKS_PER_SECOND) {
             self.save_all();
@@ -573,18 +609,31 @@ impl Game {
                     || players.values().any(|p| p.view.contains(position))
             });
             self.unload_chunk_ticks(&unloaded);
+            self.prune_unloaded_containers();
+            self.prune_unloaded_furnaces();
         }
     }
 
     /// Disconnects a player with `text`, saving their state first.
     fn remove_player(&mut self, id: ConnectionId, text: &str) {
-        self.put_held_back(id);
-        if let Some(player) = self.players.remove(&id) {
+        if let Some(player) = self.take_leaving_player(id) {
             disconnect(&player.handle, text);
-            self.save_player(&player);
-            self.online.store(self.players.len(), Ordering::Relaxed);
-            self.depart(player.profile.uuid, player.entity_id);
         }
+    }
+
+    /// Takes a leaving player out of the game: returns what they held to
+    /// their inventory, journals and then writes their file, and tells the
+    /// others. Every way of leaving goes through here.
+    fn take_leaving_player(&mut self, id: ConnectionId) -> Option<Player> {
+        if !self.close_open_window(id, false) {
+            self.put_held_back(id);
+        }
+        self.journal_player(id);
+        let player = self.players.remove(&id)?;
+        self.save_player(&player);
+        self.online.store(self.players.len(), Ordering::Relaxed);
+        self.depart(player.profile.uuid, player.entity_id);
+        Some(player)
     }
 
     /// Players currently joined.

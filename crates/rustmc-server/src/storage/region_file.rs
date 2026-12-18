@@ -8,9 +8,10 @@
 //! as-is) and replaces the file by writing a temporary file, syncing it,
 //! renaming it over the old one and syncing the directory; chunks vanilla
 //! moved to an external `c.X.Z.mcc` file are read from it, and zlib, gzip
-//! and uncompressed chunks are read. Not done: saving chunks over 255 sectors
-//! (about 1 MiB compressed), which vanilla moves to `.mcc` files; RustMC
-//! refuses to save them. LZ4-compressed chunks are reported as damaged.
+//! and uncompressed chunks are read; a changed chunk over 255 sectors (about
+//! 1 MiB compressed) is written to its `.mcc` file first, and a stale `.mcc`
+//! file is removed once its chunk fits in the region again. Not done:
+//! LZ4-compressed chunks are reported as damaged.
 //!
 //! Format: minecraft.wiki `Region file format` — an 8 KiB header of 1,024
 //! big-endian locations (3-byte sector offset, 1-byte sector count) and 1,024
@@ -22,7 +23,7 @@
 use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{self, Read, Seek, SeekFrom, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use flate2::Compression;
 use flate2::read::{GzDecoder, ZlibDecoder};
@@ -102,8 +103,8 @@ pub fn read_chunk(path: &Path, local_x: usize, local_z: usize) -> io::Result<Opt
     .map(Some)
 }
 
-/// The payload of a chunk vanilla stored outside its region file.
-fn read_external(region: &Path, local_x: usize, local_z: usize) -> io::Result<Vec<u8>> {
+/// The `c.<chunk x>.<chunk z>.mcc` file next to `region` for a local chunk.
+fn external_path(region: &Path, local_x: usize, local_z: usize) -> io::Result<PathBuf> {
     let name = region
         .file_name()
         .and_then(|name| name.to_str())
@@ -123,7 +124,12 @@ fn read_external(region: &Path, local_x: usize, local_z: usize) -> io::Result<Ve
     let side = REGION_SIDE as i32;
     let chunk_x = region_x * side + local_x as i32;
     let chunk_z = region_z * side + local_z as i32;
-    let external = region.with_file_name(format!("c.{chunk_x}.{chunk_z}.mcc"));
+    Ok(region.with_file_name(format!("c.{chunk_x}.{chunk_z}.mcc")))
+}
+
+/// The payload of a chunk stored outside its region file.
+fn read_external(region: &Path, local_x: usize, local_z: usize) -> io::Result<Vec<u8>> {
+    let external = external_path(region, local_x, local_z)?;
     let mut payload = Vec::new();
     File::open(&external)?
         .take(MAX_CHUNK_NBT + 1)
@@ -211,19 +217,28 @@ pub fn save_chunks(
         .map(|(slot, (compression, range))| (slot, (compression, &old[range])))
         .collect();
     let mut stamped = Vec::with_capacity(changed.len());
+    let mut stale_external = Vec::new();
     for ((x, z), chunk) in &changed {
         if *x >= REGION_SIDE || *z >= REGION_SIDE {
             return Err(invalid("chunk position outside the region"));
         }
         stamped.push(index(*x, *z));
-        chunks.insert(index(*x, *z), (chunk.compression, chunk.payload.as_slice()));
+        let external = external_path(path, *x, *z)?;
+        if sectors_for(chunk.payload.len()) > MAX_CHUNK_SECTORS {
+            // Written before the region that points to it.
+            replace_atomically(&external, &[&chunk.payload])?;
+            chunks.insert(index(*x, *z), (chunk.compression | EXTERNAL, &[]));
+        } else {
+            stale_external.push(external);
+            chunks.insert(index(*x, *z), (chunk.compression, chunk.payload.as_slice()));
+        }
     }
     let mut header = vec![0u8; HEADER];
     let mut prefixes = Vec::with_capacity(chunks.len());
     let mut next_sector = HEADER / SECTOR;
     for (slot, (compression, payload)) in &chunks {
         let length = payload.len() + 1;
-        let sectors = (length + 4).div_ceil(SECTOR);
+        let sectors = sectors_for(payload.len());
         if sectors > MAX_CHUNK_SECTORS {
             return Err(invalid("chunk needs more than 255 sectors"));
         }
@@ -252,7 +267,20 @@ pub fn save_chunks(
         parts.push(payload);
         parts.push(&zeros[..*padding]);
     }
-    replace_atomically(path, &parts)
+    replace_atomically(path, &parts)?;
+    for external in stale_external {
+        match fs::remove_file(&external) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// Sectors a chunk with `payload_len` bytes of payload takes in the region:
+/// a 4-byte length and the compression byte come first.
+fn sectors_for(payload_len: usize) -> usize {
+    (payload_len + 1 + 4).div_ceil(SECTOR)
 }
 
 /// The directory that holds `path`; a bare file name is in the working

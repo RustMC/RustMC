@@ -78,6 +78,8 @@ pub struct Finished {
     pub block_ticks: Vec<SavedTick>,
     pub fluid_ticks: Vec<SavedTick>,
     pub damaged: bool,
+    /// Read from the world's files rather than generated.
+    pub saved: bool,
     shade: Shade,
 }
 
@@ -90,6 +92,7 @@ impl Finished {
             block_ticks: saved.block_ticks,
             fluid_ticks: saved.fluid_ticks,
             damaged: false,
+            saved: true,
         }
     }
 }
@@ -361,6 +364,7 @@ fn finish(shared: &Shared, x: i32, z: i32, inputs: &[Piece]) -> Option<Finished>
         block_ticks: Vec::new(),
         fluid_ticks: Vec::new(),
         damaged,
+        saved: false,
         shade,
     })
 }
