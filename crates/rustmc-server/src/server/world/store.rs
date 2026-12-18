@@ -228,7 +228,7 @@ impl ChunkStore {
     }
 
     /// Marks a loaded, non-damaged column dirty so the next save writes it.
-    pub fn mark_dirty(&mut self, position: (i32, i32)) {
+    pub fn mark_chunk_dirty(&mut self, position: (i32, i32)) {
         if let Some(stored) = self.columns.get_mut(&position)
             && !stored.damaged
         {

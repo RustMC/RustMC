@@ -365,7 +365,7 @@ impl Game {
             priority,
         );
         if inserted {
-            self.store.mark_dirty(chunk);
+            self.store.mark_chunk_dirty(chunk);
         }
         inserted
     }
@@ -390,7 +390,7 @@ impl Game {
             priority,
         );
         if inserted {
-            self.store.mark_dirty(chunk);
+            self.store.mark_chunk_dirty(chunk);
         }
         inserted
     }
@@ -421,7 +421,7 @@ impl Game {
         let mut to_sync: HashSet<(i32, i32)> = self.store.dirty_positions().into_iter().collect();
         for chunk in self.ticks.chunks_with_ticks() {
             if self.store.is_loaded(chunk) {
-                self.store.mark_dirty(chunk);
+                self.store.mark_chunk_dirty(chunk);
                 to_sync.insert(chunk);
             }
         }
@@ -481,7 +481,7 @@ impl Game {
             .blocks
             .drain_due(tick, MAX_TICKS_PER_GAME_TICK, |c| store.is_loaded(c));
         for scheduled in due_blocks {
-            self.store.mark_dirty(chunk_pos(scheduled.pos));
+            self.store.mark_chunk_dirty(chunk_pos(scheduled.pos));
             self.run_block_tick(scheduled);
         }
         let store = &self.store;
@@ -490,7 +490,7 @@ impl Game {
             .fluids
             .drain_due(tick, MAX_TICKS_PER_GAME_TICK, |c| store.is_loaded(c));
         for scheduled in due_fluids {
-            self.store.mark_dirty(chunk_pos(scheduled.pos));
+            self.store.mark_chunk_dirty(chunk_pos(scheduled.pos));
             self.run_fluid_tick(scheduled);
         }
     }

@@ -17,6 +17,7 @@ use crate::server::world::column::Column;
 use crate::server::world::store::{ChunkStore, ReadyChunk};
 use crate::server::world::terrain::TerrainPalette;
 use crate::server::world::workers::{ChunkWorkers, ColumnSource};
+use crate::storage::container_journal::ContainerJournal;
 use crate::storage::journal::Journal;
 use crate::storage::world_files::{LevelData, WorldFiles};
 use crate::world::Generator;
@@ -116,6 +117,8 @@ fn make_game(
     );
     let files = WorldFiles::new(&dir.join("world"));
     let (journal, _) = Journal::open(&files.journal_path()).expect("journal");
+    let (container_journal, _) =
+        ContainerJournal::open(&files.container_journal_path()).expect("container journal");
     let palette = TerrainPalette::resolve(&tables).expect("palette");
     let source = Arc::new(ColumnSource {
         files,
@@ -132,6 +135,7 @@ fn make_game(
             column: Column::filled(cx, cz, air, 0),
             packet: None,
             damaged: false,
+            saved: false,
         });
     }
     let config = Arc::new(ServerConfig::with_registries(
@@ -147,6 +151,7 @@ fn make_game(
             source,
             store,
             journal,
+            container_journal,
             level: LevelData {
                 seed: 0,
                 world_age: 0,
