@@ -28,27 +28,20 @@ use crate::item::ItemStack;
 use crate::java_packets::play::clientbound;
 use crate::java_wire::{put_string, put_varint, read_varint};
 use crate::net::framing::Packet;
-use crate::protocol::ids::ProtocolIds;
+use crate::protocol::ids::{ProtocolIds, RECIPE_BOOK_CATEGORY, RECIPE_DISPLAY, SLOT_DISPLAY};
 use crate::recipes::{BookRecipe, BookRecipeKind, Ingredient, Recipes};
 use crate::server::connection::{ConnectionId, Outgoing};
 use crate::server::join::GameMode;
+use crate::world::container::PLAYER_STORAGE;
 use crate::world::inventory::PlayerInventory;
-
-/// `minecraft:recipe_display` registry ids (26.3 `reports/registries.json`).
-const DISPLAY_CRAFTING_SHAPELESS: u32 = 0;
-const DISPLAY_CRAFTING_SHAPED: u32 = 1;
-
-/// `minecraft:slot_display` registry ids (26.3 `reports/registries.json`).
-const SLOT_DISPLAY_EMPTY: u32 = 0;
-const SLOT_DISPLAY_ITEM: u32 = 4;
-const SLOT_DISPLAY_ITEM_STACK: u32 = 5;
-const SLOT_DISPLAY_TAG: u32 = 6;
 
 /// Crafting station icon for crafting recipes.
 const CRAFTING_TABLE_ITEM: &str = "minecraft:crafting_table";
 /// Number of recipe book tabs (`crafting`, `furnace`, `blast_furnace`, `smoker`).
 const BOOK_TABS: usize = 4;
 /// Upper bound on crafts placed by shift-clicking a recipe.
+/// Most crafts one Place Recipe with shift fills the grid for: one stack of
+/// each ingredient, as measured (docs/PROVENANCE.md, recipe book).
 const MAX_PLACE_CRAFTS: u16 = 64;
 
 /// Per-player recipe book open/filter toggle state for the 4 tabs.
@@ -100,7 +93,10 @@ fn encode_ingredient_slot_display(
     ids: &ProtocolIds,
     out: &mut Vec<u8>,
 ) -> bool {
-    put_varint(SLOT_DISPLAY_TAG, out);
+    let Some(tag) = ids.recipe_book_id(SLOT_DISPLAY, "minecraft:tag") else {
+        return false;
+    };
+    put_varint(tag, out);
     encode_holder_set(ingredient, ids, out)
 }
 
@@ -113,19 +109,34 @@ fn encode_recipe_display(recipe: &BookRecipe<'_>, ids: &ProtocolIds, out: &mut V
     let Some(station_id) = ids.item_id(CRAFTING_TABLE_ITEM) else {
         return false;
     };
+    let slot = |name: &str| ids.recipe_book_id(SLOT_DISPLAY, name);
+    let (Some(empty), Some(item), Some(item_stack)) = (
+        slot("minecraft:empty"),
+        slot("minecraft:item"),
+        slot("minecraft:item_stack"),
+    ) else {
+        return false;
+    };
+    let display = |name: &str| ids.recipe_book_id(RECIPE_DISPLAY, name);
+    let (Some(shaped), Some(shapeless)) = (
+        display("minecraft:crafting_shaped"),
+        display("minecraft:crafting_shapeless"),
+    ) else {
+        return false;
+    };
     match recipe.kind {
         BookRecipeKind::Shaped {
             width,
             height,
             cells,
         } => {
-            put_varint(DISPLAY_CRAFTING_SHAPED, out);
+            put_varint(shaped, out);
             put_varint(width as u32, out);
             put_varint(height as u32, out);
             put_varint(cells.len() as u32, out);
             for cell in cells {
                 match cell {
-                    None => put_varint(SLOT_DISPLAY_EMPTY, out),
+                    None => put_varint(empty, out),
                     Some(ing) => {
                         if !encode_ingredient_slot_display(ing, ids, out) {
                             return false;
@@ -135,7 +146,7 @@ fn encode_recipe_display(recipe: &BookRecipe<'_>, ids: &ProtocolIds, out: &mut V
             }
         }
         BookRecipeKind::Shapeless { ingredients } => {
-            put_varint(DISPLAY_CRAFTING_SHAPELESS, out);
+            put_varint(shapeless, out);
             put_varint(ingredients.len() as u32, out);
             for ing in ingredients {
                 if !encode_ingredient_slot_display(ing, ids, out) {
@@ -145,13 +156,13 @@ fn encode_recipe_display(recipe: &BookRecipe<'_>, ids: &ProtocolIds, out: &mut V
         }
     }
     // Result: SlotDisplay::ItemStack (item_id, count, 0 added, 0 removed).
-    put_varint(SLOT_DISPLAY_ITEM_STACK, out);
+    put_varint(item_stack, out);
     put_varint(result_id, out);
     put_varint(u32::from(recipe.result.count), out);
     put_varint(0, out);
     put_varint(0, out);
     // Crafting station: SlotDisplay::Item(crafting_table).
-    put_varint(SLOT_DISPLAY_ITEM, out);
+    put_varint(item, out);
     put_varint(station_id, out);
     true
 }
@@ -175,7 +186,10 @@ pub(super) fn recipe_book_add_packet(recipes: Option<&Recipes>, ids: &ProtocolId
             continue;
         }
         put_varint(recipe.group_id, &mut entries_bytes);
-        put_varint(recipe.category_id, &mut entries_bytes);
+        let Some(category) = ids.recipe_book_id(RECIPE_BOOK_CATEGORY, &recipe.category) else {
+            continue;
+        };
+        put_varint(category, &mut entries_bytes);
         // Optional crafting requirements: present = true.
         entries_bytes.push(1);
         let ok = match recipe.kind {
@@ -362,7 +376,7 @@ fn pick_item_for_ingredient(
 fn take_from_inventory(inv: &mut PlayerInventory, item: &str, count: u16) -> Option<ItemStack> {
     let mut remaining = count;
     let mut collected: Option<ItemStack> = None;
-    for idx in 0..36u8 {
+    for idx in 0..PLAYER_STORAGE as u8 {
         if remaining == 0 {
             break;
         }
@@ -615,7 +629,7 @@ mod tests {
                 count: 4,
                 components: ItemComponents::new(),
             },
-            category_id: 3,
+            category: "minecraft:crafting_misc".to_owned(),
             group: None,
         }
     }
@@ -631,10 +645,8 @@ mod tests {
     }
 
     #[test]
-    fn shaped_centering_matches_measured_26_3_slots_in_3x3_and_2x2() {
+    fn empty_cells_stay_empty_and_shapes_too_wide_for_the_grid_find_no_place() {
         let mut recipes = Recipes::default();
-        let data = std::path::Path::new("crates/rustmc-server");
-        let _ = data;
         // 1x2 vertical recipe (like torch / stick): centered at cols 1 -> indices 1, 4 (slots 2, 5) in 3x3
         // and indices 0, 2 (slots 1, 3) in 2x2.
         let mut r = test_book_shaped(1, 2, vec![None, None]);
@@ -652,7 +664,7 @@ mod tests {
         r.cells = vec![None; 3];
         let br = BookRecipe {
             display_id: 1,
-            category_id: 3,
+            category: "minecraft:crafting_misc".to_owned(),
             group_id: 0,
             result: &res,
             kind: BookRecipeKind::Shaped {

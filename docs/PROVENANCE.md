@@ -1844,3 +1844,15 @@ Measured side-by-side against the official Java 26.3 server:
   rule in `chests.rs` (full blocks without leaves, glass and a few named ones,
   plus mud and soul sand) gives the same answer for all 1,283.
 
+
+### Chest sounds and recipe book ids (18 December 2026)
+
+- Opening and closing each of the eleven chest kinds (chest, trapped chest,
+  barrel and all eight copper chests, waxed or not) on the official 26.3
+  server, with a test client listening for Sound packets: copper chests use
+  `block.copper_chest.*` for the plain and exposed stages,
+  `block.copper_chest_weathered.*` and `block.copper_chest_oxidized.*` for the
+  later two, waxed or not. RustMC plays the same eleven pairs.
+- Copper chests are recognised by the official `copper_chests` block tag.
+- The recipe book's display, slot display and category ids are looked up by
+  name in `reports/registries.json` instead of being written into the code.

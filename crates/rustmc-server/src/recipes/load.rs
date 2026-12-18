@@ -23,10 +23,9 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use super::{
-    BookCloningRecipe, BookEntry, BookTarget, CATEGORY_BUILDING, CATEGORY_EQUIPMENT, CATEGORY_MISC,
-    CATEGORY_REDSTONE, DyeRecipe, FireworkRocketRecipe, FireworkStarFadeRecipe, FireworkStarRecipe,
-    ImbueRecipe, Ingredient, Recipes, ResultSpec, ShapedRecipe, ShapelessRecipe, SmeltRecipe,
-    TransmuteRecipe,
+    BookCloningRecipe, BookEntry, BookTarget, DyeRecipe, FireworkRocketRecipe,
+    FireworkStarFadeRecipe, FireworkStarRecipe, ImbueRecipe, Ingredient, Recipes, ResultSpec,
+    ShapedRecipe, ShapelessRecipe, SmeltRecipe, TransmuteRecipe,
 };
 use crate::item::{
     DEFAULT_STEW_EFFECT_DURATION_TICKS, FireworkShape, ItemComponents, SuspiciousStewEffect,
@@ -225,7 +224,7 @@ impl Recipes {
             self.book_entries.push(BookEntry {
                 display_id: next_display,
                 target: BookTarget::Shaped(idx),
-                category_id: recipe.category_id,
+                category: recipe.category.clone(),
                 group_id,
             });
             next_display += 1;
@@ -242,7 +241,7 @@ impl Recipes {
             self.book_entries.push(BookEntry {
                 display_id: next_display,
                 target: BookTarget::Shapeless(idx),
-                category_id: recipe.category_id,
+                category: recipe.category.clone(),
                 group_id,
             });
             next_display += 1;
@@ -250,13 +249,13 @@ impl Recipes {
     }
 }
 
-fn parse_crafting_category(value: &Value) -> u32 {
-    match value.get("category").and_then(Value::as_str) {
-        Some("building") => CATEGORY_BUILDING,
-        Some("redstone") => CATEGORY_REDSTONE,
-        Some("equipment") => CATEGORY_EQUIPMENT,
-        _ => CATEGORY_MISC,
-    }
+/// The recipe book tab of a crafting recipe, from its `category`.
+fn parse_crafting_category(value: &Value) -> String {
+    let category = value
+        .get("category")
+        .and_then(Value::as_str)
+        .unwrap_or("misc");
+    format!("minecraft:crafting_{category}")
 }
 
 fn parse_group(value: &Value) -> Option<String> {
@@ -470,7 +469,7 @@ impl Loader {
             non_empty,
             cells,
             result,
-            category_id: parse_crafting_category(value),
+            category: parse_crafting_category(value),
             group: parse_group(value),
         })
     }
@@ -501,7 +500,7 @@ impl Loader {
             name: _name.to_owned(),
             ingredients,
             result,
-            category_id: parse_crafting_category(value),
+            category: parse_crafting_category(value),
             group: parse_group(value),
         })
     }
@@ -723,16 +722,11 @@ impl Loader {
                 .filter(|n| *n > 0)
                 .ok_or_else(|| self.invalid("invalid smelting cookingtime"))?,
         };
-        let experience = value
-            .get("experience")
-            .and_then(Value::as_f64)
-            .map_or(0.0, |v| v as f32);
         Ok(SmeltRecipe {
             name: name.to_owned(),
             ingredient,
             result_id: result.id,
             base_cooking_time,
-            experience,
         })
     }
 

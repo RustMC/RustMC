@@ -119,15 +119,11 @@ impl OpenContainer {
     }
 }
 
-/// Whether `base` is any chest block (`chest`, `trapped_chest`, or copper chest).
-pub(super) fn is_chest_block(base: &str) -> bool {
-    let Some(name) = base.strip_prefix("minecraft:") else {
-        return false;
-    };
-    name == "chest"
-        || name == "trapped_chest"
-        || name == "copper_chest"
-        || name.ends_with("_copper_chest")
+/// Whether `base` is a chest: the plain and trapped one and the official
+/// `copper_chests` tag.
+pub(super) fn is_chest_block(base: &str, tags: &BlockTags) -> bool {
+    matches!(base, "minecraft:chest" | "minecraft:trapped_chest")
+        || tags.contains("minecraft:copper_chests", base)
 }
 
 /// Whether `base` is a barrel.
@@ -136,8 +132,8 @@ pub(super) fn is_barrel_block(base: &str) -> bool {
 }
 
 /// Whether `base` is a container block managed by this module.
-pub(super) fn is_container_block(base: &str) -> bool {
-    is_chest_block(base) || is_barrel_block(base)
+pub(super) fn is_container_block(base: &str, tags: &BlockTags) -> bool {
+    is_chest_block(base, tags) || is_barrel_block(base)
 }
 
 /// The chunk `block_entities` `id` stored for block `base`.
@@ -149,7 +145,9 @@ fn entity_id_for_block(base: &str) -> &'static str {
     }
 }
 
-/// Open/close sound event for `base`.
+/// Open/close sound event for `base`. Measured on the official 26.3 server for
+/// all eleven kinds: copper chests sound by how far they have weathered,
+/// waxed or not, and the first two stages share one sound.
 fn container_sound(base: &str, open: bool) -> &'static str {
     let name = base.strip_prefix("minecraft:").unwrap_or(base);
     match (name, open) {
@@ -199,7 +197,7 @@ fn cw_offset(facing: &str) -> Option<(i32, i32)> {
 
 /// Full blocks that still let a chest lid open, besides leaves, glass and
 /// ice, which their tags give.
-const SEE_THROUGH: [&str; 11] = [
+const SEE_THROUGH: [&str; 9] = [
     "beacon",
     "chorus_flower",
     "glowstone",
@@ -209,14 +207,12 @@ const SEE_THROUGH: [&str; 11] = [
     "sticky_piston",
     "redstone_block",
     "tnt",
-    "ice",
-    "frosted_ice",
 ];
 /// Blocks lower than their cell that still keep a chest shut.
 const LOW_BUT_BLOCKING: [&str; 2] = ["mud", "soul_sand"];
 
 /// Whether the block above a chest keeps it shut. Measured with each of the
-/// 1,286 blocks above a chest on the official 26.3 server: it stays shut under
+/// 1,283 blocks above a chest on the official 26.3 server: it stays shut under
 /// 397 of them, which are the full blocks without leaves, glass, copper
 /// grates and bulbs and [`SEE_THROUGH`], and the two in [`LOW_BUT_BLOCKING`].
 pub(super) fn blocks_chest_lid(state_name: &str, tags: &BlockTags) -> bool {
@@ -227,6 +223,7 @@ pub(super) fn blocks_chest_lid(state_name: &str, tags: &BlockTags) -> bool {
     }
     let see_through = tags.contains("minecraft:leaves", base)
         || (tags.contains("minecraft:impermeable", base) && name != "barrier")
+        || (tags.contains("minecraft:ice", base) && !matches!(name, "packed_ice" | "blue_ice"))
         || name.ends_with("copper_grate")
         || name.ends_with("copper_bulb")
         || SEE_THROUGH.contains(&name);
@@ -364,7 +361,7 @@ impl Game {
         base: &str,
         props: &str,
     ) -> bool {
-        if !is_container_block(base) {
+        if !is_container_block(base, &self.block_tags) {
             return false;
         }
         let open = if is_barrel_block(base) {
@@ -792,7 +789,7 @@ impl Game {
             return;
         };
         let (base, _) = split_state(&old_name);
-        if !is_container_block(base) {
+        if !is_container_block(base, &self.block_tags) {
             return;
         }
         // Close every player currently viewing this container block.

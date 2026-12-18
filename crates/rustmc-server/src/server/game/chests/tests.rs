@@ -3,13 +3,13 @@ use crate::vanilla::feature::BlockTags;
 
 #[test]
 fn classifies_chests_barrels_and_sounds() {
-    assert!(is_chest_block("minecraft:chest"));
-    assert!(is_chest_block("minecraft:trapped_chest"));
-    assert!(is_chest_block("minecraft:copper_chest"));
-    assert!(is_chest_block("minecraft:waxed_oxidized_copper_chest"));
-    assert!(!is_chest_block("minecraft:ender_chest"));
+    let tags = lid_tags();
+    assert!(is_chest_block("minecraft:chest", &tags));
+    assert!(is_chest_block("minecraft:trapped_chest", &tags));
+    assert!(is_chest_block("minecraft:copper_chest", &tags));
+    assert!(!is_chest_block("minecraft:ender_chest", &tags));
     assert!(is_barrel_block("minecraft:barrel"));
-    assert!(!is_container_block("minecraft:stone"));
+    assert!(!is_container_block("minecraft:stone", &tags));
     assert_eq!(
         container_sound("minecraft:chest", true),
         "minecraft:block.chest.open"
@@ -46,7 +46,10 @@ fn double_chest_partner_offsets_match_measured_26_3_directions() {
 
 /// The tags the lid rule reads, as the official data has them for these blocks.
 fn lid_tags() -> BlockTags {
-    let dir = std::env::temp_dir().join(format!("rustmc-lid-tags-{}", std::process::id()));
+    // Each call gets its own folder: tests run at the same time.
+    static CALLS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let call = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("rustmc-lid-tags-{}-{call}", std::process::id()));
     let tags = dir.join("data/minecraft/tags/block");
     std::fs::create_dir_all(&tags).expect("tags");
     for (name, values) in [
@@ -56,6 +59,7 @@ fn lid_tags() -> BlockTags {
         ),
         ("leaves", r#"["minecraft:oak_leaves"]"#),
         ("impermeable", r#"["minecraft:glass","minecraft:barrier"]"#),
+        ("copper_chests", r#"["minecraft:copper_chest"]"#),
     ] {
         std::fs::write(
             tags.join(format!("{name}.json")),

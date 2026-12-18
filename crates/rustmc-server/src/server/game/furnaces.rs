@@ -91,10 +91,10 @@ pub(super) fn container_data_packet(window_id: u32, property: i16, value: i16) -
 
 fn furnace_properties(data: &FurnaceData) -> [i16; 4] {
     [
-        data.lit_time_remaining as i16,
-        data.lit_total_time as i16,
-        data.cooking_time_spent as i16,
-        data.cooking_total_time as i16,
+        i16::try_from(data.lit_time_remaining).unwrap_or(i16::MAX),
+        i16::try_from(data.lit_total_time).unwrap_or(i16::MAX),
+        i16::try_from(data.cooking_time_spent).unwrap_or(i16::MAX),
+        i16::try_from(data.cooking_total_time).unwrap_or(i16::MAX),
     ]
 }
 
@@ -738,7 +738,6 @@ mod tests {
             ingredient: Ingredient::from_single(ing),
             result_id: res.to_owned(),
             base_cooking_time: 200,
-            experience: 0.1,
         };
         r.smelting.push(make(
             "minecraft:stone",

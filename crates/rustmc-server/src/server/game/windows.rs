@@ -4,11 +4,11 @@
 //! Why: every open screen shares window id numbering (`1..=100`), state id
 //! cycling, player-storage slot mapping, click sync, distance auto-close, and
 //! clean close on disconnect, death or block removal.
-//! Done: `OpenWindow` / `OpenKind` dispatch for crafting tables and chests /
-//! barrels; `Open Screen`, `Close Container`, `Set Container Content` and
+//! Done: `OpenWindow` / `OpenKind` dispatch for crafting tables, chests,
+//! barrels, furnaces, smokers and blast furnaces; `Open Screen`, `Close Container`, `Set Container Content` and
 //! `Set Container Slot` encoders; per-tick reach and block validation;
 //! closing affected viewers when a block breaks.
-//! Not done: furnaces, smokers and blast furnaces (later part).
+//! Not done: other workstations (anvils, looms, enchanting tables and so on).
 //!
 //! Sources: minecraft.wiki `Java Edition protocol/Packets` (Open Screen, Close
 //! Container, Set Container Content, Set Container Slot); auto-close distance

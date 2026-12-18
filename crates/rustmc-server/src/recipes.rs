@@ -97,12 +97,6 @@ impl ResultSpec {
     }
 }
 
-/// Recipe book crafting category protocol id (`minecraft:recipe_book_category`).
-pub(crate) const CATEGORY_BUILDING: u32 = 0;
-pub(crate) const CATEGORY_REDSTONE: u32 = 1;
-pub(crate) const CATEGORY_EQUIPMENT: u32 = 2;
-pub(crate) const CATEGORY_MISC: u32 = 3;
-
 #[derive(Debug, Clone)]
 pub(crate) struct ShapedRecipe {
     #[cfg(test)]
@@ -113,7 +107,8 @@ pub(crate) struct ShapedRecipe {
     /// `width * height` row-major pattern cells (trimmed to tight bounding box).
     pub cells: Vec<Option<Ingredient>>,
     pub result: ResultSpec,
-    pub category_id: u32,
+    /// Its tab in the recipe book, such as `minecraft:crafting_misc`.
+    pub category: String,
     pub group: Option<String>,
 }
 
@@ -123,16 +118,18 @@ pub(crate) struct ShapelessRecipe {
     pub name: String,
     pub ingredients: Vec<Ingredient>,
     pub result: ResultSpec,
-    pub category_id: u32,
+    /// Its tab in the recipe book, such as `minecraft:crafting_misc`.
+    pub category: String,
     pub group: Option<String>,
 }
 
 /// Entry pointing from a 1-based recipe-book display id to a crafting recipe.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(crate) struct BookEntry {
     pub display_id: u32,
     pub target: BookTarget,
-    pub category_id: u32,
+    /// Its tab in the recipe book, such as `minecraft:crafting_misc`.
+    pub category: String,
     /// `0` when ungrouped, otherwise `1..` unique group id.
     pub group_id: u32,
 }
@@ -146,7 +143,8 @@ pub(crate) enum BookTarget {
 /// Borrowed view of one recipe-book entry for wire encoding and `place_recipe`.
 pub(crate) struct BookRecipe<'a> {
     pub display_id: u32,
-    pub category_id: u32,
+    /// Its tab in the recipe book, such as `minecraft:crafting_misc`.
+    pub category: String,
     pub group_id: u32,
     pub result: &'a ResultSpec,
     pub kind: BookRecipeKind<'a>,
@@ -283,7 +281,6 @@ pub struct SmeltRecipe {
     pub result_id: String,
     /// Base cooking time in ticks from JSON (`cookingtime`, default 200).
     pub base_cooking_time: u16,
-    pub experience: f32,
 }
 
 impl SmeltRecipe {
@@ -342,23 +339,23 @@ impl Recipes {
     pub(crate) fn book_recipes(&self) -> impl Iterator<Item = BookRecipe<'_>> {
         self.book_entries
             .iter()
-            .filter_map(|entry| self.resolve_book_entry(*entry))
+            .filter_map(|entry| self.resolve_book_entry(entry))
     }
 
     /// Looks up a recipe-book entry by its 1-based `display_id`.
     pub(crate) fn book_recipe(&self, display_id: u32) -> Option<BookRecipe<'_>> {
         let index = usize::try_from(display_id.checked_sub(1)?).ok()?;
-        let entry = *self.book_entries.get(index)?;
+        let entry = self.book_entries.get(index)?;
         self.resolve_book_entry(entry)
     }
 
-    fn resolve_book_entry(&self, entry: BookEntry) -> Option<BookRecipe<'_>> {
+    fn resolve_book_entry(&self, entry: &BookEntry) -> Option<BookRecipe<'_>> {
         match entry.target {
             BookTarget::Shaped(idx) => {
                 let r = self.shaped.get(idx)?;
                 Some(BookRecipe {
                     display_id: entry.display_id,
-                    category_id: entry.category_id,
+                    category: entry.category.clone(),
                     group_id: entry.group_id,
                     result: &r.result,
                     kind: BookRecipeKind::Shaped {
@@ -372,7 +369,7 @@ impl Recipes {
                 let r = self.shapeless.get(idx)?;
                 Some(BookRecipe {
                     display_id: entry.display_id,
-                    category_id: entry.category_id,
+                    category: entry.category.clone(),
                     group_id: entry.group_id,
                     result: &r.result,
                     kind: BookRecipeKind::Shapeless {
