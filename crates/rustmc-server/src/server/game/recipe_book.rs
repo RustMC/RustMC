@@ -179,6 +179,9 @@ pub(super) fn recipe_book_add_packet(recipes: Option<&Recipes>, ids: &ProtocolId
     let mut entries_bytes = Vec::new();
     let mut count: u32 = 0;
     for recipe in recipes.book_recipes() {
+        let Some(category) = ids.recipe_book_id(RECIPE_BOOK_CATEGORY, &recipe.category) else {
+            continue;
+        };
         let start = entries_bytes.len();
         put_varint(recipe.display_id, &mut entries_bytes);
         if !encode_recipe_display(&recipe, ids, &mut entries_bytes) {
@@ -186,9 +189,6 @@ pub(super) fn recipe_book_add_packet(recipes: Option<&Recipes>, ids: &ProtocolId
             continue;
         }
         put_varint(recipe.group_id, &mut entries_bytes);
-        let Some(category) = ids.recipe_book_id(RECIPE_BOOK_CATEGORY, &recipe.category) else {
-            continue;
-        };
         put_varint(category, &mut entries_bytes);
         // Optional crafting requirements: present = true.
         entries_bytes.push(1);

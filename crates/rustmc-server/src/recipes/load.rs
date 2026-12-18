@@ -245,13 +245,16 @@ fn first_by_ingredient(recipes: &[SmeltRecipe]) -> HashMap<String, usize> {
     index
 }
 
-/// The recipe book tab of a crafting recipe, from its `category`.
-fn parse_crafting_category(value: &Value) -> String {
-    let category = value
-        .get("category")
-        .and_then(Value::as_str)
-        .unwrap_or("misc");
-    format!("minecraft:crafting_{category}")
+/// The `minecraft:recipe_book_category` entry of a crafting recipe. Recipe
+/// files name one of four crafting tabs, `misc` when left out; only
+/// `building` differs from its entry's name, `crafting_building_blocks`.
+pub(super) fn parse_crafting_category(value: &Value) -> String {
+    let tab = match value.get("category").and_then(Value::as_str) {
+        Some("building") => "building_blocks",
+        Some(tab @ ("redstone" | "equipment")) => tab,
+        _ => "misc",
+    };
+    format!("minecraft:crafting_{tab}")
 }
 
 fn parse_group(value: &Value) -> Option<String> {

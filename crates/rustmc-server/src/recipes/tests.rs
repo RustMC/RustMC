@@ -780,3 +780,25 @@ fn official_26_3_recipes_load_and_evaluate() {
         cases.len()
     );
 }
+
+#[test]
+fn crafting_categories_name_their_recipe_book_entries() {
+    // The four crafting entries of `minecraft:recipe_book_category` in the
+    // 26.3 registries report.
+    let tab =
+        |json: &str| load::parse_crafting_category(&serde_json::from_str(json).expect("json"));
+    assert_eq!(
+        tab(r#"{"category":"building"}"#),
+        "minecraft:crafting_building_blocks"
+    );
+    assert_eq!(
+        tab(r#"{"category":"redstone"}"#),
+        "minecraft:crafting_redstone"
+    );
+    assert_eq!(
+        tab(r#"{"category":"equipment"}"#),
+        "minecraft:crafting_equipment"
+    );
+    assert_eq!(tab(r#"{"category":"misc"}"#), "minecraft:crafting_misc");
+    assert_eq!(tab("{}"), "minecraft:crafting_misc");
+}
