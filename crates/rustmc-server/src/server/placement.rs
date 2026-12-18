@@ -36,7 +36,7 @@ use std::collections::BTreeMap;
 use crate::chunk_adapter::RegistryTables;
 use crate::vanilla::feature::BlockTags;
 
-pub use double::{break_partner, clear_state_for, loot_source};
+pub use double::{break_partner, clear_state_for, is_full_block, loot_source};
 pub use single::{horizontal_from_yaw, nearest_looking_direction, rotation16};
 
 /// A world block coordinate `(x, y, z)`.

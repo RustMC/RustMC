@@ -91,12 +91,15 @@ pub mod play {
         pub const MOVE_PLAYER_STATUS_ONLY: u32 = 33;
         pub const PICK_ITEM_FROM_BLOCK: u32 = 36;
         pub const PICK_ITEM_FROM_ENTITY: u32 = 37;
+        pub const PLACE_RECIPE: u32 = 39;
         pub const PLAYER_ABILITIES: u32 = 40;
         pub const PLAYER_ACTION: u32 = 41;
         pub const PLAYER_COMMAND: u32 = 42;
         pub const PLAYER_INPUT: u32 = 43;
         pub const PLAYER_LOADED: u32 = 44;
         pub const PUNCH: u32 = 46;
+        pub const RECIPE_BOOK_CHANGE_SETTINGS: u32 = 47;
+        pub const RECIPE_BOOK_SEEN_RECIPE: u32 = 48;
         pub const SET_CARRIED_ITEM: u32 = 54;
         pub const SET_CREATIVE_MODE_SLOT: u32 = 57;
         pub const SPECTATOR_ACTION: u32 = 63;
@@ -106,10 +109,12 @@ pub mod play {
     pub mod clientbound {
         pub const ADD_ENTITY: u32 = 1;
         pub const BLOCK_CHANGED_ACK: u32 = 4;
+        pub const BLOCK_EVENT: u32 = 7;
         pub const BLOCK_UPDATE: u32 = 8;
         pub const CHUNK_BATCH_FINISHED: u32 = 11;
         pub const CHUNK_BATCH_START: u32 = 12;
         pub const COMMANDS: u32 = 16;
+        pub const CONTAINER_CLOSE: u32 = 17;
         pub const CONTAINER_SET_CONTENT: u32 = 18;
         pub const CONTAINER_SET_DATA: u32 = 19;
         pub const CONTAINER_SET_SLOT: u32 = 20;
@@ -121,6 +126,8 @@ pub mod play {
         pub const KEEP_ALIVE: u32 = 45;
         pub const LEVEL_CHUNK_WITH_LIGHT: u32 = 46;
         pub const LOGIN: u32 = 50;
+        pub const OPEN_SCREEN: u32 = 60;
+        pub const PLACE_GHOST_RECIPE: u32 = 64;
         pub const PLAYER_ABILITIES: u32 = 65;
         pub const PLAYER_COMBAT_KILL: u32 = 69;
         pub const PLAYER_INFO_REMOVE: u32 = 70;

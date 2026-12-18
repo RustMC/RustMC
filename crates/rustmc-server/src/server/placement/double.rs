@@ -239,7 +239,7 @@ const PARTIAL_TAGS: [&str; 5] = [
 
 /// Whether a block fills its whole cell. Measured for all 1,286 blocks with
 /// the hinge of a door beside them (docs/PROVENANCE.md, block placement).
-fn is_full_block(state_key: &str, tags: &BlockTags) -> bool {
+pub fn is_full_block(state_key: &str, tags: &BlockTags) -> bool {
     let (block, props) = parse_state_key(state_key);
     let name = block.strip_prefix("minecraft:").unwrap_or(block);
     let is = |key: &str, value: &str| props.get(key) == Some(&value);

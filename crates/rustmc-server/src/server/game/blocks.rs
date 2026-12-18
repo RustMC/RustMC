@@ -217,6 +217,7 @@ impl Game {
         };
         let broken = self.resolve(id, action.pos, allowed.then_some(air), action.sequence);
         if broken && let Some(state) = current {
+            self.on_block_broken_window(action.pos, state);
             if survival {
                 let (loot_pos, loot_state) =
                     placement::loot_source(action.pos, state, partner, &self.source.tables);

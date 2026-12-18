@@ -265,3 +265,20 @@ fn an_official_player_file_survives_a_load_and_a_save() {
     files.save_player(&UUID, &player).expect("save");
     assert_eq!(read_gzip_nbt(&path).expect("read"), Some(before));
 }
+
+#[test]
+fn a_damaged_player_file_is_replaced_at_the_next_save() {
+    let world = TempWorld::new();
+    let files = world.files();
+    let path = files.player_path(&UUID);
+    std::fs::create_dir_all(path.parent().expect("folder")).expect("folder");
+    std::fs::write(&path, b"not a gzip file").expect("damage");
+    assert!(files.load_player(&UUID, sizes).is_err());
+    let player = PlayerData::new([1.5, 64.0, 2.5], GameMode::Survival);
+    files.save_player(&UUID, &player).expect("save");
+    let back = files
+        .load_player(&UUID, sizes)
+        .expect("load")
+        .expect("saved");
+    assert_eq!(back.position, player.position);
+}

@@ -35,11 +35,9 @@ const INPUT_SNEAK: u8 = 0x20;
 /// `SoundSource.BLOCKS` ordinal in clientbound `Sound Effect`.
 const SOUND_SOURCE_BLOCKS: u32 = 4;
 /// Base hearing range in blocks for sounds of volume `<= 1.0`.
-const SOUND_BASE_RANGE: f64 = 16.0;
+pub(super) const SOUND_BASE_RANGE: f64 = 16.0;
 /// Fixed-point position multiplier in clientbound `Sound Effect` (1/8 block).
-const SOUND_COORD_SCALE: i32 = 8;
-/// Half-block offset in 1/8-block units to place a sound at block centre.
-const SOUND_HALF_BLOCK: i32 = 4;
+const SOUND_COORD_SCALE: f64 = 8.0;
 
 /// Press duration of stone and polished blackstone buttons, in game ticks.
 pub const STONE_BUTTON_TICKS: u64 = 20;
@@ -285,7 +283,7 @@ fn sound_name(kind: SwitchKind, on: bool) -> &'static str {
 }
 
 /// Splits `"minecraft:foo[a=1,b=2]"` into `("minecraft:foo", "a=1,b=2")`.
-fn split_state(name: &str) -> (&str, &str) {
+pub(super) fn split_state(name: &str) -> (&str, &str) {
     match name.split_once('[') {
         Some((base, rest)) => (base, rest.strip_suffix(']').unwrap_or(rest)),
         None => (name, ""),
@@ -293,7 +291,7 @@ fn split_state(name: &str) -> (&str, &str) {
 }
 
 /// Reads a single property value from `"a=1,b=2"`.
-fn prop<'a>(props: &'a str, key: &str) -> Option<&'a str> {
+pub(super) fn prop<'a>(props: &'a str, key: &str) -> Option<&'a str> {
     props.split(',').find_map(|pair| {
         let (k, v) = pair.split_once('=')?;
         (k == key).then_some(v)
@@ -302,7 +300,7 @@ fn prop<'a>(props: &'a str, key: &str) -> Option<&'a str> {
 
 /// Builds a new state string from `base` and `props` with the given key/value
 /// replacements applied.
-fn with_props(base: &str, props: &str, updates: &[(&str, &str)]) -> String {
+pub(super) fn with_props(base: &str, props: &str, updates: &[(&str, &str)]) -> String {
     let mut parts = Vec::new();
     for pair in props.split(',').filter(|p| !p.is_empty()) {
         if let Some((k, v)) = pair.split_once('=') {
@@ -330,10 +328,15 @@ fn opened_gate_facing(current: Facing, player_facing: Facing) -> Facing {
     }
 }
 
-/// Builds a clientbound `Sound Effect` packet at the centre of `pos`.
+/// The centre of block `pos`, in blocks.
+pub(super) fn block_centre(pos: (i32, i32, i32)) -> [f64; 3] {
+    [pos.0, pos.1, pos.2].map(|axis| f64::from(axis) + 0.5)
+}
+
+/// Builds a clientbound `Sound Effect` packet at `at`, in blocks.
 pub(super) fn sound_packet(
     sound_id: u32,
-    pos: (i32, i32, i32),
+    at: [f64; 3],
     volume: f32,
     pitch: f32,
     seed: i64,
@@ -342,24 +345,10 @@ pub(super) fn sound_packet(
     // Holder<SoundEvent>: 1-based registry id (0 indicates an inline name).
     put_varint(sound_id.saturating_add(1), &mut body);
     put_varint(SOUND_SOURCE_BLOCKS, &mut body);
-    body.extend(
-        pos.0
-            .saturating_mul(SOUND_COORD_SCALE)
-            .saturating_add(SOUND_HALF_BLOCK)
-            .to_be_bytes(),
-    );
-    body.extend(
-        pos.1
-            .saturating_mul(SOUND_COORD_SCALE)
-            .saturating_add(SOUND_HALF_BLOCK)
-            .to_be_bytes(),
-    );
-    body.extend(
-        pos.2
-            .saturating_mul(SOUND_COORD_SCALE)
-            .saturating_add(SOUND_HALF_BLOCK)
-            .to_be_bytes(),
-    );
+    for axis in at {
+        // Saturating float-to-int conversion; the client reads 1/8 blocks.
+        body.extend(((axis * SOUND_COORD_SCALE).floor() as i32).to_be_bytes());
+    }
     body.extend(volume.to_be_bytes());
     body.extend(pitch.to_be_bytes());
     body.extend(seed.to_be_bytes());
@@ -412,6 +401,12 @@ impl Game {
             return false;
         };
         let (base, props) = split_state(&state_str);
+        if self.try_open_crafting_table(id, action.pos, action.sequence, base)
+            || self.try_open_furnace(id, action.pos, action.sequence, base)
+            || self.try_open_container(id, action.pos, action.sequence, base, props)
+        {
+            return true;
+        }
         let Some(kind) = classify(base) else {
             return false;
         };
@@ -698,18 +693,26 @@ impl Game {
         pitch: f32,
         exclude: Option<ConnectionId>,
     ) {
+        self.play_sound_at(name, block_centre(pos), volume, pitch, exclude);
+    }
+
+    /// Sends a block-source sound at `at` to every player within range,
+    /// except `exclude`.
+    pub(super) fn play_sound_at(
+        &mut self,
+        name: &str,
+        at: [f64; 3],
+        volume: f32,
+        pitch: f32,
+        exclude: Option<ConnectionId>,
+    ) {
         let Some(sound_id) = self.ids.sound_event_id(name) else {
             return;
         };
         let seed = self.random.next_long() as i64;
-        let packet = Arc::new(sound_packet(sound_id, pos, volume, pitch, seed));
+        let packet = Arc::new(sound_packet(sound_id, at, volume, pitch, seed));
         let range = f64::from(volume).max(1.0) * SOUND_BASE_RANGE;
         let range_sq = range * range;
-        let centre = [
-            f64::from(pos.0) + 0.5,
-            f64::from(pos.1) + 0.5,
-            f64::from(pos.2) + 0.5,
-        ];
         for (other, player) in &self.players {
             if Some(*other) == exclude {
                 continue;
@@ -717,7 +720,7 @@ impl Game {
             let dist_sq: f64 = player
                 .position
                 .iter()
-                .zip(centre)
+                .zip(at)
                 .map(|(a, b)| (a - b) * (a - b))
                 .sum();
             if dist_sq < range_sq {
@@ -879,7 +882,7 @@ mod tests {
 
     #[test]
     fn sound_packet_encodes_holder_source_fixed_coords_volume_pitch_seed() {
-        let packet = sound_packet(939, (0, -60, 2), 0.3, 0.6, 42);
+        let packet = sound_packet(939, block_centre((0, -60, 2)), 0.3, 0.6, 42);
         assert_eq!(packet.id, clientbound::SOUND);
         let mut expected = Vec::new();
         put_varint(940, &mut expected);

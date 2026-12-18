@@ -1,6 +1,9 @@
 //! End-to-end tests of the playable server over real loopback sockets, with
 //! a minimal client written from the same protocol facts.
 
+mod chests;
+mod crafting_table;
+mod furnaces;
 mod inventory;
 mod placement;
 mod speed;
@@ -540,8 +543,11 @@ fn players_and_journaled_edits_survive_a_restart() {
         turned.extend(5.0f32.to_be_bytes());
         turned.push(1);
         client.send(play::serverbound::MOVE_PLAYER_ROT, &turned);
-        // A status ping completes only after the game loop handled the move.
-        wait_for_online(server.address, 1);
+        // The reply to a command comes only after the game loop handled the
+        // moves sent before it; hanging up earlier could lose them, because
+        // closing with unread data resets the connection.
+        run_command(&mut client, "version");
+        while !next_message(&mut client).starts_with("RustMC") {}
         drop(client);
         wait_for_online(server.address, 0);
     }

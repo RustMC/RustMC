@@ -136,6 +136,7 @@ impl ChunkWorkers {
                     body: made.packet,
                 })),
                 damaged: finished.damaged,
+                saved: finished.saved,
             };
             // Fails only while the server shuts down.
             let _ = results.send(Event::ChunkReady(Box::new(ready)));
@@ -201,14 +202,15 @@ fn work(queue: &Mutex<Receiver<(i32, i32)>>, source: &ColumnSource, results: &Sy
         };
         // A damaged saved chunk is served as generated terrain so players are
         // not stuck, but marked so it is never saved over the damaged data.
-        let (column, damaged) = match source.column(x, z) {
-            Ok(column) => (column, false),
+        let (column, damaged, saved) = match source.files.load_column(x, z, &source.tables) {
+            Ok(Some(column)) => (column, false, true),
+            Ok(None) => (source.generated(x, z), false, false),
             Err(error) => {
                 log::event(
                     "chunk_load_failed",
                     &[("x", &x), ("z", &z), ("error", &error)],
                 );
-                (source.generated(x, z), true)
+                (source.generated(x, z), true, false)
             }
         };
         let packet = encode(&column, &source.tables);
@@ -216,6 +218,7 @@ fn work(queue: &Mutex<Receiver<(i32, i32)>>, source: &ColumnSource, results: &Sy
             column,
             packet,
             damaged,
+            saved,
         };
         if results.send(Event::ChunkReady(Box::new(ready))).is_err() {
             return;
