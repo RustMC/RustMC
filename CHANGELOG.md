@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Blocks are placed the way you face and click: logs, stairs, slabs, trapdoors, buttons, signs, torches on walls and the rest. Doors, beds and tall plants get both halves, and breaking one removes the other. Grass and similar plants are replaced.
 - Doors, trapdoors and fence gates open and close, levers switch, and buttons press and release, with the sounds of the official server. Sneaking with something in the hand places it instead.
 - Furnaces, smokers and blast furnaces smelt official 26.3 recipes with measured fuel durations (at 2x speed in smokers and blast furnaces), keep running while nobody looks, update their `lit` state, drop contents when broken, and save in official 26.3 chunk `block_entities` (experience awards come later).
 - Chests (single, double when states carry `type=left`/`right`, trapped, and copper) and barrels open, sync across multiple players, animate lids via Block Event, stay closed under solid blocks, drop contents when broken, survive crashes via a container journal, and save/load in official 26.3 chunk `block_entities` (preserving unread items).

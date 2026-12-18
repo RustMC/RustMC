@@ -1601,6 +1601,55 @@ parameter equal after multiplying by 10,000 and rounding. The server now reads t
 report, so operators need no captured table; the captured format is still read when
 present.
 
+## Block placement (16 December 2026)
+
+Measured on the official 26.3 server with bots, as a black box, by sending
+identical rotations, clicks and held items to both servers and comparing every
+resulting state name from Block Update packets.
+
+- **Part 1 (single-block direction, shape, slabs, wall/other-name items and
+  replaceable blocks):** 8,545 cases (29 block kinds across all 6 faces, 8 yaw
+  angles `0, 45, 90, 135, 180, -135, -90, -45`, 3 pitch angles `-80, 0, 80`,
+  and lower/upper cursor heights `0.25` and `0.75`; slab bottom/top/double
+  merges from both the slab and a neighbour; alternate-name items including
+  wall torches, signs, banners, heads, coral fans, redstone, string, crops,
+  cocoa and bamboo; replacing `short_grass`, `fern` and 1-layer `snow`; and
+  Survival item consumption on valid vs refused placement): 0 differences.
+- **Measured rules:**
+  - Horizontal cardinal facing follows `floor(yaw * 4 / 360 + 0.5) & 3`
+    (`0=south, 1=west, 2=north, 3=east`).
+  - 3D nearest looking direction (`piston`, `observer`, `dispenser`, `dropper`,
+    `barrel`, `command_block`, `crafter`) compares view-vector components using
+    65,536-step quantized sine/cosine on `f32` radians, matching all diagonal
+    45-degree tie-breaks (`yaw=45, pitch=0` -> west; `yaw=-45, pitch=0` -> south;
+    `yaw=±135, pitch=0` -> north; `yaw=0, pitch=45` -> south; `yaw=0, pitch=-45`
+    -> up).
+  - `oak_trapdoor` faces the clicked face on horizontal clicks and opposite the
+    player on top/bottom clicks; `half` and slab `type` use `cursor_y > 0.5`
+    (exact `0.5` is bottom).
+  - `oak_sign` and `white_banner` use `floor((180 + yaw) * 16 / 360 + 0.5) & 15`;
+    skulls and heads use `floor(yaw * 16 / 360 + 0.5) & 15` and also place on
+    ceilings.
+  - `snow` is replaceable only at `layers=1` (`layers=2` places adjacent).
+  - Waterlogging triggers only for `water[level=0]` (flowing `water[level=1]`
+    leaves `waterlogged=false`), and merging into a double slab clears
+    `waterlogged`.
+
+## Doors and beds (16 December 2026)
+
+- **Which blocks are full.** A door was placed on the official 26.3 server beside
+  every one of the 1,286 blocks, clicked on the half away from it. It hung on the
+  side of the block, and so counted it as full, for 455 of them. All are in the
+  official `causes_suffocation` tag except `chorus_flower`; the properties, tags
+  and names in `placement/double.rs` take the partial blocks out again and give
+  the measured answer for every block.
+- **Hinges, beds and breaking.** Random doors and beds were placed between random
+  neighbours on both servers, with the click at random points and the player
+  turned in ten directions, and one half was broken again. Of 90 checks (seed 11)
+  one differed, where the official server had turned farmland under a block back
+  into dirt.
+
+
 ## Switchable blocks (16 December 2026)
 
 Measured on the official 26.3 server with two bots (`Actor` and `Obs`) as a black
@@ -1779,3 +1828,16 @@ Measured side-by-side against the official Java 26.3 server:
   0 differences. Saved the RustMC world and verified official 26.3 loaded the
   furnace `block_entities` (`Items`, `lit_total_time`, `speed_multiplier`,
   `RecipesUsed`) cleanly.
+
+## Fuels and chest lids from the data (18 December 2026)
+
+- **Fuels.** The burn times come from the official item tags (planks, logs that
+  burn, wool, boats, saplings and twenty more), minus `non_flammable_wood`, and
+  a short list of single items. For all 1,658 items this gives the same time as
+  the earlier list of names, except `mangrove_propagule`: the official server
+  burns it for 100 ticks, as its `saplings` tag says, and the list had 0.
+- **Chest lids.** Each of the 1,283 blocks was placed above a chest on the
+  official server and the chest clicked: it stayed shut under 397 of them. The
+  rule in `chests.rs` (full blocks without leaves, glass and a few named ones,
+  plus mud and soul sand) gives the same answer for all 1,283.
+

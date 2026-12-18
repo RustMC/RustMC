@@ -29,7 +29,6 @@ use std::collections::{BTreeMap, HashSet};
 
 use super::Game;
 use super::clicks::ClickPacket;
-use super::furnace_fuels::{fuel_ticks_for, is_fuel};
 use super::use_block::{prop, split_state, with_props};
 use super::windows::{
     OpenKind, OpenWindow, PLAYER_OFF_HAND_WINDOW_SLOT, container_content_packet,
@@ -151,7 +150,7 @@ pub(crate) fn step_furnace(
         && can_burn.is_some()
         && let Some(fuel_stack) = &data.slots[FUEL_SLOT]
     {
-        let burn = fuel_ticks_for(data.kind, fuel_stack.item());
+        let burn = recipes.map_or(0, |r| r.fuels.ticks_for(data.kind, fuel_stack.item()));
         if burn > 0 {
             let is_lava_bucket = fuel_stack.item() == "minecraft:lava_bucket";
             if let Some(stack) = data.slots[FUEL_SLOT].take()
@@ -457,7 +456,7 @@ impl Game {
             let recipes = self.recipes.as_ref();
             let kind = open.kind;
             let worn = |item: &str| items.worn(item).map(|w| w.slot);
-            let fuel_pred = |item: &str| is_fuel(kind, item);
+            let fuel_pred = |item: &str| recipes.is_some_and(|r| r.fuels.is_fuel(kind, item));
             let smelt_pred = |item: &str| recipes.is_some_and(|r| r.smelt(kind, item).is_some());
             let mut window = Window {
                 layout: Layout::Furnace,
@@ -756,7 +755,14 @@ mod tests {
     use crate::recipes::{Ingredient, SmeltRecipe};
 
     fn test_recipes() -> Recipes {
-        let mut r = Recipes::default();
+        let mut r = Recipes {
+            // The official `coals` tag; the other fuels used here need no tag.
+            fuels: crate::recipes::fuels::FuelTable::from_tags(|tag| match tag {
+                "coals" => vec!["minecraft:coal".to_owned()],
+                _ => Vec::new(),
+            }),
+            ..Recipes::default()
+        };
         let make = |name: &str, ing: &str, res: &str| SmeltRecipe {
             name: name.to_owned(),
             ingredient: Ingredient::from_single(ing),

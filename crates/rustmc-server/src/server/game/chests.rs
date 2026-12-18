@@ -32,18 +32,19 @@ use super::windows::{
     OpenKind, OpenWindow, PLAYER_OFF_HAND_WINDOW_SLOT, container_content_packet,
     container_slot_packet, open_screen_packet,
 };
-use crate::chunk_adapter::StateKind;
 use crate::item::ItemStack;
 use crate::java_packets::play::clientbound;
 use crate::java_wire::{pack_block_position, put_varint};
 use crate::net::framing::Packet;
 use crate::server::connection::{ConnectionId, Outgoing};
 use crate::server::join::GameMode;
+use crate::server::placement;
 use crate::server::world::view::chunk_of;
 use crate::storage::container_journal::ContainerEdit;
 use crate::storage::containers::{
     CONTAINER_SLOTS, ContainerData, container_tag, read_container_entity,
 };
+use crate::vanilla::feature::BlockTags;
 use crate::world::container::{Facts, Layout, PLAYER_STORAGE, Window};
 use crate::world::inventory::OFF_HAND_SLOT;
 
@@ -198,147 +199,40 @@ fn cw_offset(facing: &str) -> Option<(i32, i32)> {
     Some((-dx, -dz))
 }
 
-/// Whether a block state directly above a chest blocks its lid from opening.
-///
-/// Matches official 26.3 measurements (`isRedstoneConductor`): air, fluids,
-/// leaves, glass, single slabs (`type=top`/`bottom`), stairs, chests and other
-/// non-full or transparent blocks let the lid open; full opaque cubes (stone,
-/// planks, double slabs, soul sand, mud) block it.
-pub(super) fn blocks_chest_lid(state_name: &str, kind: Option<StateKind>) -> bool {
-    if matches!(
-        kind,
-        Some(StateKind::Air | StateKind::Fluid | StateKind::Leaves)
-    ) {
-        return false;
-    }
-    let (base, props) = split_state(state_name);
+/// Full blocks that still let a chest lid open, besides leaves, glass and
+/// ice, which their tags give.
+const SEE_THROUGH: [&str; 11] = [
+    "beacon",
+    "chorus_flower",
+    "glowstone",
+    "sea_lantern",
+    "observer",
+    "piston",
+    "sticky_piston",
+    "redstone_block",
+    "tnt",
+    "ice",
+    "frosted_ice",
+];
+/// Blocks lower than their cell that still keep a chest shut.
+const LOW_BUT_BLOCKING: [&str; 2] = ["mud", "soul_sand"];
+
+/// Whether the block above a chest keeps it shut. Measured with each of the
+/// 1,286 blocks above a chest on the official 26.3 server: it stays shut under
+/// 397 of them, which are the full blocks without leaves, glass, copper
+/// grates and bulbs and [`SEE_THROUGH`], and the two in [`LOW_BUT_BLOCKING`].
+pub(super) fn blocks_chest_lid(state_name: &str, tags: &BlockTags) -> bool {
+    let (base, _) = split_state(state_name);
     let name = base.strip_prefix("minecraft:").unwrap_or(base);
-    if name.ends_with("_slab") {
-        return prop(props, "type") == Some("double");
+    if LOW_BUT_BLOCKING.contains(&name) {
+        return true;
     }
-    const NON_BLOCKING_EXACT: &[&str] = &[
-        "glass",
-        "tinted_glass",
-        "ice",
-        "frosted_ice",
-        "barrier",
-        "beacon",
-        "spawner",
-        "trial_spawner",
-        "vault",
-        "slime_block",
-        "honey_block",
-        "glowstone",
-        "sea_lantern",
-        "hopper",
-        "cauldron",
-        "water_cauldron",
-        "lava_cauldron",
-        "powder_snow_cauldron",
-        "enchanting_table",
-        "lectern",
-        "brewing_stand",
-        "bell",
-        "campfire",
-        "soul_campfire",
-        "lantern",
-        "soul_lantern",
-        "torch",
-        "wall_torch",
-        "soul_torch",
-        "soul_wall_torch",
-        "redstone_torch",
-        "redstone_wall_torch",
-        "lever",
-        "cobweb",
-        "ladder",
-        "scaffolding",
-        "chain",
-        "iron_bars",
-        "lightning_rod",
-        "end_rod",
-        "redstone_wire",
-        "repeater",
-        "comparator",
-        "tripwire",
-        "tripwire_hook",
-        "snow",
-        "moss_carpet",
-        "pale_moss_carpet",
-        "vine",
-        "glow_lichen",
-        "short_grass",
-        "tall_grass",
-        "fern",
-        "large_fern",
-        "dead_bush",
-        "cactus",
-        "cake",
-        "farmland",
-        "dirt_path",
-        "bamboo",
-        "sugar_cane",
-        "pointed_dripstone",
-        "dragon_egg",
-        "conduit",
-        "heavy_core",
-        "flower_pot",
-        "piston",
-        "sticky_piston",
-        "piston_head",
-        "moving_piston",
-    ];
-    if NON_BLOCKING_EXACT.contains(&name) {
-        return false;
-    }
-    const NON_BLOCKING_SUFFIX: &[&str] = &[
-        "_glass",
-        "_glass_pane",
-        "_stairs",
-        "_fence",
-        "_fence_gate",
-        "_wall",
-        "_door",
-        "_trapdoor",
-        "_button",
-        "_pressure_plate",
-        "_carpet",
-        "_bed",
-        "_chest",
-        "_shulker_box",
-        "_sign",
-        "_wall_sign",
-        "_hanging_sign",
-        "_banner",
-        "_candle",
-        "_anvil",
-        "_rail",
-        "_sapling",
-        "_tulip",
-        "_orchid",
-        "_daisy",
-        "_bluet",
-        "_allium",
-        "_poppy",
-        "_dandelion",
-        "_amethyst_bud",
-        "_cluster",
-        "_coral",
-        "_coral_fan",
-        "_head",
-        "_skull",
-        "_bars",
-        "_chain",
-        "_grate",
-        "_lantern",
-        "_torch",
-        "chest",
-        "shulker_box",
-        "anvil",
-    ];
-    !NON_BLOCKING_SUFFIX
-        .iter()
-        .any(|suffix| name.ends_with(suffix))
+    let see_through = tags.contains("minecraft:leaves", base)
+        || (tags.contains("minecraft:impermeable", base) && name != "barrier")
+        || name.ends_with("copper_grate")
+        || name.ends_with("copper_bulb")
+        || SEE_THROUGH.contains(&name);
+    !see_through && placement::is_full_block(state_name, tags)
 }
 
 /// Clientbound `Block Event` packet (used for chest lid viewer count).
@@ -596,7 +490,7 @@ impl Game {
         let Some(name) = self.source.tables.state_name(state) else {
             return false;
         };
-        blocks_chest_lid(name, self.source.tables.kind(state))
+        blocks_chest_lid(name, &self.block_tags)
     }
 
     pub(super) fn container_viewer_count(&self, pos: (i32, i32, i32)) -> usize {

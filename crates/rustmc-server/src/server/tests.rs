@@ -5,6 +5,7 @@ mod chests;
 mod crafting_table;
 mod furnaces;
 mod inventory;
+mod placement;
 mod speed;
 mod use_block;
 

@@ -105,6 +105,14 @@ fn start_furnace_server(
         }"#,
     )
     .expect("blast recipe");
+    // Coal is a fuel through the official `coals` item tag.
+    let item_tags = dir.join("data/minecraft/tags/item");
+    std::fs::create_dir_all(&item_tags).expect("item tags");
+    std::fs::write(
+        item_tags.join("coals.json"),
+        r#"{"values":["minecraft:coal"]}"#,
+    )
+    .expect("coals tag");
     // Keep at least one crafting recipe so Recipes::load treats the directory as non-empty.
     std::fs::write(
         recipes_dir.join("dummy_craft.json"),

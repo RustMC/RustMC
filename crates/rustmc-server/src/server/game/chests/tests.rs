@@ -1,4 +1,5 @@
 use super::*;
+use crate::vanilla::feature::BlockTags;
 
 #[test]
 fn classifies_chests_barrels_and_sounds() {
@@ -43,41 +44,51 @@ fn double_chest_partner_offsets_match_measured_26_3_directions() {
     assert_eq!(cw_offset("west"), Some((0, -1)));
 }
 
+/// The tags the lid rule reads, as the official data has them for these blocks.
+fn lid_tags() -> BlockTags {
+    let dir = std::env::temp_dir().join(format!("rustmc-lid-tags-{}", std::process::id()));
+    let tags = dir.join("data/minecraft/tags/block");
+    std::fs::create_dir_all(&tags).expect("tags");
+    for (name, values) in [
+        (
+            "causes_suffocation",
+            r#"["minecraft:stone","minecraft:glass","minecraft:oak_leaves","minecraft:glowstone","minecraft:barrier","minecraft:oak_slab","minecraft:soul_sand"]"#,
+        ),
+        ("leaves", r#"["minecraft:oak_leaves"]"#),
+        ("impermeable", r#"["minecraft:glass","minecraft:barrier"]"#),
+    ] {
+        std::fs::write(
+            tags.join(format!("{name}.json")),
+            format!(r#"{{"values":{values}}}"#),
+        )
+        .expect("tag");
+    }
+    let loaded = BlockTags::load(&dir).expect("load");
+    let _ = std::fs::remove_dir_all(&dir);
+    loaded
+}
+
 #[test]
-fn solid_blocks_block_chest_lid_while_air_glass_and_slabs_do_not() {
-    assert!(blocks_chest_lid("minecraft:stone", Some(StateKind::Solid)));
-    assert!(blocks_chest_lid(
-        "minecraft:oak_planks",
-        Some(StateKind::Solid)
-    ));
-    assert!(!blocks_chest_lid("minecraft:air", Some(StateKind::Air)));
-    assert!(!blocks_chest_lid("minecraft:water", Some(StateKind::Fluid)));
-    assert!(!blocks_chest_lid(
-        "minecraft:oak_leaves",
-        Some(StateKind::Leaves)
-    ));
-    assert!(!blocks_chest_lid("minecraft:glass", Some(StateKind::Solid)));
-    assert!(!blocks_chest_lid(
-        "minecraft:oak_slab[type=bottom]",
-        Some(StateKind::Solid)
-    ));
-    assert!(!blocks_chest_lid(
-        "minecraft:oak_slab[type=top]",
-        Some(StateKind::Solid)
-    ));
-    assert!(blocks_chest_lid(
-        "minecraft:oak_slab[type=double]",
-        Some(StateKind::Solid)
-    ));
-    assert!(blocks_chest_lid(
-        "minecraft:soul_sand",
-        Some(StateKind::Solid)
-    ));
-    assert!(blocks_chest_lid("minecraft:mud", Some(StateKind::Solid)));
-    assert!(!blocks_chest_lid(
-        "minecraft:chest[facing=north,type=single]",
-        Some(StateKind::Solid)
-    ));
+fn full_opaque_blocks_keep_a_chest_shut() {
+    let tags = lid_tags();
+    for (state, shut) in [
+        ("minecraft:stone", true),
+        ("minecraft:barrier", true),
+        ("minecraft:oak_slab[type=double,waterlogged=false]", true),
+        ("minecraft:mud", true),
+        ("minecraft:soul_sand", true),
+        ("minecraft:air", false),
+        ("minecraft:glass", false),
+        ("minecraft:oak_leaves", false),
+        ("minecraft:glowstone", false),
+        ("minecraft:oak_slab[type=bottom,waterlogged=false]", false),
+        (
+            "minecraft:chest[facing=north,type=single,waterlogged=false]",
+            false,
+        ),
+    ] {
+        assert_eq!(blocks_chest_lid(state, &tags), shut, "{state}");
+    }
 }
 
 #[test]

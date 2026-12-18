@@ -23,6 +23,7 @@
 //! `data/minecraft/tags/item/*.json`, minecraft.wiki `Crafting`, and live
 //! crafting comparisons against the official 26.3 server (`docs/PROVENANCE.md`).
 
+pub mod fuels;
 mod load;
 mod special;
 #[cfg(test)]
@@ -269,6 +270,8 @@ impl SmeltRecipe {
 /// Loaded and indexed crafting and smelting recipes.
 #[derive(Debug, Default)]
 pub struct Recipes {
+    /// How long each fuel burns, from the item tags.
+    pub fuels: fuels::FuelTable,
     pub(crate) shaped: Vec<ShapedRecipe>,
     pub(crate) shaped_index: HashMap<ShapedKey, Vec<usize>>,
     pub(crate) shapeless: Vec<ShapelessRecipe>,

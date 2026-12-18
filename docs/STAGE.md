@@ -37,8 +37,10 @@ Version 0.1.0 for Minecraft Java 26.3. Last updated 16 December 2026.
 
 - [x] Break and place blocks, also after a restart
 - [x] Creative inventory
-- [ ] Stairs, logs and doors facing the way you place them
-- [x] Opening doors, trapdoors, fence gates, levers, buttons, chests (single and double) and barrels, saved in official chunks
+- [x] Stairs, logs, slabs, doors and beds placed the way you face and click
+- [x] Doors, trapdoors, gates, levers and buttons
+- [ ] Fences, walls, panes and stair corners that connect
+- [x] Chests, barrels, the crafting table and furnaces, saved in official chunks
 - [ ] Water and lava flowing, sand and gravel falling
 - [ ] Redstone, crops and growing trees
 
