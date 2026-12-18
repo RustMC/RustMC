@@ -2,6 +2,7 @@
 //! a minimal client written from the same protocol facts.
 
 mod inventory;
+mod placement;
 mod speed;
 mod use_block;
 

@@ -141,6 +141,7 @@ pub struct Game {
     player_entity_type: Option<u32>,
     ops: Ops,
     items: ItemTable,
+    block_tags: crate::vanilla::feature::BlockTags,
     /// Set by `/stop`; the loop then shuts the server down.
     stop_requested: bool,
     tick_stats: stats::TickStats,
@@ -175,6 +176,7 @@ pub struct Rules {
     pub ops: Ops,
     pub items: ItemTable,
     pub loot: Option<LootTables>,
+    pub block_tags: crate::vanilla::feature::BlockTags,
     pub recipes: Option<Recipes>,
 }
 
@@ -214,6 +216,7 @@ impl Game {
             player_entity_type,
             ops: rules.ops,
             items: rules.items,
+            block_tags: rules.block_tags,
             stop_requested: false,
             tick_stats: stats::TickStats::default(),
             recent_ticks: about::RecentTicks::default(),

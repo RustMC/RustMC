@@ -8,8 +8,8 @@ use crate::storage::journal::{BlockEdit, Journal};
 
 /// How long to wait for what a click causes, and for a button to release;
 /// generous, because the tests share a busy machine.
-const REACTION_MS: u64 = 700;
-const RELEASE_MS: u64 = 3_000;
+const REACTION_MS: u64 = 300;
+const RELEASE_MS: u64 = 1_800;
 
 fn switch_registry_table() -> (String, std::collections::HashMap<String, u32>) {
     use crate::world::{Biome, Block};
@@ -185,7 +185,13 @@ fn collect_for(client: &mut Client, duration: Duration) -> Vec<Packet> {
         .set_read_timeout(Some(Duration::from_millis(40)));
     while std::time::Instant::now() < deadline {
         match client.try_recv() {
-            Some(packet) => out.push(packet),
+            Some(packet) => {
+                // As a real client does; without it the server drops this one.
+                if packet.id == play::clientbound::KEEP_ALIVE {
+                    client.send(play::serverbound::KEEP_ALIVE, &packet.body);
+                }
+                out.push(packet);
+            }
             None => continue,
         }
     }
