@@ -38,8 +38,7 @@ pub(super) const CRAFTING_TABLE_BLOCK: &str = "minecraft:crafting_table";
 const CRAFTING_MENU_TYPE: &str = "minecraft:crafting";
 /// Translation key sent as the crafting table screen title.
 const CRAFTING_TITLE_KEY: &str = "container.crafting";
-/// Number of input slots in the 3x3 crafting grid.
-pub(super) const TABLE_GRID_SLOTS: usize = 9;
+pub(super) use crate::world::container::TABLE_GRID_SLOTS;
 /// First slot of the player storage inside the crafting table window.
 const TABLE_STORAGE_START: usize = 1 + TABLE_GRID_SLOTS;
 

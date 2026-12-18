@@ -17,6 +17,7 @@
 use std::ops::Range;
 
 use crate::item::ItemStack;
+use crate::world::inventory::HOTBAR_SLOT_COUNT;
 
 /// Slot number of a click outside the window.
 pub const OUTSIDE: i16 = -999;
@@ -24,7 +25,9 @@ pub const OUTSIDE: i16 = -999;
 pub const OFF_HAND_BUTTON: i8 = 40;
 /// Storage slots of the player: main inventory, then hotbar.
 pub const PLAYER_STORAGE: usize = 36;
-const HOTBAR: usize = 9;
+const HOTBAR: usize = HOTBAR_SLOT_COUNT;
+/// Input slots of the crafting table's 3x3 grid.
+pub const TABLE_GRID_SLOTS: usize = 9;
 
 /// Where an item can be worn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -82,7 +85,7 @@ impl Layout {
     const MAIN: Range<usize> = 9..36;
     const PLAYER_HOTBAR: Range<usize> = 36..45;
     const OFF_HAND: usize = 45;
-    const TABLE_GRID: Range<usize> = 1..10;
+    const TABLE_GRID: Range<usize> = 1..1 + TABLE_GRID_SLOTS;
     const TABLE_MAIN: Range<usize> = 10..37;
     const TABLE_HOTBAR: Range<usize> = 37..46;
     const FURNACE_INPUT: usize = 0;

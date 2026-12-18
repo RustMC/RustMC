@@ -32,7 +32,7 @@ use crate::world::container::{Click, Drag, OFF_HAND_BUTTON, PLAYER_STORAGE, Wind
 /// Crafting output slot index in both the player inventory and crafting table windows.
 pub(super) const OUTPUT_SLOT: usize = 0;
 /// Number of hotbar slots at the end of `PLAYER_STORAGE`.
-const HOTBAR_SLOTS: usize = 9;
+const HOTBAR_SLOTS: usize = crate::world::inventory::HOTBAR_SLOT_COUNT;
 /// Upper bound on shift-click / `Ctrl+Q` crafting iterations in one click
 /// (every grid stack holds at most 99 items).
 const MAX_REPEAT_CRAFTS: usize = 99;
