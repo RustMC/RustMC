@@ -351,3 +351,67 @@ fn survival_digging_validates_time_broadcasts_cracks_gates_drops_and_breaks_tool
     drop(watcher);
     drop(server);
 }
+
+/// The official server decides reach on the Start and Finish packets only: a
+/// player who drifts out of reach mid-dig and comes back still breaks the
+/// block when they finish.
+#[test]
+fn drifting_out_of_reach_mid_dig_and_back_still_breaks_the_block() {
+    let dir = temp_dir();
+    let _cleanup = TempDir(dir.clone());
+    let server = start_digging_server(&dir);
+    let mut miner = join_playing(server.address, "Miner");
+    receive_until(&mut miner, play::clientbound::CHUNK_BATCH_FINISHED);
+
+    let ids = ProtocolIds::from_json_str(std::path::Path::new("r.json"), DIGGING_REGISTRIES_REPORT)
+        .expect("ids");
+    let dynamic = DynamicRegistryIds::default();
+    let tables = crate::chunk_adapter::RegistryTables::from_provisioned(&digging_registry_table())
+        .expect("t");
+    let air_id = tables.air_state();
+
+    let generator = crate::world::Generator::new(0);
+    let top = crate::server::world::terrain::surface_y(generator, 2, 0);
+    let pos = (2, top, 0);
+    let home = [0.5, f64::from(top), 0.5];
+    move_to(&mut miner, home, true);
+    put_creative(&mut miner, &ids, &dynamic, 36, "minecraft:stone", 64, 64);
+    miner.send(
+        play::serverbound::USE_ITEM_ON,
+        &use_item_on((2, top - 1, 0), 1, 1),
+    );
+    let _ = receive_until(&mut miner, play::clientbound::BLOCK_CHANGED_ACK);
+    put_creative(
+        &mut miner,
+        &ids,
+        &dynamic,
+        36,
+        "minecraft:wooden_pickaxe",
+        1,
+        1,
+    );
+    run_command(&mut miner, "gamemode survival");
+    expect_message(&mut miner, "Set game mode to Survival Mode for Miner");
+
+    // Start in reach, step 8 blocks away (about 7.6 from the block, past the
+    // 5.5 limit) for a while, come back, then finish after the dig time.
+    send_dig(&mut miner, 0, pos, 2);
+    let _ = receive_until(&mut miner, play::clientbound::BLOCK_CHANGED_ACK);
+    move_to(&mut miner, [0.5, f64::from(top), 4.5], true);
+    move_to(&mut miner, [0.5, f64::from(top), 8.5], true);
+    std::thread::sleep(Duration::from_millis(400).mul_f64(time_scale()));
+    move_to(&mut miner, [0.5, f64::from(top), 4.5], true);
+    move_to(&mut miner, home, true);
+    std::thread::sleep(Duration::from_millis(650).mul_f64(time_scale()));
+    send_dig(&mut miner, 3, pos, 3);
+
+    let mut broke = false;
+    for _ in 0..80 {
+        let p = miner.receive();
+        if p.id == play::clientbound::BLOCK_UPDATE && block_update_of(&p) == (pos, air_id) {
+            broke = true;
+            break;
+        }
+    }
+    assert!(broke, "a dig survives a trip out of reach and back");
+}
