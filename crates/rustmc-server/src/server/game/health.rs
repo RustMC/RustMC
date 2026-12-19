@@ -288,7 +288,7 @@ impl Game {
         player.seen.clear();
         let mut packets = vec![
             packet,
-            abilities(player.game_mode, false, player.speed),
+            abilities(player.game_mode, false),
             player.health.packet(),
         ];
         if let Ok(time) = set_time(tick, day_time, &self.manifest) {
@@ -300,8 +300,7 @@ impl Game {
         for packet in packets {
             player.handle.send(Outgoing::Packet(packet));
         }
-        // Respawn resets the client's attributes and inventory.
-        self.send_speed(id);
+        // Respawn resets the client's inventory.
         self.send_inventory(id);
     }
 
