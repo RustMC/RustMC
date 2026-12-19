@@ -1730,6 +1730,27 @@ and 60 clicks, a third of them on the result. After every click both servers
 sent the whole window. All 47 slots were equal after each of 1,870 clicks
 (seed 7). Creative players may also put items straight into the grid.
 
+## Whitelist and player bans (17 December 2026)
+
+Measured directly on the official Java 26.3 server via server console commands
+and raw login probes:
+
+- **File formats.** `whitelist.json` stores `[{"uuid", "name"}]`;
+  `banned-players.json` stores `[{"uuid", "name", "created", "source", "expires", "reason"?}]`
+  where `"created"` uses `YYYY-MM-DD HH:MM:SS ±HHMM`, `"expires"` is `"forever"`
+  for permanent bans, and `"reason"` is omitted when the default reason
+  (`Banned by an operator.`) is used.
+- **Login disconnects.** `login_disconnect` sends exact translate JSON
+  components: `{"translate":"multiplayer.disconnect.not_whitelisted"}` when the
+  whitelist is enabled and the player is neither whitelisted nor an operator
+  (verified live that operators bypass the whitelist);
+  `{"translate":"multiplayer.disconnect.banned.reason","with":[{"translate":"multiplayer.disconnect.banned.reason.default"}]}`
+  for default bans and `"with":["<reason>"]` for custom reasons.
+- **Commands.** Verified exact replies and level-3 permissions for
+  `/whitelist on|off|list|add|remove|reload`, `/ban <player> [<reason>]`
+  (kicking online players immediately), `/pardon <player>`, and
+  `/banlist [players]`, plus `white-list` and `enforce-whitelist` in
+  `server.properties`.
 ## Survival digging, tools and harvest drops (17 December 2026)
 
 All 1,280 non-air, non-fluid blocks of Minecraft Java 26.3 were measured live

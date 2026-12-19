@@ -164,6 +164,16 @@ fn make_game(
             loot: None,
             block_tags,
             recipes: None,
+            access: crate::server::access::SharedAccess::new(
+                crate::server::access::AccessControl::load(
+                    &dir.join("whitelist.json"),
+                    &dir.join("banned-players.json"),
+                    false,
+                    false,
+                    [],
+                )
+                .expect("access"),
+            ),
         },
         ids,
     );

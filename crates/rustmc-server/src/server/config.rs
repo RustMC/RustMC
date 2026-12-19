@@ -10,6 +10,7 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::ops::RangeInclusive;
 use std::path::PathBuf;
 
+use super::access::{DEFAULT_BANNED_PLAYERS_FILE, DEFAULT_WHITELIST_FILE};
 use super::game::Difficulty;
 use super::join::GameMode;
 use crate::java_wire::MAX_PACKET_WIRE_BYTES;
@@ -107,6 +108,14 @@ pub struct ServerConfig {
     pub loot_data: PathBuf,
     /// The operator list, in vanilla's `ops.json` format.
     pub ops_file: PathBuf,
+    /// Whether only whitelisted players (and operators) may join.
+    pub whitelist: bool,
+    /// When true, `/whitelist on` or `reload` kicks non-whitelisted online players.
+    pub enforce_whitelist: bool,
+    /// The whitelist file, in vanilla's `whitelist.json` format.
+    pub whitelist_file: PathBuf,
+    /// The player-ban file, in vanilla's `banned-players.json` format.
+    pub banned_players_file: PathBuf,
     /// Read commands from standard input; set by the binary, not the file.
     pub console: bool,
     /// World seed.
@@ -159,6 +168,10 @@ impl ServerConfig {
             terrain: TerrainKind::default(),
             registries_report,
             ops_file: PathBuf::from(DEFAULT_OPS_FILE),
+            whitelist: false,
+            enforce_whitelist: false,
+            whitelist_file: PathBuf::from(DEFAULT_WHITELIST_FILE),
+            banned_players_file: PathBuf::from(DEFAULT_BANNED_PLAYERS_FILE),
             console: false,
             seed: 0,
             generation_workers: default_workers(),
@@ -181,7 +194,7 @@ pub fn default_workers() -> usize {
         .clamp(*GENERATION_WORKERS.start(), *GENERATION_WORKERS.end())
 }
 
-const KEYS: [&str; 26] = [
+const KEYS: [&str; 30] = [
     "terrain",
     "worldgen_data",
     "bind_address",
@@ -202,6 +215,10 @@ const KEYS: [&str; 26] = [
     "item_components",
     "loot_data",
     "ops_file",
+    "whitelist",
+    "enforce_whitelist",
+    "whitelist_file",
+    "banned_players_file",
     "autosave_interval_seconds",
     "session_server",
     "max_packet_bytes",
@@ -303,6 +320,28 @@ pub fn parse_server(value: &toml::Value) -> Result<ServerConfig, String> {
             return Err("`server.ops_file` must not be empty".to_owned());
         }
         config.ops_file = PathBuf::from(file);
+    }
+    if let Some(value) = table.get("whitelist") {
+        config.whitelist = value
+            .as_bool()
+            .ok_or_else(|| "`server.whitelist` must be true or false".to_owned())?;
+    }
+    if let Some(value) = table.get("enforce_whitelist") {
+        config.enforce_whitelist = value
+            .as_bool()
+            .ok_or_else(|| "`server.enforce_whitelist` must be true or false".to_owned())?;
+    }
+    if let Some(file) = text(table, "whitelist_file")? {
+        if file.is_empty() {
+            return Err("`server.whitelist_file` must not be empty".to_owned());
+        }
+        config.whitelist_file = PathBuf::from(file);
+    }
+    if let Some(file) = text(table, "banned_players_file")? {
+        if file.is_empty() {
+            return Err("`server.banned_players_file` must not be empty".to_owned());
+        }
+        config.banned_players_file = PathBuf::from(file);
     }
     config.autosave_interval_seconds = integer(
         table,

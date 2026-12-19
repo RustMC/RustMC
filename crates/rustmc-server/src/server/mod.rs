@@ -5,6 +5,7 @@
 //! players; this module is the server players actually share.
 //! Done: see submodules. Not done: see `docs/STAGE.md`.
 
+pub mod access;
 pub mod config;
 pub mod connection;
 pub mod console;
@@ -59,6 +60,8 @@ pub enum ServerError {
     Storage(StorageError),
     /// The operator list could not be read.
     Ops(String),
+    /// The whitelist or player-ban file could not be read.
+    Access(String),
     Key(crate::net::crypto::CryptoError),
     Bind(std::io::Error),
     Accept(std::io::Error),
@@ -68,6 +71,7 @@ impl fmt::Display for ServerError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Ops(error) => write!(f, "operator list: {error}"),
+            Self::Access(error) => write!(f, "access list: {error}"),
             Self::Manifest(error) => write!(f, "registry manifest: {error}"),
             Self::Registry(error) => write!(f, "registry table: {error}"),
             Self::Storage(error) => write!(f, "world storage: {error}"),
@@ -197,6 +201,16 @@ pub fn run(
     }
     let ops =
         ops::Ops::load(&config.ops_file).map_err(|error| ServerError::Ops(error.to_string()))?;
+    let access = access::SharedAccess::new(
+        access::AccessControl::load(
+            &config.whitelist_file,
+            &config.banned_players_file,
+            config.whitelist,
+            config.enforce_whitelist,
+            ops.uuids(),
+        )
+        .map_err(|error| ServerError::Access(error.to_string()))?,
+    );
     let tags_root = config.loot_data.parent().unwrap_or(&config.worldgen_data);
     let block_tags = match crate::vanilla::feature::BlockTags::load(tags_root) {
         Ok(tags) if !tags.is_empty() => tags,
@@ -216,6 +230,7 @@ pub fn run(
         manifest: Arc::clone(&manifest),
         key,
         verifier,
+        access: Some(Arc::new(access.clone())),
     });
     let (events, queue) = sync_channel(config.max_players * EVENTS_PER_PLAYER);
     let results = events.clone();
@@ -271,6 +286,7 @@ pub fn run(
         },
         game::Rules {
             ops,
+            access,
             items,
             loot,
             block_tags,

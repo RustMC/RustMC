@@ -82,6 +82,11 @@ impl Ops {
             .map_or(0, |op| op.level)
     }
 
+    /// UUIDs of every currently listed operator.
+    pub fn uuids(&self) -> Vec<[u8; 16]> {
+        self.operators.iter().map(|op| op.uuid).collect()
+    }
+
     /// Makes `uuid` an operator at the default level; `false` if it already
     /// was one.
     pub fn grant(&mut self, uuid: [u8; 16], name: &str) -> Result<bool, OpsError> {
