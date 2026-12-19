@@ -1,6 +1,7 @@
 //! End-to-end tests of the playable server over real loopback sockets, with
 //! a minimal client written from the same protocol facts.
 
+mod animals;
 mod chests;
 mod crafting_table;
 mod fluids;

@@ -320,6 +320,7 @@ impl Game {
         for player in self.players.values() {
             complete &= self.save_player(player);
         }
+        complete &= self.save_animals();
         let level = LevelData {
             seed: self.seed,
             world_age: self.tick,

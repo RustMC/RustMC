@@ -264,6 +264,18 @@ impl Game {
         self.add_item(stack, position, velocity, PICKUP_DELAY_TICKS);
     }
 
+    /// Spawns a dropped item at `position` (such as mob death loot) with a small
+    /// random upward pop velocity.
+    pub(super) fn spawn_entity_drop(&mut self, stack: ItemStack, position: [f64; 3]) {
+        let mut random = || self.random.next_double();
+        let velocity = [
+            (random() - 0.5) * 2.0 * POP_SIDEWAYS,
+            POP_SPEED,
+            (random() - 0.5) * 2.0 * POP_SIDEWAYS,
+        ];
+        self.add_item(stack, position, velocity, PICKUP_DELAY_TICKS);
+    }
+
     /// Throws a stack from Creative mode (Set Creative Mode Slot with slot -1),
     /// subject to the official drop spam throttle.
     pub(super) fn creative_throw(&mut self, id: ConnectionId, stack: ItemStack) {

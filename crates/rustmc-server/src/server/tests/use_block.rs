@@ -203,7 +203,7 @@ fn collect_for(client: &mut Client, duration: Duration) -> Vec<Packet> {
 }
 
 impl Client {
-    fn try_recv(&mut self) -> Option<Packet> {
+    pub(super) fn try_recv(&mut self) -> Option<Packet> {
         let mut buf = [0u8; 4096];
         loop {
             if let Ok(Some(packet)) = self.decoder.next_packet() {

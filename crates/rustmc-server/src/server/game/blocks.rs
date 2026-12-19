@@ -257,6 +257,37 @@ impl Game {
             .inventory
             .get_slot(slot)
             .map(|stack| stack.item().to_owned());
+        if let Some(kind) = held
+            .as_deref()
+            .and_then(super::animals::AnimalKind::from_spawn_egg)
+            && matches!(player.game_mode, GameMode::Survival | GameMode::Creative)
+            && within_reach(player.position, player.game_mode, action.pos)
+        {
+            let survival = player.game_mode == GameMode::Survival;
+            // The egg spawns in the block next to the clicked face.
+            let target = face.step(action.pos);
+            let spawned = self
+                .spawn_animal(
+                    kind,
+                    [
+                        f64::from(target.0) + 0.5,
+                        f64::from(target.1),
+                        f64::from(target.2) + 0.5,
+                    ],
+                    false,
+                    None,
+                )
+                .is_some();
+            if let Some(player) = self.players.get_mut(&id) {
+                player.acknowledge(action.sequence);
+                if spawned && survival {
+                    let before = player.slots();
+                    player.inventory.consume(slot, 1).map_err(|_| MALFORMED)?;
+                    player.sync_changed_slots(&before, &self.ids, &self.dynamic_ids);
+                }
+            }
+            return Ok(());
+        }
         // A real client only clicks an existing block.
         let clicked = self
             .store

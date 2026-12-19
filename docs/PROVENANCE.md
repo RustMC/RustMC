@@ -1730,6 +1730,49 @@ and 60 clicks, a third of them on the result. After every click both servers
 sent the whole window. All 47 slots were equal after each of 1,870 clicks
 (seed 7). Creative players may also put items straight into the grid.
 
+## Cow animal behavior and protocol packets (17 December 2026)
+
+Measured directly on the official Java 26.3 server with a test client sending
+`interact` (ID 26) and `attack` (ID 1) packets and inspecting `add_entity`,
+`set_entity_data`, `entity_event`, `damage_event`, `sound`, and
+`remove_entities` responses:
+
+- **Entity type and metadata.** `minecraft:cow` has entity type ID `30` in
+  `reports/registries.json`. Adult cow `set_entity_data` encodes index `9`
+  (Float, type `3`) = `10.0` (`09 03 41 20 00 00 ff`); baby cow adds index `16`
+  (Boolean, type `8`) = `true` (`09 03 41 20 00 00 10 08 01 ff`); dying cow
+  encodes Pose index `6` (serializer `20`) = `7` (`DYING`) and health `0.0`
+  (`06 14 07 09 03 00 00 00 00 ff`).
+- **26.3 `interact` and `attack` wire layouts.** Verified live against Official
+  26.3: `serverbound::INTERACT` (ID 26) is `entity_id: VarInt` + `hand: VarInt`
+  (`0` main, `1` offhand) + `location: LpVec3` + `using_secondary: bool`;
+  `serverbound::ATTACK` (ID 1) is `entity_id: VarInt`.
+- **Feeding, breeding, milking, and drops.** Verified live on Official 26.3:
+  feeding `minecraft:wheat` emits `Entity Event 18` (`0x12`) and consumes 1
+  wheat in Survival; two fed adults breed a baby cow with `is_baby = true`;
+  interacting with an adult cow using `minecraft:bucket` replaces it with
+  `minecraft:milk_bucket`; attacking emits `damage_event`, `entity.cow.hurt`
+  (volume `0.4`), and updated health; killing emits `Entity Event 3`,
+  `entity.cow.death`, drops `0..=2` `minecraft:leather` and `1..=3`
+  `minecraft:beef` for adults (`data/minecraft/loot_table/entities/cow.json`)
+  and `0` drops for babies, and sends `remove_entities` after 20 ticks.
+
+## Pig, sheep, and chicken packets and behavior (17 December 2026)
+
+Measured live on the official Java 26.3 server alongside `reports/registries.json`:
+
+- **Entity type IDs and metadata.** `minecraft:pig = 101` (10.0 HP,
+  `09 03 41 20 00 00 ff`), `minecraft:sheep = 114` (8.0 HP,
+  `09 03 41 00 00 00 ff`), `minecraft:chicken = 26` (4.0 HP,
+  `09 03 40 80 00 00 ff`), all sharing index `16` (Boolean `is_baby`).
+- **Sheep wool metadata.** Index `18` (`0x12`), serializer `0` (Byte):
+  `(sheared << 4) | (color & 0x0F)`. Verified live: red unsheared (`Color=14`)
+  sends `12 00 0e`; red sheared sends `12 00 1e`; white sheared sends `12 00 10`.
+- **Interactions and sounds.** Sound IDs verified from `reports/registries.json`:
+  `entity.sheep.shear`, `entity.chicken.egg`, and per-species
+  `ambient`/`hurt`/`death` events. Shearing an unsheared adult sheep drops
+  `1..=3` matching `<color>_wool` and flips the sheared bit; grazing a grass
+  block converts it to `minecraft:dirt` (`Entity Event 10`) and regrows wool.
 ## Scheduled block and fluid ticks (16 December 2026)
 
 Measured on the official 26.3 server with `/tick freeze`, `/setblock`,

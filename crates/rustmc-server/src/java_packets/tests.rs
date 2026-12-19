@@ -606,6 +606,30 @@ fn every_packet_id_matches_the_official_report() {
             "minecraft:update_recipes",
             play::clientbound::UPDATE_RECIPES,
         ),
+        (
+            "play",
+            "serverbound",
+            "minecraft:attack",
+            play::serverbound::ATTACK,
+        ),
+        (
+            "play",
+            "serverbound",
+            "minecraft:interact",
+            play::serverbound::INTERACT,
+        ),
+        (
+            "play",
+            "clientbound",
+            "minecraft:damage_event",
+            play::clientbound::DAMAGE_EVENT,
+        ),
+        (
+            "play",
+            "clientbound",
+            "minecraft:hurt_animation",
+            play::clientbound::HURT_ANIMATION,
+        ),
     ];
     let mismatches: Vec<String> = ids
         .iter()

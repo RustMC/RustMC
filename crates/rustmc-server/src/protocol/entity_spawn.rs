@@ -264,7 +264,7 @@ pub use spawn::*;
 mod metadata;
 pub use metadata::*;
 mod tracker;
-mod velocity;
+pub mod velocity;
 pub use tracker::*;
 
 #[cfg(test)]
