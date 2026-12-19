@@ -23,10 +23,12 @@ use crate::net::crypto::random_bytes;
 use crate::server::config::{
     DEFAULT_OPS_FILE, MAX_MOTD_BYTES, MAX_PLAYERS, ServerConfig, VIEW_DISTANCE,
 };
+use crate::server::game::Difficulty;
 use crate::server::join::GameMode;
 
 /// The keys RustMC uses, with the official defaults.
-const DEFAULTS: [(&str, &str); 10] = [
+const DEFAULTS: [(&str, &str); 11] = [
+    ("difficulty", "easy"),
     ("gamemode", "survival"),
     ("level-name", "world"),
     ("level-seed", ""),
@@ -193,6 +195,8 @@ pub fn apply(
     config.compression_threshold = usize::try_from(threshold).ok();
     config.game_mode = GameMode::from_name(get("gamemode"))
         .ok_or_else(|| "gamemode must be survival, creative, adventure or spectator".to_owned())?;
+    config.difficulty = Difficulty::parse(get("difficulty"))
+        .ok_or_else(|| "difficulty must be peaceful, easy, normal or hard".to_owned())?;
     if get("motd").len() > MAX_MOTD_BYTES {
         return Err(format!("motd must be at most {MAX_MOTD_BYTES} bytes"));
     }

@@ -153,6 +153,7 @@ impl Game {
                         .enumerate()
                         .filter_map(|(i, s)| s.map(|stack| (i as u8, Some(stack))))
                         .collect(),
+                    consuming_offhand: p.consuming.as_ref().map(|c| c.hand == 1),
                     movement: None,
                 };
                 // Built once per moved player and shared by every viewer.
@@ -191,6 +192,15 @@ impl Game {
                         ) {
                             viewer.handle.send(Outgoing::Packet(eq));
                         }
+                        if let Some(offhand) = other.consuming_offhand {
+                            viewer.handle.send(Outgoing::Packet(
+                                super::eating::hand_active_metadata_packet(
+                                    other.entity_id,
+                                    true,
+                                    offhand,
+                                ),
+                            ));
+                        }
                     }
                 } else if !visible && known {
                     viewer.seen.remove(&other.entity_id);
@@ -222,6 +232,8 @@ struct Snapshot {
     main_hand: u8,
     skin_parts: u8,
     equipment: Vec<(u8, Option<crate::item::ItemStack>)>,
+    /// `Some(offhand)` when currently eating or drinking.
+    consuming_offhand: Option<bool>,
     /// This tick's movement packets, when the player moved.
     movement: Option<[Arc<Packet>; 2]>,
 }

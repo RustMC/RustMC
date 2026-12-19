@@ -188,9 +188,10 @@ fn collect_for(client: &mut Client, duration: Duration) -> Vec<Packet> {
         match client.try_recv() {
             Some(packet) => {
                 // As a real client does; without it the server drops this one.
-                if packet.id == play::clientbound::KEEP_ALIVE {
-                    client.send(play::serverbound::KEEP_ALIVE, &packet.body);
-                }
+                // As a real client does: keep-alives, and chunk batch
+                // acknowledgements, without which a chunk the server never
+                // sent gets no block updates (issue #210).
+                answer_like_a_client(client, &packet);
                 out.push(packet);
             }
             None => continue,
@@ -420,13 +421,28 @@ fn doors_gates_levers_buttons_and_sneak_match_official_packets() {
     let mut heard = a_on.iter().any(released_sound);
     let mut seen = o_on.iter().any(released_block);
     let deadline = std::time::Instant::now() + WAIT_LIMIT;
+    // Kept so a failure says what the observer did get (issue #210).
+    let mut obs_seen = Vec::new();
     while !(heard && seen) && std::time::Instant::now() < deadline {
         let reaction = Duration::from_millis(REACTION_MS);
         heard |= collect_for(&mut actor, reaction).iter().any(released_sound);
-        seen |= collect_for(&mut obs, reaction).iter().any(released_block);
+        let got = collect_for(&mut obs, reaction);
+        seen |= got.iter().any(released_block);
+        obs_seen.extend(got.iter().map(|p| {
+            if p.id == play::clientbound::BLOCK_UPDATE {
+                format!("block_update{:?}", decode_block_update(&p.body))
+            } else {
+                format!("0x{:02x}", p.id)
+            }
+        }));
     }
     assert!(heard, "actor must hear stone button release");
-    assert!(seen, "observer must see stone button release");
+    assert!(
+        seen,
+        "observer must see stone button release; got {} packets: {:?}",
+        obs_seen.len(),
+        obs_seen.iter().rev().take(40).collect::<Vec<_>>()
+    );
 
     drop(actor);
     drop(obs);

@@ -157,18 +157,26 @@ impl Game {
         id: ConnectionId,
         body: &[u8],
     ) -> Result<(), &'static str> {
-        let Some(player) = self.players.get_mut(&id) else {
-            return Ok(());
-        };
         let (slot, rest) = read_i16_be(body).map_err(|_| MALFORMED)?;
         let slot = u8::try_from(slot).map_err(|_| MALFORMED)?;
         if !rest.is_empty() || !HOTBAR_SLOTS.contains(&slot) {
             return Err(MALFORMED);
         }
+        let changed = self
+            .players
+            .get(&id)
+            .is_some_and(|p| p.inventory.held_slot() != slot);
+        if changed {
+            self.cancel_dig(id);
+            self.cancel_consuming(id);
+        }
+        let Some(player) = self.players.get_mut(&id) else {
+            return Ok(());
+        };
         player.inventory.set_held_slot(slot).map_err(|_| MALFORMED)
     }
 
-    /// Player Action: breaking.
+    /// Player Action: breaking, dropping, swapping hands.
     pub(super) fn player_action(
         &mut self,
         id: ConnectionId,
@@ -176,59 +184,31 @@ impl Game {
     ) -> Result<(), &'static str> {
         let action = decode_player_action(body).map_err(|_| MALFORMED)?;
         match action.status {
-            PlayerActionStatus::DropItem => self.drop_held(id, false),
-            PlayerActionStatus::DropItemStack => self.drop_held(id, true),
-            PlayerActionStatus::SwapItemInHand => self.swap_hands(id),
+            PlayerActionStatus::DropItem => {
+                self.cancel_dig(id);
+                self.cancel_consuming(id);
+                self.drop_held(id, false);
+            }
+            PlayerActionStatus::DropItemStack => {
+                self.cancel_dig(id);
+                self.cancel_consuming(id);
+                self.drop_held(id, true);
+            }
+            PlayerActionStatus::ShootArrowOrFinishEating => {
+                self.cancel_consuming(id);
+            }
+            PlayerActionStatus::SwapItemInHand => {
+                self.cancel_dig(id);
+                self.cancel_consuming(id);
+                self.swap_hands(id);
+            }
+            PlayerActionStatus::StartedDigging
+            | PlayerActionStatus::StoppedDigging
+            | PlayerActionStatus::CancelledDigging
+            | PlayerActionStatus::FinishedDigging => {
+                self.handle_dig_action(id, &action);
+            }
             _ => {}
-        }
-        let Some(player) = self.players.get(&id) else {
-            return Ok(());
-        };
-        let breaks = matches!(
-            (player.game_mode, action.status),
-            (GameMode::Creative, PlayerActionStatus::StartedDigging)
-                | (GameMode::Survival, PlayerActionStatus::FinishedDigging)
-        );
-        if !breaks {
-            // The client holds back every change it predicts until its
-            // sequence is acknowledged, also when digging only starts.
-            if matches!(
-                action.status,
-                PlayerActionStatus::StartedDigging
-                    | PlayerActionStatus::StoppedDigging
-                    | PlayerActionStatus::CancelledDigging
-                    | PlayerActionStatus::FinishedDigging
-            ) {
-                player.acknowledge(action.sequence);
-            }
-            return Ok(());
-        }
-        let air = self.source.tables.air_state();
-        let current = self.store.block(action.pos.0, action.pos.1, action.pos.2);
-        let allowed = within_reach(player.position, player.game_mode, action.pos)
-            && current.is_some_and(|state| self.source.tables.kind(state) != Some(StateKind::Air));
-        let survival = player.game_mode == GameMode::Survival;
-        let partner = if allowed && let Some(state) = current {
-            placement::break_partner(action.pos, state, &self.source.tables, |p| {
-                self.store.block(p.0, p.1, p.2)
-            })
-        } else {
-            None
-        };
-        let broken = self.resolve(id, action.pos, allowed.then_some(air), action.sequence);
-        if broken && let Some(state) = current {
-            self.on_block_broken_window(action.pos, state);
-            if survival {
-                let (loot_pos, loot_state) =
-                    placement::loot_source(action.pos, state, partner, &self.source.tables);
-                self.drop_block_loot(id, loot_pos, loot_state);
-            }
-            if let Some((partner_pos, _)) = partner {
-                let clear = placement::clear_state_for(partner_pos, &self.source.tables, |p| {
-                    self.store.block(p.0, p.1, p.2)
-                });
-                self.set_block(partner_pos, clear);
-            }
         }
         Ok(())
     }
@@ -420,7 +400,7 @@ impl Game {
     /// `sequence` to the actor and sends the resulting state to everyone who
     /// has the chunk, the actor included, so a refused prediction is undone.
     /// Returns whether the block changed.
-    fn resolve(
+    pub(super) fn resolve(
         &mut self,
         actor: ConnectionId,
         pos: (i32, i32, i32),

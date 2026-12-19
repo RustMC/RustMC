@@ -5,8 +5,11 @@ mod animals;
 mod appearance;
 mod chests;
 mod crafting_table;
+mod digging;
+mod eating;
 mod fluids;
 mod furnaces;
+mod hunger;
 mod inventory;
 mod monsters;
 mod placement;
@@ -125,6 +128,22 @@ impl Drop for TestServer {
 
 /// Multiplier for the fixed waits in the end-to-end tests. Slow CI runners
 /// set `RUSTMC_TEST_TIME_SCALE` (3 on macOS); it is 1 everywhere else.
+/// Chunks per tick a test client asks for in `chunk_batch_received`.
+const CHUNK_BATCH_RATE: f32 = 64.0;
+
+/// Answers the packets a real client must answer: keep-alives, and chunk
+/// batches (without the acknowledgement the server stops sending chunks).
+fn answer_like_a_client(client: &mut Client, packet: &Packet) {
+    match packet.id {
+        play::clientbound::KEEP_ALIVE => client.send(play::serverbound::KEEP_ALIVE, &packet.body),
+        play::clientbound::CHUNK_BATCH_FINISHED => client.send(
+            play::serverbound::CHUNK_BATCH_RECEIVED,
+            &CHUNK_BATCH_RATE.to_be_bytes(),
+        ),
+        _ => {}
+    }
+}
+
 fn time_scale() -> f64 {
     std::env::var("RUSTMC_TEST_TIME_SCALE")
         .ok()
@@ -637,18 +656,7 @@ fn receive_until(client: &mut Client, id: u32) -> Packet {
     let deadline = std::time::Instant::now() + Duration::from_secs(10);
     while std::time::Instant::now() < deadline {
         let packet = client.receive();
-        match packet.id {
-            play::clientbound::KEEP_ALIVE => {
-                client.send(play::serverbound::KEEP_ALIVE, &packet.body);
-            }
-            play::clientbound::CHUNK_BATCH_FINISHED => {
-                client.send(
-                    play::serverbound::CHUNK_BATCH_RECEIVED,
-                    &64.0f32.to_be_bytes(),
-                );
-            }
-            _ => {}
-        }
+        answer_like_a_client(client, &packet);
         if packet.id == id {
             return packet;
         }
@@ -1024,6 +1032,15 @@ fn blocks_mined_in_survival_drop_items_that_players_pick_up() {
     }
     stand.push(1);
     miner.send(play::serverbound::MOVE_PLAYER_POS, &stand);
+    let mut start = Vec::new();
+    put_varint(0, &mut start); // started digging
+    start.extend(crate::java_wire::pack_block_position(2, top - 1, 0).to_be_bytes());
+    start.push(1);
+    put_varint(2, &mut start);
+    miner.send(play::serverbound::PLAYER_ACTION, &start);
+    let _ = receive_until(&mut miner, play::clientbound::BLOCK_CHANGED_ACK);
+    // Grass block (hardness 0.6) takes 18 ticks by hand; wait 15 ticks (>= 0.7 threshold).
+    std::thread::sleep(Duration::from_millis(800).mul_f64(time_scale()));
     let mut dig = Vec::new();
     put_varint(3, &mut dig); // finished digging
     dig.extend(crate::java_wire::pack_block_position(2, top - 1, 0).to_be_bytes());
