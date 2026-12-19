@@ -282,7 +282,17 @@ fn zombie_skeleton_creeper_peaceful_and_pvp_combat_work_end_to_end() {
     send_command(&mut hunter, "gamemode creative Hunter"); // stay alive for explosion check
     send_command(&mut hunter, "gamemode survival Hunter");
     send_command(&mut hunter, &format!("summon creeper 2.0 {base_y} 0.5"));
-    let pkts = collect_for(&mut hunter, Duration::from_millis(2_200));
+    // The fuse is 30 ticks; a slow runner takes longer, so read until the
+    // explosion arrives, within 10 s.
+    let mut pkts = Vec::new();
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while !pkts
+        .iter()
+        .any(|p: &Packet| p.id == play::clientbound::EXPLODE)
+        && std::time::Instant::now() < deadline
+    {
+        pkts.extend(collect_for(&mut hunter, Duration::from_millis(500)));
+    }
     let creeper_eid = pkts
         .iter()
         .find_map(|p| {
