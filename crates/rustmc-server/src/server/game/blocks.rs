@@ -21,7 +21,7 @@
 //! Acknowledge Block Change); `Attribute` (`block_interaction_range` 4.5,
 //! plus 0.5 in Creative); `Player` (eye height 1.62, hitbox 0.6 × 1.8).
 
-pub use super::reach::{CREATIVE_REACH, EYE_HEIGHT, SURVIVAL_REACH, within_reach};
+pub use super::reach::within_reach;
 use super::{Game, Player};
 use crate::chunk_adapter::StateKind;
 use crate::discovery_java::actions::{

@@ -43,7 +43,6 @@ use super::animals::{
     ATTACK_REACH, DEATH_REMOVE_TICKS, ENTITY_EVENT_DEATH, HURT_IMMUNITY_TICKS, box_clear,
     is_passable_block, weapon_damage,
 };
-use super::blocks::EYE_HEIGHT;
 use super::combat::Difficulty;
 use super::health::{Cause, takes_damage};
 use crate::chunk_adapter::StateKind;
@@ -57,7 +56,6 @@ use crate::server::join::GameMode;
 use crate::server::world::column::MAX_Y;
 use crate::server::world::view::chunk_of;
 
-const SNEAK_EYE_HEIGHT: f64 = 1.27;
 const GRAVITY: f64 = 0.08;
 const JUMP_VELOCITY: f64 = 0.42;
 const WATER_BUOYANCY: f64 = 0.05;
@@ -153,16 +151,7 @@ impl Game {
         }
         let attacker_eid = player.entity_id;
         let attacker_pos = player.position;
-        let eye = [
-            player.position[0],
-            player.position[1]
-                + if player.sneaking {
-                    SNEAK_EYE_HEIGHT
-                } else {
-                    EYE_HEIGHT
-                },
-            player.position[2],
-        ];
+        let eye = super::reach::eye_position(player.position, player.sneaking);
         let damage = weapon_damage(player.inventory.held_item().map(ItemStack::item));
         let Some(mob) = self.monsters.get_mut(&entity_id) else {
             return true;
