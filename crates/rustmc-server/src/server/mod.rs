@@ -59,6 +59,9 @@ pub enum ServerError {
     /// The operator list could not be read.
     Ops(String),
     Key(crate::net::crypto::CryptoError),
+    /// The game port could not be opened, usually because another program
+    /// (often another server) already uses it.
+    Listen(SocketAddr, std::io::Error),
     Bind(std::io::Error),
     Accept(std::io::Error),
 }
@@ -72,7 +75,8 @@ impl fmt::Display for ServerError {
             Self::Storage(error) => write!(f, "world storage: {error}"),
             Self::Worldgen(error) => write!(f, "world generation data: {error}"),
             Self::Key(error) => write!(f, "server key: {error}"),
-            Self::Bind(error) => write!(f, "cannot listen: {error}"),
+            Self::Listen(address, error) => write!(f, "cannot listen on {address}: {error}"),
+            Self::Bind(error) => write!(f, "cannot start a server thread: {error}"),
             Self::Accept(error) => write!(f, "accept failed: {error}"),
         }
     }
@@ -234,8 +238,11 @@ pub fn run(
         )
         .map_err(ServerError::Worldgen)?,
     };
-    let listener = TcpListener::bind(config.address).map_err(ServerError::Bind)?;
-    let address = listener.local_addr().map_err(ServerError::Bind)?;
+    let listener = TcpListener::bind(config.address)
+        .map_err(|error| ServerError::Listen(config.address, error))?;
+    let address = listener
+        .local_addr()
+        .map_err(|error| ServerError::Listen(config.address, error))?;
     log::event(
         "server_started",
         &[

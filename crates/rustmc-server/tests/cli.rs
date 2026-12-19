@@ -151,3 +151,174 @@ fn usage_errors() {
         assert!(String::from_utf8_lossy(&output.stderr).contains("usage error"));
     }
 }
+
+/// The three files a `[server]` table needs, at paths that do not exist.
+const MISSING_SERVER_FILES: &str = "[server]\nregistry_manifest = 'missing/registries.toml'\nregistry_table = 'missing/blocks.json'\nregistries_report = 'missing/registries.json'\n";
+
+fn messages(output: &std::process::Output) -> String {
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    )
+}
+
+#[test]
+fn run_needs_a_server_table() {
+    let dir = TempDir::new();
+    let path = dir.file("schema_version = 1\nlog_level = 'info'\n");
+    let output = run(&["--run", path.to_str().unwrap()]);
+    assert_eq!(output.status.code(), Some(3));
+    let message = messages(&output);
+    assert!(
+        message.contains("missing required table `server`"),
+        "{message}"
+    );
+    assert!(!message.contains("panicked"));
+}
+
+#[test]
+fn run_refuses_the_removed_listener_table() {
+    let dir = TempDir::new();
+    let path = dir.file(&format!(
+        "schema_version = 1\nlog_level = 'info'\n[listener]\nport = 25565\n{MISSING_SERVER_FILES}"
+    ));
+    let output = run(&["--run", path.to_str().unwrap()]);
+    assert_eq!(output.status.code(), Some(3));
+    let message = messages(&output);
+    assert!(message.contains("removed terrain preview"), "{message}");
+}
+
+#[test]
+fn a_server_without_its_data_stops_with_a_startup_error() {
+    let dir = TempDir::new();
+    let path = dir.file(&format!(
+        "schema_version = 1\nlog_level = 'info'\n{MISSING_SERVER_FILES}"
+    ));
+    let output = run(&["--run", path.to_str().unwrap()]);
+    let message = messages(&output);
+    assert_eq!(output.status.code(), Some(4), "{message}");
+    assert!(
+        message.contains("startup error: registry manifest"),
+        "{message}"
+    );
+    assert!(!message.contains("panicked"));
+    assert!(!message.contains("Done ("));
+}
+
+/// The real server, started the way operators start it: `nogui` in a folder
+/// with `eula.txt` and `server.properties`. It needs the official 26.3 data,
+/// which RustMC may not ship or download in CI: set
+/// `RUSTMC_TEST_OFFICIAL_DATA` to an `official-26-3` folder that a first start
+/// of `rustmc-server` prepared, then run `cargo test -- --ignored`.
+#[cfg(unix)]
+mod real_server {
+    use super::*;
+    use std::{
+        io::{BufRead, BufReader},
+        net::TcpListener,
+        process::{Child, Stdio},
+        sync::mpsc::{self, Receiver},
+        thread,
+        time::Duration,
+    };
+
+    /// Bounds a hung process, not normal startup (generation of the spawn
+    /// area can take a while on a slow machine).
+    const LINE_TIMEOUT: Duration = Duration::from_secs(180);
+    const NEEDS_DATA: &str = "set RUSTMC_TEST_OFFICIAL_DATA to a prepared official-26-3 folder";
+
+    /// A server folder linked to the prepared official data, which the
+    /// server only reads when the folder exists.
+    fn server_folder(dir: &TempDir, ip: &str, port: u16) -> PathBuf {
+        let data = std::env::var_os("RUSTMC_TEST_OFFICIAL_DATA").expect(NEEDS_DATA);
+        let folder = dir.0.join("server");
+        fs::create_dir(&folder).unwrap();
+        std::os::unix::fs::symlink(data, folder.join("official-26-3")).unwrap();
+        fs::write(folder.join("eula.txt"), "eula=true\n").unwrap();
+        fs::write(
+            folder.join("server.properties"),
+            format!(
+                "server-ip={ip}\nserver-port={port}\nonline-mode=false\nview-distance=2\nlevel-name=world\n"
+            ),
+        )
+        .unwrap();
+        folder
+    }
+
+    fn start(folder: &std::path::Path) -> (Child, Receiver<String>) {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_rustmc-server"))
+            .arg("nogui")
+            .current_dir(folder)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let (tx, lines) = mpsc::channel();
+        for stream in [
+            Box::new(child.stdout.take().unwrap()) as Box<dyn std::io::Read + Send>,
+            Box::new(child.stderr.take().unwrap()),
+        ] {
+            let tx = tx.clone();
+            thread::spawn(move || {
+                for line in BufReader::new(stream).lines() {
+                    let Ok(line) = line else { break };
+                    if tx.send(line).is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+        (child, lines)
+    }
+
+    fn wait_for(lines: &Receiver<String>, text: &str) -> String {
+        loop {
+            let line = lines
+                .recv_timeout(LINE_TIMEOUT)
+                .unwrap_or_else(|_| panic!("no line containing {text:?}"));
+            if line.contains(text) {
+                return line;
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "needs the official 26.3 data; see the module comment"]
+    fn ctrl_c_stops_the_server_and_saves_the_world() {
+        let dir = TempDir::new();
+        let folder = server_folder(&dir, "127.0.0.1", 0);
+        let (mut child, lines) = start(&folder);
+        wait_for(&lines, "Done (");
+        let status = Command::new("kill")
+            .args(["-INT", &child.id().to_string()])
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let saved = wait_for(&lines, "event=world_saved");
+        assert!(saved.contains("complete=true"), "{saved}");
+        wait_for(&lines, "event=server_stopped");
+        assert_eq!(child.wait().unwrap().code(), Some(0));
+        // RustMC's own level data, beside the vanilla layout (see
+        // `storage::world_files`).
+        assert!(folder.join("world/rustmc/level.dat").is_file());
+    }
+
+    #[test]
+    #[ignore = "needs the official 26.3 data; see the module comment"]
+    fn a_busy_port_is_a_clear_startup_error() {
+        let dir = TempDir::new();
+        let taken = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = taken.local_addr().unwrap().port();
+        let folder = server_folder(&dir, "127.0.0.1", port);
+        let (mut child, lines) = start(&folder);
+        let error = wait_for(&lines, "startup error");
+        assert!(
+            error.contains(&format!("cannot listen on 127.0.0.1:{port}")),
+            "{error}"
+        );
+        assert_eq!(child.wait().unwrap().code(), Some(4));
+        drop(taken);
+    }
+}

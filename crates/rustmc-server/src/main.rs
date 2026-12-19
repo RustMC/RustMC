@@ -4,6 +4,7 @@
 //! TOML configuration, until it is stopped.
 
 use std::{
+    cell::Cell,
     io::{self, Write},
     path::Path,
     sync::{Arc, atomic::AtomicBool},
@@ -65,13 +66,20 @@ fn shutdown_flag(started: Instant) -> Result<Arc<AtomicBool>, i32> {
 }
 
 fn serve(config: ServerConfig, shutdown: Arc<AtomicBool>, started: Instant) -> i32 {
+    // Whether the port opened: an error before it is a startup error.
+    let bound = Cell::new(false);
     let ready = |_| {
+        bound.set(true);
         // The official server's words, which panels wait for.
         let seconds = started.elapsed().as_secs_f64();
         println!("Done ({seconds:.3}s)! For help, type \"help\"");
     };
     match rustmc_server::server::run(config, shutdown, None, ready) {
         Ok(()) => 0,
+        Err(error) if !bound.get() => {
+            eprintln!("startup error: {error}");
+            4
+        }
         Err(error) => {
             eprintln!("server error: {error}");
             5
