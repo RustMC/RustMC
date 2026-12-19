@@ -15,10 +15,10 @@
 //! numbers.
 //! Not done: `copy_components` and `copy_state` (block-entity data and states
 //! copied into the item) are skipped, so such drops are plain items; the
-//! `dynamic` entry (block-entity contents) drops nothing; explosions do not
-//! exist yet, so explosion conditions pass. Whether a block needs the right
-//! tool to drop anything is a block property no data report contains, so it
-//! is not applied.
+//! `dynamic` entry (block-entity contents) drops nothing (though its
+//! conditions still gate `alternatives` fallthrough); explosions do not exist
+//! yet, so explosion conditions pass. Tool harvest gating is applied by
+//! `server::game::digging` before rolling the table.
 //!
 //! Sources: minecraft.wiki `Loot table`, `Predicate` and `Item modifier`;
 //! the official data in `data/minecraft/loot_table/blocks`,
@@ -149,8 +149,10 @@ pub enum Entry {
         children: Vec<Entry>,
         conditions: Vec<Condition>,
     },
-    /// Block-entity contents, not modelled: drops nothing.
-    Dynamic,
+    /// Block-entity contents, not modelled: drops nothing, though its
+    /// conditions still gate whether `alternatives` falls through to a
+    /// following child (as in `decorated_pot`).
+    Dynamic { conditions: Vec<Condition> },
 }
 
 /// A pool: some rolls, each choosing among entries.
@@ -334,7 +336,7 @@ impl Entry {
                 }
                 children.iter().any(|child| child.expand(context, drops))
             }
-            Self::Dynamic => true,
+            Self::Dynamic { conditions } => all_pass(conditions, context),
         }
     }
 }

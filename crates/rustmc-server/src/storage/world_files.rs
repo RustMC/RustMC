@@ -16,7 +16,8 @@
 //! `level.dat` (`Data.Time`); its day clock is not read yet, so day time
 //! starts at 0 there.
 
-use std::collections::BTreeMap;
+use crate::server::world::view::chunk_of_block;
+use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -26,6 +27,8 @@ use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
 
 use super::chunk::{ChunkError, DATA_VERSION, decode, encode};
+use super::containers::{ContainerData, merge_block_entities, read_block_entities};
+use super::furnaces::{FurnaceData, merge_furnace_block_entities, read_furnace_block_entities};
 use super::nbt::{Tag, compound, parse_root, write_root};
 use super::region_file::{REGION_SIDE, compress, read_chunk, replace_atomically, save_chunks};
 use crate::chunk_adapter::RegistryTables;
@@ -100,6 +103,15 @@ pub(super) fn write_gzip_nbt(path: &Path, tag: &Tag) -> Result<(), StorageError>
     replace_atomically(path, &[&bytes]).map_err(|error| StorageError::Io(path.to_path_buf(), error))
 }
 
+/// Borrowed container and furnace maps and their loaded-chunk sets passed into
+/// chunk saving.
+pub struct BlockEntitySaveView<'a> {
+    pub containers: &'a BTreeMap<(i32, i32, i32), ContainerData>,
+    pub container_chunks: &'a HashSet<(i32, i32)>,
+    pub furnaces: &'a BTreeMap<(i32, i32, i32), FurnaceData>,
+    pub furnace_chunks: &'a HashSet<(i32, i32)>,
+}
+
 impl WorldFiles {
     pub fn new(root: &Path) -> Self {
         Self {
@@ -121,6 +133,11 @@ impl WorldFiles {
     /// The edit journal's path.
     pub fn journal_path(&self) -> PathBuf {
         self.root.join("rustmc").join("journal.bin")
+    }
+
+    /// The container edit journal's path.
+    pub fn container_journal_path(&self) -> PathBuf {
+        self.root.join("rustmc").join("containers.journal")
     }
 
     pub(super) fn player_path(&self, uuid: &[u8; 16]) -> PathBuf {
@@ -192,6 +209,54 @@ impl WorldFiles {
             .map_err(|error| StorageError::Chunk(path, error))
     }
 
+    /// Reads chest and barrel block entities saved in chunk `(chunk_x, chunk_z)`.
+    pub fn load_chunk_containers(
+        &self,
+        chunk_x: i32,
+        chunk_z: i32,
+        max_stack: impl Fn(&str) -> Option<u16>,
+    ) -> Result<BTreeMap<(i32, i32, i32), ContainerData>, StorageError> {
+        self.chunk_block_entities(chunk_x, chunk_z, |tag| read_block_entities(tag, max_stack))
+    }
+
+    /// Reads furnace, smoker, and blast furnace block entities saved in chunk
+    /// `(chunk_x, chunk_z)`.
+    pub fn load_chunk_furnaces(
+        &self,
+        chunk_x: i32,
+        chunk_z: i32,
+        max_stack: impl Fn(&str) -> Option<u16>,
+    ) -> Result<BTreeMap<(i32, i32, i32), FurnaceData>, StorageError> {
+        self.chunk_block_entities(chunk_x, chunk_z, |tag| {
+            read_furnace_block_entities(tag, max_stack)
+        })
+    }
+
+    /// The block entities `read` finds in chunk `(chunk_x, chunk_z)`, keeping
+    /// only those whose position lies in that chunk.
+    fn chunk_block_entities<T>(
+        &self,
+        chunk_x: i32,
+        chunk_z: i32,
+        read: impl FnOnce(&Tag) -> BTreeMap<(i32, i32, i32), T>,
+    ) -> Result<BTreeMap<(i32, i32, i32), T>, StorageError> {
+        let path = self.region_path(chunk_x, chunk_z);
+        let side = REGION_SIDE as i32;
+        let bytes = read_chunk(
+            &path,
+            chunk_x.rem_euclid(side) as usize,
+            chunk_z.rem_euclid(side) as usize,
+        )
+        .map_err(|error| StorageError::Io(path.clone(), error))?;
+        let Some(bytes) = bytes else {
+            return Ok(BTreeMap::new());
+        };
+        let tag = parse_root(&bytes).map_err(|_| StorageError::Malformed(path, "chunk"))?;
+        let mut found = read(&tag);
+        found.retain(|pos, _| chunk_of_block(*pos) == (chunk_x, chunk_z));
+        Ok(found)
+    }
+
     /// Saves columns, one atomic rewrite per region file touched.
     pub fn save_columns<'a>(
         &self,
@@ -199,6 +264,19 @@ impl WorldFiles {
         tables: &RegistryTables,
         game_time: u64,
         timestamp: u32,
+    ) -> Result<usize, StorageError> {
+        self.save_columns_with_block_entities(columns, tables, game_time, timestamp, None)
+    }
+
+    /// Saves columns while updating chest/barrel and furnace `block_entities`
+    /// for tracked chunks.
+    pub fn save_columns_with_block_entities<'a>(
+        &self,
+        columns: impl IntoIterator<Item = &'a Column>,
+        tables: &RegistryTables,
+        game_time: u64,
+        timestamp: u32,
+        entities: Option<BlockEntitySaveView<'_>>,
     ) -> Result<usize, StorageError> {
         let mut regions: BTreeMap<PathBuf, BTreeMap<(usize, usize), _>> = BTreeMap::new();
         let side = REGION_SIDE as i32;
@@ -210,10 +288,17 @@ impl WorldFiles {
             else {
                 return Err(StorageError::Malformed(path, "chunk"));
             };
-            let tag = Tag::Compound(merge_chunk(
-                self.stored_chunk_tags(&path, column.x, column.z)?,
-                modelled,
-            ));
+            let mut merged =
+                merge_chunk(self.stored_chunk_tags(&path, column.x, column.z)?, modelled);
+            if let Some(ref view) = entities {
+                if view.container_chunks.contains(&(column.x, column.z)) {
+                    merge_block_entities(&mut merged, column.x, column.z, view.containers);
+                }
+                if view.furnace_chunks.contains(&(column.x, column.z)) {
+                    merge_furnace_block_entities(&mut merged, column.x, column.z, view.furnaces);
+                }
+            }
+            let tag = Tag::Compound(merged);
             let mut nbt = Vec::new();
             write_root(&tag, &mut nbt);
             let stored = compress(&nbt).map_err(|error| StorageError::Io(path.clone(), error))?;
@@ -226,10 +311,14 @@ impl WorldFiles {
             );
             count += 1;
         }
+        // One region that cannot be written does not stop the others.
+        let mut failed = None;
         for (path, chunks) in regions {
-            save_chunks(&path, chunks, timestamp).map_err(|error| StorageError::Io(path, error))?;
+            if let Err(error) = save_chunks(&path, chunks, timestamp) {
+                failed.get_or_insert(StorageError::Io(path, error));
+            }
         }
-        Ok(count)
+        failed.map_or(Ok(count), Err)
     }
 
     /// The tags of the chunk already saved in a slot, or none.

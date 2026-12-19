@@ -10,6 +10,7 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::ops::RangeInclusive;
 use std::path::PathBuf;
 
+use super::game::Difficulty;
 use super::join::GameMode;
 use crate::java_wire::MAX_PACKET_WIRE_BYTES;
 use crate::net::session_server::MOJANG_SESSION_SERVER;
@@ -92,6 +93,7 @@ pub struct ServerConfig {
     pub compression_threshold: Option<usize>,
     pub view_distance: u8,
     pub game_mode: GameMode,
+    pub difficulty: Difficulty,
     /// Operator-provisioned identifier manifest of the 26.3 registries.
     pub registry_manifest: PathBuf,
     /// Operator-provisioned 26.3 block-state and biome id table.
@@ -140,6 +142,7 @@ impl ServerConfig {
             compression_threshold: Some(DEFAULT_COMPRESSION_THRESHOLD),
             view_distance: DEFAULT_VIEW_DISTANCE,
             game_mode: GameMode::Survival,
+            difficulty: Difficulty::Easy,
             registry_manifest,
             registry_table,
             item_components: registries_report
@@ -178,7 +181,7 @@ pub fn default_workers() -> usize {
         .clamp(*GENERATION_WORKERS.start(), *GENERATION_WORKERS.end())
 }
 
-const KEYS: [&str; 25] = [
+const KEYS: [&str; 26] = [
     "terrain",
     "worldgen_data",
     "bind_address",
@@ -189,6 +192,7 @@ const KEYS: [&str; 25] = [
     "network_compression_threshold",
     "view_distance",
     "game_mode",
+    "difficulty",
     "registry_manifest",
     "registry_table",
     "registries_report",
@@ -347,6 +351,11 @@ pub fn parse_server(value: &toml::Value) -> Result<ServerConfig, String> {
     if let Some(mode) = text(table, "game_mode")? {
         config.game_mode = GameMode::from_name(mode).ok_or_else(|| {
             "`server.game_mode` must be survival, creative, adventure or spectator".to_owned()
+        })?;
+    }
+    if let Some(diff) = text(table, "difficulty")? {
+        config.difficulty = Difficulty::parse(diff).ok_or_else(|| {
+            "`server.difficulty` must be peaceful, easy, normal or hard".to_owned()
         })?;
     }
     if let Some(url) = text(table, "session_server")? {

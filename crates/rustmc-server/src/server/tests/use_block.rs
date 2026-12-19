@@ -8,8 +8,9 @@ use crate::storage::journal::{BlockEdit, Journal};
 
 /// How long to wait for what a click causes, and for a button to release;
 /// generous, because the tests share a busy machine.
-const REACTION_MS: u64 = 700;
-const RELEASE_MS: u64 = 3_000;
+const REACTION_MS: u64 = 300;
+/// Longest wait for something that comes later, such as a button release.
+const WAIT_LIMIT: Duration = Duration::from_secs(10);
 
 fn switch_registry_table() -> (String, std::collections::HashMap<String, u32>) {
     use crate::world::{Biome, Block};
@@ -185,7 +186,14 @@ fn collect_for(client: &mut Client, duration: Duration) -> Vec<Packet> {
         .set_read_timeout(Some(Duration::from_millis(40)));
     while std::time::Instant::now() < deadline {
         match client.try_recv() {
-            Some(packet) => out.push(packet),
+            Some(packet) => {
+                // As a real client does; without it the server drops this one.
+                // As a real client does: keep-alives, and chunk batch
+                // acknowledgements, without which a chunk the server never
+                // sent gets no block updates (issue #210).
+                answer_like_a_client(client, &packet);
+                out.push(packet);
+            }
             None => continue,
         }
     }
@@ -396,26 +404,44 @@ fn doors_gates_levers_buttons_and_sneak_match_official_packets() {
             .filter(|p| p.id == play::clientbound::SOUND)
             .any(|p| decode_sound_id_and_pitch(&p.body) == (1602, 1.0))
     );
-    // Wait past 20 ticks (~1.0s) for automatic release.
-    let a_off = collect_for(&mut actor, Duration::from_millis(RELEASE_MS));
-    let o_off = collect_for(&mut obs, Duration::from_millis(RELEASE_MS));
+    // The release comes 20 ticks later; on a busy machine ticks take longer,
+    // so both clients are read until it arrived, for at most the limit.
+    let released_sound = |p: &Packet| {
+        p.id == play::clientbound::SOUND && decode_sound_id_and_pitch(&p.body) == (1601, 1.0)
+    };
+    let released_block = |p: &Packet| {
+        p.id == play::clientbound::BLOCK_UPDATE && {
+            let (pos, state) = decode_block_update(&p.body);
+            pos == button_pos
+                && state == ids["minecraft:stone_button[face=floor,facing=north,powered=false]"]
+        }
+    };
+    // Both clients are read in turn, so that neither stops answering
+    // keep-alives while the other is waited for.
+    let mut heard = a_on.iter().any(released_sound);
+    let mut seen = o_on.iter().any(released_block);
+    let deadline = std::time::Instant::now() + WAIT_LIMIT;
+    // Kept so a failure says what the observer did get (issue #210).
+    let mut obs_seen = Vec::new();
+    while !(heard && seen) && std::time::Instant::now() < deadline {
+        let reaction = Duration::from_millis(REACTION_MS);
+        heard |= collect_for(&mut actor, reaction).iter().any(released_sound);
+        let got = collect_for(&mut obs, reaction);
+        seen |= got.iter().any(released_block);
+        obs_seen.extend(got.iter().map(|p| {
+            if p.id == play::clientbound::BLOCK_UPDATE {
+                format!("block_update{:?}", decode_block_update(&p.body))
+            } else {
+                format!("0x{:02x}", p.id)
+            }
+        }));
+    }
+    assert!(heard, "actor must hear stone button release");
     assert!(
-        a_on.iter()
-            .chain(&a_off)
-            .filter(|p| p.id == play::clientbound::SOUND)
-            .any(|p| decode_sound_id_and_pitch(&p.body) == (1601, 1.0)),
-        "actor must hear stone button release"
-    );
-    assert!(
-        o_on.iter()
-            .chain(&o_off)
-            .filter(|p| p.id == play::clientbound::BLOCK_UPDATE)
-            .map(|p| decode_block_update(&p.body))
-            .any(|(pos, st)| {
-                pos == button_pos
-                    && st == ids["minecraft:stone_button[face=floor,facing=north,powered=false]"]
-            }),
-        "observer must see stone button release"
+        seen,
+        "observer must see stone button release; got {} packets: {:?}",
+        obs_seen.len(),
+        obs_seen.iter().rev().take(40).collect::<Vec<_>>()
     );
 
     drop(actor);

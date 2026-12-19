@@ -129,13 +129,16 @@ impl ChunkWorkers {
         };
         let deliver = move |made: Made| {
             let finished = &made.finished;
+            let mut column = Column::from_cells(made.x, made.z, &finished.cells, &finished.biomes);
+            column.set_ticks(finished.block_ticks.clone(), finished.fluid_ticks.clone());
             let ready = ReadyChunk {
-                column: Column::from_cells(made.x, made.z, &finished.cells, &finished.biomes),
+                column,
                 packet: Some(Arc::new(Packet {
                     id: LEVEL_CHUNK_WITH_LIGHT,
                     body: made.packet,
                 })),
                 damaged: finished.damaged,
+                saved: finished.saved,
             };
             // Fails only while the server shuts down.
             let _ = results.send(Event::ChunkReady(Box::new(ready)));
@@ -189,6 +192,8 @@ fn saved(column: &Column) -> Saved {
             .iter()
             .map(|id| u16::try_from(*id).unwrap_or(0))
             .collect(),
+        block_ticks: column.block_ticks().to_vec(),
+        fluid_ticks: column.fluid_ticks().to_vec(),
     }
 }
 
@@ -201,14 +206,15 @@ fn work(queue: &Mutex<Receiver<(i32, i32)>>, source: &ColumnSource, results: &Sy
         };
         // A damaged saved chunk is served as generated terrain so players are
         // not stuck, but marked so it is never saved over the damaged data.
-        let (column, damaged) = match source.column(x, z) {
-            Ok(column) => (column, false),
+        let (column, damaged, saved) = match source.files.load_column(x, z, &source.tables) {
+            Ok(Some(column)) => (column, false, true),
+            Ok(None) => (source.generated(x, z), false, false),
             Err(error) => {
                 log::event(
                     "chunk_load_failed",
                     &[("x", &x), ("z", &z), ("error", &error)],
                 );
-                (source.generated(x, z), true)
+                (source.generated(x, z), true, false)
             }
         };
         let packet = encode(&column, &source.tables);
@@ -216,6 +222,7 @@ fn work(queue: &Mutex<Receiver<(i32, i32)>>, source: &ColumnSource, results: &Sy
             column,
             packet,
             damaged,
+            saved,
         };
         if results.send(Event::ChunkReady(Box::new(ready))).is_err() {
             return;

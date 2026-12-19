@@ -332,3 +332,47 @@ fn test_inventory_respects_per_item_max_stack_limit() {
     assert_eq!(inv.get_slot(1), Some(&pearl(14)));
     assert!(inv.get_slot(2).is_none());
 }
+
+#[test]
+fn return_item_tops_up_held_then_off_hand_then_storage_matching_official_26_3() {
+    let mut inv = PlayerInventory::new();
+    inv.set_slot(0, Some(stack("minecraft:oak_planks", 5)))
+        .unwrap();
+    inv.set_slot(2, Some(stack("minecraft:oak_planks", 5)))
+        .unwrap();
+    inv.set_slot(OFF_HAND_SLOT, Some(stack("minecraft:oak_planks", 5)))
+        .unwrap();
+    inv.set_held_slot(2).unwrap();
+
+    // Returning 60 tops up selected hotbar slot 2 (+59 -> 64) and off-hand (+1 -> 6).
+    assert_eq!(
+        inv.return_item(stack("minecraft:oak_planks", 60)).unwrap(),
+        0
+    );
+    assert_eq!(inv.get_slot(2), Some(&stack("minecraft:oak_planks", 64)));
+    assert_eq!(
+        inv.get_slot(OFF_HAND_SLOT),
+        Some(&stack("minecraft:oak_planks", 6))
+    );
+    assert_eq!(inv.get_slot(0), Some(&stack("minecraft:oak_planks", 5)));
+
+    // Returning another 60 finishes off-hand (+58 -> 64) and puts +2 into hotbar slot 0.
+    assert_eq!(
+        inv.return_item(stack("minecraft:oak_planks", 60)).unwrap(),
+        0
+    );
+    assert_eq!(
+        inv.get_slot(OFF_HAND_SLOT),
+        Some(&stack("minecraft:oak_planks", 64))
+    );
+    assert_eq!(inv.get_slot(0), Some(&stack("minecraft:oak_planks", 7)));
+
+    // Empty off-hand is never filled by return_item.
+    let mut empty_off = PlayerInventory::new();
+    assert_eq!(
+        empty_off.return_item(stack("minecraft:stone", 3)).unwrap(),
+        0
+    );
+    assert_eq!(empty_off.get_slot(0), Some(&stack("minecraft:stone", 3)));
+    assert!(empty_off.get_slot(OFF_HAND_SLOT).is_none());
+}

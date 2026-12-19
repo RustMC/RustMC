@@ -97,6 +97,8 @@ impl Game {
                 Err(reason::SLOW)
             };
         }
+        let prev_position = player.position;
+        let prev_on_ground = player.on_ground;
         player.position = position;
         player.on_ground = on_ground;
         player.moved = true;
@@ -110,6 +112,7 @@ impl Game {
             }
         }
         self.after_move(id, position[1], on_ground);
+        self.after_move_hunger(id, prev_position, position, prev_on_ground, on_ground);
         Ok(())
     }
 }

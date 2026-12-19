@@ -31,3 +31,7 @@ jobs:
         run: cargo build --workspace --all-targets --locked
       - name: Test
         run: cargo test --workspace --locked
+        env:
+          # Hosted macOS and Windows runners are slower than Linux; stretch the
+          # fixed waits in end-to-end tests.
+          RUSTMC_TEST_TIME_SCALE: ${{ matrix.os == 'macos-15' && '3' || '2' }}
