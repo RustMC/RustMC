@@ -399,6 +399,13 @@ impl Game {
 
     fn join(&mut self, handle: ConnectionHandle, join: JoinRequest) {
         let profile = join.profile;
+        // Checked again here: a ban or whitelist change can land while the
+        // player is still configuring, after the check at login.
+        if let Some(refusal) = self.access.read(|access| access.check(&profile)) {
+            log::event("player_refused", &[("name", &profile.name)]);
+            disconnect_refused(&handle, &refusal);
+            return;
+        }
         let duplicates: Vec<ConnectionId> = self
             .players
             .iter()
@@ -715,6 +722,21 @@ pub fn disconnect(handle: &ConnectionHandle, text: &str) {
         }));
     }
     handle.close();
+}
+
+/// Disconnects a player who may not join, with vanilla's ban or whitelist
+/// message; a ban reason too long for the packet falls back to the reason key.
+fn disconnect_refused(handle: &ConnectionHandle, refusal: &super::access::Refusal) {
+    match refusal.to_network_nbt() {
+        Ok(body) => {
+            let _ = handle.send(Outgoing::Packet(Packet {
+                id: clientbound::DISCONNECT,
+                body,
+            }));
+            handle.close();
+        }
+        Err(_) => disconnect_translated(handle, "multiplayer.disconnect.banned"),
+    }
 }
 
 /// Like [`disconnect`], with a translation key the client shows in its own

@@ -190,8 +190,7 @@ fn empty_game(
                     false,
                     false,
                     [],
-                )
-                .expect("access"),
+                ),
             ),
         },
         ids,

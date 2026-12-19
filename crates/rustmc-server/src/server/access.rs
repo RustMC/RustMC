@@ -4,27 +4,32 @@
 //! banned players out across restarts, and interoperate with vanilla's JSON
 //! files so lists carry over without re-entry.
 //! Done: loading, reloading, and atomically writing `whitelist.json` and
-//! `banned-players.json` in vanilla's JSON format; ban expiry parsing; exact
-//! 26.3 translate-component login disconnect messages; operator whitelist
-//! bypass; thread-safe sharing between login threads and the game loop.
-//! Not done: IP bans (`banned-ips.json`) and online-mode Mojang profile lookup
-//! for offline players by name alone.
+//! `banned-players.json` in vanilla's JSON format; entries match players by
+//! UUID only, as vanilla's lists do; a malformed file or entry is logged and
+//! skipped, as vanilla does; timed bans and their expiry; the 26.3 login
+//! disconnect components, also as network NBT for a refusal at join;
+//! operator whitelist bypass; sharing between login threads and the game loop.
+//! Not done: IP bans (`banned-ips.json`) and the Mojang profile lookup that
+//! lets vanilla name offline players in online mode.
 //!
 //! Sources: `whitelist.json`, `banned-players.json`, login disconnect JSON
 //! payloads, op whitelist bypass, and command replies measured directly on the
-//! official Java 26.3 server (docs/PROVENANCE.md); Howard Hinnant's civil
-//! calendar algorithm for UTC date formatting/parsing.
+//! official Java 26.3 server (docs/PROVENANCE.md). Dates use the `jiff` crate.
 
 use std::collections::HashSet;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
-use std::time::{SystemTime, UNIX_EPOCH};
 
+use jiff::Timestamp;
+use jiff::fmt::strtime;
+use jiff::tz::TimeZone;
 use serde_json::{Map, Value, json};
 
+use crate::java_wire::{WireError, put_nbt_string_payload};
 use crate::net::identity::{GameProfile, uuid_text};
 use crate::net::login::AccessCheck;
+use crate::server::log;
 use crate::storage::region_file::replace_atomically;
 
 /// Vanilla's default whitelist file name.
@@ -35,13 +40,12 @@ pub const DEFAULT_BANNED_PLAYERS_FILE: &str = "banned-players.json";
 pub const DEFAULT_BAN_REASON: &str = "Banned by an operator.";
 /// Vanilla's sentinel expiry string for permanent bans.
 pub const EXPIRES_FOREVER: &str = "forever";
-
-/// Seconds per calendar day.
-const SECS_PER_DAY: i64 = 86_400;
-/// Offset between 1970-01-01 and 0000-03-01 in days (civil calendar epoch).
-const CIVIL_EPOCH_DAYS: i64 = 719_468;
-/// Days in a 400-year Gregorian era.
-const DAYS_PER_ERA: i64 = 146_097;
+/// Vanilla's `source` for an entry that names none.
+pub const UNKNOWN_SOURCE: &str = "(Unknown)";
+/// Layout of `created` and `expires` in the file (vanilla `yyyy-MM-dd HH:mm:ss Z`).
+const FILE_DATE_FORMAT: &str = "%Y-%m-%d %H:%M:%S %z";
+/// Layout of the expiry in the ban message (vanilla `yyyy-MM-dd HH:mm:ss z`).
+const MESSAGE_DATE_FORMAT: &str = "%Y-%m-%d %H:%M:%S %Z";
 
 /// One entry in `whitelist.json`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,9 +59,10 @@ pub struct WhitelistEntry {
 pub struct BanEntry {
     pub uuid: [u8; 16],
     pub name: String,
-    pub created: String,
+    pub created: Timestamp,
     pub source: String,
-    pub expires: String,
+    /// `None` is a permanent ban (`"forever"`).
+    pub expires: Option<Timestamp>,
     /// `None` corresponds to vanilla's default reason (`DEFAULT_BAN_REASON`).
     pub reason: Option<String>,
 }
@@ -65,22 +70,150 @@ pub struct BanEntry {
 impl BanEntry {
     /// Human-readable ban reason, falling back to vanilla's default.
     pub fn display_reason(&self) -> &str {
-        self.reason
-            .as_deref()
-            .filter(|r| !r.is_empty())
-            .unwrap_or(DEFAULT_BAN_REASON)
+        self.reason.as_deref().unwrap_or(DEFAULT_BAN_REASON)
     }
 
-    /// Whether this ban is expired at `now_unix` seconds since Unix epoch.
-    pub fn is_expired(&self, now_unix: i64) -> bool {
-        if self.expires.eq_ignore_ascii_case(EXPIRES_FOREVER) {
-            return false;
-        }
-        parse_timestamp_utc(&self.expires).is_some_and(|exp| now_unix >= exp)
+    /// Whether this ban has run out at `now`.
+    pub fn is_expired(&self, now: Timestamp) -> bool {
+        self.expires.is_some_and(|expires| expires < now)
     }
 }
 
-/// Why an access-control file could not be loaded or saved.
+/// Why a player may not join.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Refusal {
+    NotWhitelisted,
+    Banned {
+        /// `None` is vanilla's default reason.
+        reason: Option<String>,
+        /// When a timed ban ends.
+        expires: Option<Timestamp>,
+    },
+}
+
+/// A text component as far as refusals need one.
+enum Text {
+    Translate {
+        key: &'static str,
+        with: Vec<Text>,
+        extra: Vec<Text>,
+    },
+    Literal(String),
+}
+
+impl Refusal {
+    fn component(&self) -> Text {
+        match self {
+            Self::NotWhitelisted => Text::Translate {
+                key: "multiplayer.disconnect.not_whitelisted",
+                with: Vec::new(),
+                extra: Vec::new(),
+            },
+            Self::Banned { reason, expires } => {
+                let reason = match reason {
+                    Some(custom) => Text::Literal(custom.clone()),
+                    None => Text::Translate {
+                        key: "multiplayer.disconnect.banned.reason.default",
+                        with: Vec::new(),
+                        extra: Vec::new(),
+                    },
+                };
+                let extra = expires
+                    .map(|expires| Text::Translate {
+                        key: "multiplayer.disconnect.banned.expiration",
+                        with: vec![Text::Literal(format_date(expires, MESSAGE_DATE_FORMAT))],
+                        extra: Vec::new(),
+                    })
+                    .into_iter()
+                    .collect();
+                Text::Translate {
+                    key: "multiplayer.disconnect.banned.reason",
+                    with: vec![reason],
+                    extra,
+                }
+            }
+        }
+    }
+
+    /// The JSON text component for `login_disconnect`.
+    pub fn to_json(&self) -> String {
+        text_json(&self.component()).to_string()
+    }
+
+    /// The network NBT text component for a play-state `disconnect`.
+    pub fn to_network_nbt(&self) -> Result<Vec<u8>, WireError> {
+        let mut out = vec![TAG_COMPOUND];
+        put_nbt_compound_body(&self.component(), &mut out)?;
+        Ok(out)
+    }
+}
+
+fn text_json(text: &Text) -> Value {
+    match text {
+        // A plain argument is a JSON string, as the official server sends it.
+        Text::Literal(text) => Value::String(text.clone()),
+        Text::Translate { key, with, extra } => {
+            let mut object = Map::new();
+            object.insert("translate".to_owned(), Value::String((*key).to_owned()));
+            if !with.is_empty() {
+                object.insert(
+                    "with".to_owned(),
+                    Value::Array(with.iter().map(text_json).collect()),
+                );
+            }
+            if !extra.is_empty() {
+                object.insert(
+                    "extra".to_owned(),
+                    Value::Array(extra.iter().map(text_json).collect()),
+                );
+            }
+            Value::Object(object)
+        }
+    }
+}
+
+const TAG_END: u8 = 0;
+const TAG_STRING: u8 = 8;
+const TAG_LIST: u8 = 9;
+const TAG_COMPOUND: u8 = 10;
+
+/// Writes the entries of `text` as a network NBT compound body. NBT lists
+/// hold one tag type, so every list element is a compound (`{"text": ...}`
+/// for a literal). Over-long strings are an error, never cut short.
+fn put_nbt_compound_body(text: &Text, out: &mut Vec<u8>) -> Result<(), WireError> {
+    match text {
+        Text::Literal(text) => {
+            out.push(TAG_STRING);
+            put_nbt_string_payload("text", out)?;
+            put_nbt_string_payload(text, out)?;
+        }
+        Text::Translate { key, with, extra } => {
+            out.push(TAG_STRING);
+            put_nbt_string_payload("translate", out)?;
+            put_nbt_string_payload(key, out)?;
+            for (name, list) in [("with", with), ("extra", extra)] {
+                if list.is_empty() {
+                    continue;
+                }
+                out.push(TAG_LIST);
+                put_nbt_string_payload(name, out)?;
+                out.push(TAG_COMPOUND);
+                let count = i32::try_from(list.len()).map_err(|_| WireError::TooLong {
+                    length: list.len(),
+                    max: i32::MAX as usize,
+                })?;
+                out.extend_from_slice(&count.to_be_bytes());
+                for element in list {
+                    put_nbt_compound_body(element, out)?;
+                }
+            }
+        }
+    }
+    out.push(TAG_END);
+    Ok(())
+}
+
+/// Why an access-control file could not be saved.
 #[derive(Debug)]
 pub enum AccessError {
     Io(PathBuf, std::io::Error),
@@ -110,49 +243,44 @@ pub struct AccessControl {
 }
 
 impl AccessControl {
-    /// Loads `whitelist.json` and `banned-players.json`; missing files start
-    /// empty.
+    /// Loads `whitelist.json` and `banned-players.json`. A missing file starts
+    /// empty; an unreadable or malformed one is logged and starts empty, and
+    /// a malformed entry is logged and skipped, as on the official server.
     pub fn load(
         whitelist_path: &Path,
         bans_path: &Path,
         whitelist_enabled: bool,
         enforce_whitelist: bool,
         op_uuids: impl IntoIterator<Item = [u8; 16]>,
-    ) -> Result<Self, AccessError> {
-        let whitelist = load_whitelist_file(whitelist_path)?;
-        let bans = load_bans_file(bans_path)?;
-        Ok(Self {
+    ) -> Self {
+        Self {
             whitelist_enabled,
             enforce_whitelist,
             whitelist_path: whitelist_path.to_path_buf(),
-            whitelist,
+            whitelist: load_list(whitelist_path, parse_whitelist_entry),
             bans_path: bans_path.to_path_buf(),
-            bans,
+            bans: load_list(bans_path, parse_ban_entry),
             op_uuids: op_uuids.into_iter().collect(),
-        })
+        }
     }
 
-    /// Checks whether `profile` may log in; returns the exact 26.3 JSON text
-    /// component for `login_disconnect` if refused.
-    pub fn check_login(&self, profile: &GameProfile) -> Option<String> {
-        let now = unix_now();
-        if let Some(ban) = self.find_active_ban(&profile.uuid, &profile.name, now) {
-            return Some(ban_disconnect_json(ban.reason.as_deref()));
+    /// Whether `profile` may join, and if not, why.
+    pub fn check(&self, profile: &GameProfile) -> Option<Refusal> {
+        if let Some(ban) = self.find_active_ban(&profile.uuid, Timestamp::now()) {
+            return Some(Refusal::Banned {
+                reason: ban.reason.clone(),
+                expires: ban.expires,
+            });
         }
-        if self.whitelist_enabled && !self.is_whitelisted_or_op(&profile.uuid, &profile.name) {
-            return Some(not_whitelisted_disconnect_json());
+        if self.whitelist_enabled && !self.is_whitelisted_or_op(&profile.uuid) {
+            return Some(Refusal::NotWhitelisted);
         }
         None
     }
 
-    /// Whether a player is allowed to stay online when `enforce_whitelist` is
-    /// enabled.
-    pub fn is_whitelisted_or_op(&self, uuid: &[u8; 16], name: &str) -> bool {
-        self.op_uuids.contains(uuid)
-            || self
-                .whitelist
-                .iter()
-                .any(|e| e.uuid == *uuid || e.name.eq_ignore_ascii_case(name))
+    /// Whether a player passes the whitelist: listed by UUID, or an operator.
+    pub fn is_whitelisted_or_op(&self, uuid: &[u8; 16]) -> bool {
+        self.op_uuids.contains(uuid) || self.whitelist.iter().any(|e| e.uuid == *uuid)
     }
 
     pub fn whitelist_enabled(&self) -> bool {
@@ -172,121 +300,36 @@ impl AccessControl {
         true
     }
 
-    /// Sorted names currently on the whitelist.
+    /// Names on the whitelist, in file order.
     pub fn whitelist_names(&self) -> Vec<String> {
         self.whitelist.iter().map(|e| e.name.clone()).collect()
     }
 
-    /// Adds a player to `whitelist.json`; returns `false` if already present.
-    pub fn whitelist_add(&mut self, uuid: [u8; 16], name: &str) -> Result<bool, AccessError> {
-        if self
-            .whitelist
+    /// The UUID stored for `name` on the whitelist (case-insensitive), used
+    /// to name players who are neither online nor resolvable otherwise.
+    pub fn whitelisted_uuid(&self, name: &str) -> Option<[u8; 16]> {
+        self.whitelist
             .iter()
-            .any(|e| e.uuid == uuid || e.name.eq_ignore_ascii_case(name))
-        {
-            return Ok(false);
-        }
-        let mut next = self.whitelist.clone();
-        next.push(WhitelistEntry {
-            uuid,
-            name: name.to_owned(),
-        });
-        save_whitelist_file(&self.whitelist_path, &next)?;
-        self.whitelist = next;
-        Ok(true)
+            .find(|e| e.name.eq_ignore_ascii_case(name))
+            .map(|e| e.uuid)
     }
 
-    /// Removes a player from `whitelist.json` by UUID or case-insensitive name.
-    /// Returns the removed player's stored name when found.
-    pub fn whitelist_remove(
-        &mut self,
-        uuid: Option<[u8; 16]>,
-        name: &str,
-    ) -> Result<Option<String>, AccessError> {
-        let idx = self
-            .whitelist
+    /// The UUID stored for `name` in the ban list (case-insensitive).
+    pub fn banned_uuid(&self, name: &str) -> Option<[u8; 16]> {
+        self.bans
             .iter()
-            .position(|e| uuid.is_some_and(|u| e.uuid == u) || e.name.eq_ignore_ascii_case(name));
-        let Some(idx) = idx else {
-            return Ok(None);
-        };
-        let mut next = self.whitelist.clone();
-        let removed = next.remove(idx);
-        save_whitelist_file(&self.whitelist_path, &next)?;
-        self.whitelist = next;
-        Ok(Some(removed.name))
-    }
-
-    /// Reloads `whitelist.json` from disk.
-    pub fn whitelist_reload(&mut self) -> Result<(), AccessError> {
-        self.whitelist = load_whitelist_file(&self.whitelist_path)?;
-        Ok(())
+            .find(|e| e.name.eq_ignore_ascii_case(name))
+            .map(|e| e.uuid)
     }
 
     /// Active (non-expired) player bans.
     pub fn active_bans(&self) -> Vec<BanEntry> {
-        let now = unix_now();
+        let now = Timestamp::now();
         self.bans
             .iter()
             .filter(|b| !b.is_expired(now))
             .cloned()
             .collect()
-    }
-
-    /// Bans a player and saves `banned-players.json`; returns `false` if
-    /// already actively banned.
-    pub fn ban_add(
-        &mut self,
-        uuid: [u8; 16],
-        name: &str,
-        source: &str,
-        reason: Option<String>,
-    ) -> Result<bool, AccessError> {
-        let now = unix_now();
-        if self.find_active_ban(&uuid, name, now).is_some() {
-            return Ok(false);
-        }
-        // Drop any expired entry for the same player before inserting.
-        let mut next: Vec<BanEntry> = self
-            .bans
-            .iter()
-            .filter(|e| e.uuid != uuid && !e.name.eq_ignore_ascii_case(name))
-            .cloned()
-            .collect();
-        let clean_reason = reason.filter(|r| !r.is_empty() && r != DEFAULT_BAN_REASON);
-        next.push(BanEntry {
-            uuid,
-            name: name.to_owned(),
-            created: format_utc(now),
-            source: source.to_owned(),
-            expires: EXPIRES_FOREVER.to_owned(),
-            reason: clean_reason,
-        });
-        save_bans_file(&self.bans_path, &next)?;
-        self.bans = next;
-        Ok(true)
-    }
-
-    /// Pardons a player from `banned-players.json`; returns the stored player
-    /// name if an active ban was removed.
-    pub fn ban_remove(
-        &mut self,
-        uuid: Option<[u8; 16]>,
-        name: &str,
-    ) -> Result<Option<String>, AccessError> {
-        let now = unix_now();
-        let idx = self.bans.iter().position(|e| {
-            !e.is_expired(now)
-                && (uuid.is_some_and(|u| e.uuid == u) || e.name.eq_ignore_ascii_case(name))
-        });
-        let Some(idx) = idx else {
-            return Ok(None);
-        };
-        let mut next = self.bans.clone();
-        let removed = next.remove(idx);
-        save_bans_file(&self.bans_path, &next)?;
-        self.bans = next;
-        Ok(Some(removed.name))
     }
 
     /// Keeps operator whitelist-bypass state aligned with `ops.json`.
@@ -298,14 +341,18 @@ impl AccessControl {
         }
     }
 
-    fn find_active_ban(&self, uuid: &[u8; 16], name: &str, now: i64) -> Option<&BanEntry> {
+    fn find_active_ban(&self, uuid: &[u8; 16], now: Timestamp) -> Option<&BanEntry> {
         self.bans
             .iter()
-            .find(|e| !e.is_expired(now) && (e.uuid == *uuid || e.name.eq_ignore_ascii_case(name)))
+            .find(|e| e.uuid == *uuid && !e.is_expired(now))
     }
 }
 
 /// Shared handle used by both login threads (`AccessCheck`) and the game loop.
+///
+/// Only the game loop changes the lists. A change is planned under a read
+/// lock, written to disk without any lock, and then swapped in, so logins
+/// never wait for the disk.
 #[derive(Debug, Clone)]
 pub struct SharedAccess(Arc<RwLock<AccessControl>>);
 
@@ -323,64 +370,214 @@ impl SharedAccess {
         let mut guard = self.0.write().unwrap_or_else(|e| e.into_inner());
         f(&mut guard)
     }
+
+    /// Adds a player to `whitelist.json`; returns `false` if already listed.
+    pub fn whitelist_add(&self, uuid: [u8; 16], name: &str) -> Result<bool, AccessError> {
+        let plan = self.read(|c| {
+            (!c.whitelist.iter().any(|e| e.uuid == uuid)).then(|| {
+                let mut next = c.whitelist.clone();
+                next.push(WhitelistEntry {
+                    uuid,
+                    name: name.to_owned(),
+                });
+                (c.whitelist_path.clone(), next)
+            })
+        });
+        let Some((path, next)) = plan else {
+            return Ok(false);
+        };
+        save_whitelist_file(&path, &next)?;
+        self.write(|c| c.whitelist = next);
+        Ok(true)
+    }
+
+    /// Removes every whitelist entry for `uuid`; returns the stored name if
+    /// one was removed.
+    pub fn whitelist_remove(&self, uuid: [u8; 16]) -> Result<Option<String>, AccessError> {
+        let plan = self.read(|c| {
+            let removed = c.whitelist.iter().find(|e| e.uuid == uuid)?.name.clone();
+            let next: Vec<_> = c
+                .whitelist
+                .iter()
+                .filter(|e| e.uuid != uuid)
+                .cloned()
+                .collect();
+            Some((c.whitelist_path.clone(), next, removed))
+        });
+        let Some((path, next, removed)) = plan else {
+            return Ok(None);
+        };
+        save_whitelist_file(&path, &next)?;
+        self.write(|c| c.whitelist = next);
+        Ok(Some(removed))
+    }
+
+    /// Reloads `whitelist.json` from disk (problems are logged, as at start).
+    pub fn whitelist_reload(&self) {
+        let path = self.read(|c| c.whitelist_path.clone());
+        let next = load_list(&path, parse_whitelist_entry);
+        self.write(|c| c.whitelist = next);
+    }
+
+    /// Bans a player permanently and saves `banned-players.json`; returns
+    /// `false` if the player is already actively banned.
+    pub fn ban_add(
+        &self,
+        uuid: [u8; 16],
+        name: &str,
+        source: &str,
+        reason: Option<String>,
+    ) -> Result<bool, AccessError> {
+        let now = Timestamp::now();
+        let plan = self.read(|c| {
+            if c.find_active_ban(&uuid, now).is_some() {
+                return None;
+            }
+            // Expired entries for the same player give way to the new one.
+            let mut next: Vec<BanEntry> =
+                c.bans.iter().filter(|e| e.uuid != uuid).cloned().collect();
+            next.push(BanEntry {
+                uuid,
+                name: name.to_owned(),
+                created: now,
+                source: source.to_owned(),
+                expires: None,
+                reason: reason.filter(|r| !r.is_empty() && r != DEFAULT_BAN_REASON),
+            });
+            Some((c.bans_path.clone(), next))
+        });
+        let Some((path, next)) = plan else {
+            return Ok(false);
+        };
+        save_bans_file(&path, &next)?;
+        self.write(|c| c.bans = next);
+        Ok(true)
+    }
+
+    /// Removes every ban entry for `uuid`; returns the stored name if an
+    /// active ban was among them.
+    pub fn ban_remove(&self, uuid: [u8; 16]) -> Result<Option<String>, AccessError> {
+        let now = Timestamp::now();
+        let plan = self.read(|c| {
+            let removed = c.find_active_ban(&uuid, now)?.name.clone();
+            let next: Vec<_> = c.bans.iter().filter(|e| e.uuid != uuid).cloned().collect();
+            Some((c.bans_path.clone(), next, removed))
+        });
+        let Some((path, next, removed)) = plan else {
+            return Ok(None);
+        };
+        save_bans_file(&path, &next)?;
+        self.write(|c| c.bans = next);
+        Ok(Some(removed))
+    }
 }
 
 impl AccessCheck for SharedAccess {
     fn check_login(&self, profile: &GameProfile) -> Option<String> {
-        self.read(|access| access.check_login(profile))
+        self.read(|access| access.check(profile))
+            .map(|refusal| refusal.to_json())
     }
 }
 
-/// Exact Official 26.3 JSON text component sent when a player is not whitelisted.
-pub fn not_whitelisted_disconnect_json() -> String {
-    json!({ "translate": "multiplayer.disconnect.not_whitelisted" }).to_string()
-}
-
-/// Exact Official 26.3 JSON text component sent when a player is banned.
-pub fn ban_disconnect_json(reason: Option<&str>) -> String {
-    match reason.filter(|r| !r.is_empty() && *r != DEFAULT_BAN_REASON) {
-        Some(custom) => json!({
-            "translate": "multiplayer.disconnect.banned.reason",
-            "with": [custom],
-        })
-        .to_string(),
-        None => json!({
-            "translate": "multiplayer.disconnect.banned.reason",
-            "with": [{ "translate": "multiplayer.disconnect.banned.reason.default" }],
-        })
-        .to_string(),
-    }
-}
-
-fn load_whitelist_file(path: &Path) -> Result<Vec<WhitelistEntry>, AccessError> {
-    let text = read_optional(path)?;
+/// Reads a JSON array list file entry by entry; see [`AccessControl::load`].
+fn load_list<T>(path: &Path, parse: fn(&Value) -> Result<T, &'static str>) -> Vec<T> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
+        Err(error) => {
+            log::event(
+                "access_list_unreadable",
+                &[("path", &path.display()), ("error", &error)],
+            );
+            return Vec::new();
+        }
+    };
     if text.trim().is_empty() {
-        return Ok(Vec::new());
+        return Vec::new();
     }
-    parse_whitelist(&text).map_err(|what| AccessError::Malformed(path.to_path_buf(), what))
+    let entries = match serde_json::from_str::<Value>(&text) {
+        Ok(Value::Array(entries)) => entries,
+        Ok(_) => {
+            log::event(
+                "access_list_malformed",
+                &[("path", &path.display()), ("error", &"not a JSON array")],
+            );
+            return Vec::new();
+        }
+        Err(error) => {
+            log::event(
+                "access_list_malformed",
+                &[("path", &path.display()), ("error", &error)],
+            );
+            return Vec::new();
+        }
+    };
+    entries
+        .iter()
+        .enumerate()
+        .filter_map(|(index, entry)| match parse(entry) {
+            Ok(parsed) => Some(parsed),
+            Err(problem) => {
+                log::event(
+                    "access_entry_skipped",
+                    &[
+                        ("path", &path.display()),
+                        ("index", &index),
+                        ("problem", &problem),
+                    ],
+                );
+                None
+            }
+        })
+        .collect()
+}
+
+/// The `uuid` and `name` every list entry needs.
+fn parse_identity(entry: &Value) -> Result<([u8; 16], String), &'static str> {
+    let uuid = entry
+        .get("uuid")
+        .and_then(Value::as_str)
+        .ok_or("no uuid")
+        .and_then(|text| parse_uuid(text).ok_or("invalid uuid"))?;
+    let name = entry
+        .get("name")
+        .and_then(Value::as_str)
+        .ok_or("no name")?
+        .to_owned();
+    Ok((uuid, name))
+}
+
+fn parse_whitelist_entry(entry: &Value) -> Result<WhitelistEntry, &'static str> {
+    let (uuid, name) = parse_identity(entry)?;
+    Ok(WhitelistEntry { uuid, name })
+}
+
+/// A ban entry with vanilla's fallbacks: an unreadable `created` is now, a
+/// missing or unreadable `expires` is permanent, a missing `source` is
+/// `(Unknown)` and a missing `reason` is the default one.
+fn parse_ban_entry(entry: &Value) -> Result<BanEntry, &'static str> {
+    let (uuid, name) = parse_identity(entry)?;
+    let text = |key| entry.get(key).and_then(Value::as_str);
+    Ok(BanEntry {
+        uuid,
+        name,
+        created: text("created")
+            .and_then(parse_date)
+            .unwrap_or_else(Timestamp::now),
+        source: text("source").unwrap_or(UNKNOWN_SOURCE).to_owned(),
+        expires: text("expires").and_then(parse_date),
+        reason: text("reason")
+            .filter(|r| !r.is_empty() && *r != DEFAULT_BAN_REASON)
+            .map(str::to_owned),
+    })
 }
 
 fn save_whitelist_file(path: &Path, entries: &[WhitelistEntry]) -> Result<(), AccessError> {
     let list: Vec<Value> = entries
         .iter()
-        .map(|entry| {
-            json!({
-                "uuid": uuid_text(&entry.uuid),
-                "name": entry.name,
-            })
-        })
+        .map(|entry| json!({ "uuid": uuid_text(&entry.uuid), "name": entry.name }))
         .collect();
-    let text = serde_json::to_string_pretty(&list)
-        .map_err(|e| AccessError::Malformed(path.to_path_buf(), e.to_string()))?;
-    replace_atomically(path, &[text.as_bytes()]).map_err(|e| AccessError::Io(path.to_path_buf(), e))
-}
-
-fn load_bans_file(path: &Path) -> Result<Vec<BanEntry>, AccessError> {
-    let text = read_optional(path)?;
-    if text.trim().is_empty() {
-        return Ok(Vec::new());
-    }
-    parse_bans(&text).map_err(|what| AccessError::Malformed(path.to_path_buf(), what))
+    write_list(path, &list)
 }
 
 fn save_bans_file(path: &Path, entries: &[BanEntry]) -> Result<(), AccessError> {
@@ -390,271 +587,51 @@ fn save_bans_file(path: &Path, entries: &[BanEntry]) -> Result<(), AccessError> 
             let mut obj = Map::new();
             obj.insert("uuid".to_owned(), Value::String(uuid_text(&entry.uuid)));
             obj.insert("name".to_owned(), Value::String(entry.name.clone()));
-            obj.insert("created".to_owned(), Value::String(entry.created.clone()));
+            obj.insert(
+                "created".to_owned(),
+                Value::String(format_date(entry.created, FILE_DATE_FORMAT)),
+            );
             obj.insert("source".to_owned(), Value::String(entry.source.clone()));
-            obj.insert("expires".to_owned(), Value::String(entry.expires.clone()));
+            let expires = entry.expires.map_or_else(
+                || EXPIRES_FOREVER.to_owned(),
+                |expires| format_date(expires, FILE_DATE_FORMAT),
+            );
+            obj.insert("expires".to_owned(), Value::String(expires));
             if let Some(reason) = &entry.reason {
                 obj.insert("reason".to_owned(), Value::String(reason.clone()));
             }
             Value::Object(obj)
         })
         .collect();
-    let text = serde_json::to_string_pretty(&list)
+    write_list(path, &list)
+}
+
+fn write_list(path: &Path, list: &[Value]) -> Result<(), AccessError> {
+    let text = serde_json::to_string_pretty(list)
         .map_err(|e| AccessError::Malformed(path.to_path_buf(), e.to_string()))?;
     replace_atomically(path, &[text.as_bytes()]).map_err(|e| AccessError::Io(path.to_path_buf(), e))
 }
 
-fn read_optional(path: &Path) -> Result<String, AccessError> {
-    match std::fs::read_to_string(path) {
-        Ok(text) => Ok(text),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
-        Err(error) => Err(AccessError::Io(path.to_path_buf(), error)),
-    }
-}
-
-fn parse_whitelist(text: &str) -> Result<Vec<WhitelistEntry>, String> {
-    let value: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
-    let entries = value.as_array().ok_or("not a JSON array")?;
-    entries
-        .iter()
-        .map(|entry| {
-            let uuid = entry
-                .get("uuid")
-                .and_then(Value::as_str)
-                .and_then(parse_uuid)
-                .ok_or("an entry has no valid uuid")?;
-            let name = entry
-                .get("name")
-                .and_then(Value::as_str)
-                .ok_or("an entry has no name")?
-                .to_owned();
-            Ok(WhitelistEntry { uuid, name })
-        })
-        .collect()
-}
-
-fn parse_bans(text: &str) -> Result<Vec<BanEntry>, String> {
-    let value: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
-    let entries = value.as_array().ok_or("not a JSON array")?;
-    entries
-        .iter()
-        .map(|entry| {
-            let uuid = entry
-                .get("uuid")
-                .and_then(Value::as_str)
-                .and_then(parse_uuid)
-                .ok_or("an entry has no valid uuid")?;
-            let name = entry
-                .get("name")
-                .and_then(Value::as_str)
-                .ok_or("an entry has no name")?
-                .to_owned();
-            let created = entry
-                .get("created")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_owned();
-            let source = entry
-                .get("source")
-                .and_then(Value::as_str)
-                .unwrap_or("Server")
-                .to_owned();
-            let expires = entry
-                .get("expires")
-                .and_then(Value::as_str)
-                .unwrap_or(EXPIRES_FOREVER)
-                .to_owned();
-            let reason = entry
-                .get("reason")
-                .and_then(Value::as_str)
-                .filter(|r| !r.is_empty() && *r != DEFAULT_BAN_REASON)
-                .map(str::to_owned);
-            Ok(BanEntry {
-                uuid,
-                name,
-                created,
-                source,
-                expires,
-                reason,
-            })
-        })
-        .collect()
-}
-
+/// A UUID in any form the `uuid` crate reads (hyphenated, simple, braced,
+/// URN); anything else, including signs or non-ASCII text, is refused.
 fn parse_uuid(text: &str) -> Option<[u8; 16]> {
-    let hex: String = text.chars().filter(|c| *c != '-').collect();
-    if hex.len() != 32 {
-        return None;
-    }
-    let mut out = [0u8; 16];
-    for (i, slot) in out.iter_mut().enumerate() {
-        *slot = u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).ok()?;
-    }
-    Some(out)
+    uuid::Uuid::try_parse(text)
+        .ok()
+        .map(|uuid| *uuid.as_bytes())
 }
 
-fn unix_now() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs() as i64)
+/// Reads vanilla's `yyyy-MM-dd HH:mm:ss Z` (such as `2026-12-17 21:28:07 +0530`).
+fn parse_date(text: &str) -> Option<Timestamp> {
+    strtime::parse(FILE_DATE_FORMAT, text)
+        .ok()?
+        .to_timestamp()
+        .ok()
 }
 
-/// Formats a Unix timestamp as vanilla's `YYYY-MM-DD HH:MM:SS +0000`.
-fn format_utc(unix_secs: i64) -> String {
-    let days = unix_secs.div_euclid(SECS_PER_DAY);
-    let secs = unix_secs.rem_euclid(SECS_PER_DAY);
-    let (year, month, day) = civil_from_days(days);
-    let hour = secs / 3600;
-    let minute = (secs % 3600) / 60;
-    let second = secs % 60;
-    format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02}:{second:02} +0000")
-}
-
-/// Parses vanilla's `YYYY-MM-DD HH:MM:SS +HHMM` / `-HHMM` timestamp to UTC Unix seconds.
-fn parse_timestamp_utc(text: &str) -> Option<i64> {
-    let parts: Vec<&str> = text.split_whitespace().collect();
-    if parts.len() != 3 {
-        return None;
-    }
-    let date: Vec<i64> = parts[0]
-        .split('-')
-        .map(|s| s.parse().ok())
-        .collect::<Option<_>>()?;
-    let time: Vec<i64> = parts[1]
-        .split(':')
-        .map(|s| s.parse().ok())
-        .collect::<Option<_>>()?;
-    if date.len() != 3 || time.len() != 3 {
-        return None;
-    }
-    let tz = parts[2];
-    if tz.len() != 5 {
-        return None;
-    }
-    let sign: i64 = match tz.as_bytes()[0] {
-        b'+' => 1,
-        b'-' => -1,
-        _ => return None,
-    };
-    let tz_h: i64 = tz[1..3].parse().ok()?;
-    let tz_m: i64 = tz[3..5].parse().ok()?;
-    let offset_secs = sign * (tz_h * 3600 + tz_m * 60);
-    let days = days_from_civil(date[0], date[1] as u32, date[2] as u32);
-    Some(days * SECS_PER_DAY + time[0] * 3600 + time[1] * 60 + time[2] - offset_secs)
-}
-
-/// Howard Hinnant's civil-from-days algorithm (days since 1970-01-01).
-fn civil_from_days(z: i64) -> (i64, u32, u32) {
-    let z = z + CIVIL_EPOCH_DAYS;
-    let era = z.div_euclid(DAYS_PER_ERA);
-    let doe = (z - era * DAYS_PER_ERA) as u64;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe as i64 + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = y + i64::from(m <= 2);
-    (year, m as u32, d as u32)
-}
-
-/// Howard Hinnant's days-from-civil algorithm (inverse of `civil_from_days`).
-fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
-    let y = year - i64::from(month <= 2);
-    let era = y.div_euclid(400);
-    let yoe = (y - era * 400) as u64;
-    let m = u64::from(month);
-    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + u64::from(day) - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * DAYS_PER_ERA + doe as i64 - CIVIL_EPOCH_DAYS
+/// Formats `at` in the server's time zone, as the official server does.
+fn format_date(at: Timestamp, format: &str) -> String {
+    strtime::format(format, &at.to_zoned_datetime(TimeZone::system())).unwrap_or_default()
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::net::identity::offline_uuid;
-
-    fn temp_dir(tag: &str) -> PathBuf {
-        let mut dir = std::env::temp_dir();
-        let pid = std::process::id();
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos());
-        dir.push(format!("rustmc-access-{tag}-{pid}-{nanos}"));
-        std::fs::create_dir_all(&dir).expect("dir");
-        dir
-    }
-
-    #[test]
-    fn utc_calendar_roundtrips_vanilla_timestamps() {
-        let ts = "2026-12-17 21:28:07 +0530";
-        let unix = parse_timestamp_utc(ts).expect("parse");
-        assert_eq!(format_utc(unix), "2026-12-17 15:58:07 +0000");
-        assert_eq!(parse_timestamp_utc("1970-01-01 00:00:00 +0000"), Some(0));
-        assert_eq!(format_utc(0), "1970-01-01 00:00:00 +0000");
-    }
-
-    #[test]
-    fn whitelist_and_bans_persist_in_official_26_3_json_format() {
-        let dir = temp_dir("persist");
-        let wl = dir.join("whitelist.json");
-        let bans = dir.join("banned-players.json");
-        let op = GameProfile::offline("OpUser");
-        let guest = GameProfile::offline("Guest");
-        let griefer = GameProfile::offline("Griefer");
-
-        let mut access = AccessControl::load(&wl, &bans, true, false, [op.uuid]).expect("load");
-        // Op bypasses whitelist, guest is blocked with exact 26.3 JSON.
-        assert_eq!(access.check_login(&op), None);
-        assert_eq!(
-            access.check_login(&guest),
-            Some(r#"{"translate":"multiplayer.disconnect.not_whitelisted"}"#.to_owned())
-        );
-
-        assert!(access.whitelist_add(guest.uuid, &guest.name).expect("add"));
-        assert!(!access.whitelist_add(guest.uuid, &guest.name).expect("dup"));
-        assert_eq!(access.check_login(&guest), None);
-
-        assert!(
-            access
-                .ban_add(
-                    griefer.uuid,
-                    &griefer.name,
-                    "Server",
-                    Some("griefing".to_owned())
-                )
-                .expect("ban")
-        );
-        assert!(
-            !access
-                .ban_add(griefer.uuid, &griefer.name, "Server", None)
-                .expect("dup ban")
-        );
-        assert_eq!(
-            access.check_login(&griefer),
-            Some(
-                r#"{"translate":"multiplayer.disconnect.banned.reason","with":["griefing"]}"#
-                    .to_owned()
-            )
-        );
-
-        // Reload from disk and confirm JSON compatibility.
-        let reloaded = AccessControl::load(&wl, &bans, true, false, [op.uuid]).expect("reload");
-        assert_eq!(reloaded.check_login(&guest), None);
-        assert_eq!(reloaded.check_login(&griefer), access.check_login(&griefer));
-
-        // Verify expired ban does not block login.
-        std::fs::write(
-            &bans,
-            format!(
-                r#"[{{"uuid":"{}","name":"Expired","created":"2020-01-01 00:00:00 +0000","source":"Server","expires":"2020-01-02 00:00:00 +0000"}}]"#,
-                uuid_text(&offline_uuid("Expired"))
-            ),
-        )
-        .expect("write expired");
-        let expired = AccessControl::load(&wl, &bans, false, false, []).expect("load expired");
-        assert_eq!(expired.check_login(&GameProfile::offline("Expired")), None);
-
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-}
+mod tests;

@@ -171,8 +171,7 @@ fn make_game(
                     false,
                     false,
                     [],
-                )
-                .expect("access"),
+                ),
             ),
         },
         ids,

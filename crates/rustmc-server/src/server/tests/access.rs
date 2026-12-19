@@ -198,3 +198,107 @@ fn whitelist_and_bans_enforce_logins_kick_online_players_and_persist() {
     drop(server);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Logs `name` in and stops at the end of configuration, before the join.
+fn configure_until_finish(address: SocketAddr, name: &str) -> Client {
+    let mut client = Client::connect(address);
+    client.handshake(intent::LOGIN);
+    client.hello(name);
+    let compression = client.receive();
+    assert_eq!(compression.id, login::clientbound::SET_COMPRESSION);
+    let (threshold, _) = read_varint(&compression.body)
+        .expect("varint")
+        .expect("threshold");
+    client.encoder.enable_compression(threshold as usize);
+    client.decoder.enable_compression(threshold as usize);
+    assert_eq!(client.receive().id, login::clientbound::LOGIN_FINISHED);
+    client.send(login::serverbound::LOGIN_ACKNOWLEDGED, &[]);
+    assert_eq!(
+        client.receive().id,
+        configuration::clientbound::SELECT_KNOWN_PACKS
+    );
+    client.send(
+        configuration::serverbound::SELECT_KNOWN_PACKS,
+        &known_packs().body,
+    );
+    while client.receive().id != configuration::clientbound::FINISH_CONFIGURATION {}
+    client
+}
+
+/// Writes `ops.json` in `dir` making `name` a level-4 operator.
+fn make_operator(dir: &std::path::Path, name: &str) {
+    std::fs::write(
+        dir.join("ops.json"),
+        serde_json::json!([{
+            "uuid": uuid_text(&offline_uuid(name)),
+            "name": name,
+            "level": 4,
+            "bypassesPlayerLimit": false
+        }])
+        .to_string(),
+    )
+    .expect("ops.json");
+}
+
+#[test]
+fn a_ban_while_configuring_refuses_the_join() {
+    let dir = temp_dir();
+    std::fs::create_dir_all(&dir).expect("dir");
+    make_operator(&dir, "Admin");
+    let server = start_in(&dir, false, None);
+    let mut admin = join_playing(server.address, "Admin");
+    receive_until(&mut admin, play::clientbound::CHUNK_BATCH_FINISHED);
+
+    // Victim passes the login check, then is banned before joining.
+    let mut victim = configure_until_finish(server.address, "Victim");
+    send_command(&mut admin, "ban Victim");
+    assert_eq!(
+        next_system_chat(&mut admin),
+        "Banned Victim: Banned by an operator."
+    );
+    victim.send(configuration::serverbound::FINISH_CONFIGURATION, &[]);
+    let refused = victim.receive();
+    assert_eq!(refused.id, play::clientbound::DISCONNECT);
+    let expected = super::super::access::Refusal::Banned {
+        reason: None,
+        expires: None,
+    }
+    .to_network_nbt()
+    .expect("nbt");
+    assert_eq!(refused.body, expected);
+
+    drop(admin);
+    drop(server);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn whitelist_on_and_off_are_saved_in_server_properties() {
+    let dir = temp_dir();
+    std::fs::create_dir_all(&dir).expect("dir");
+    make_operator(&dir, "Admin");
+    let properties = dir.join("server.properties");
+    std::fs::write(&properties, "# panel\nwhite-list=false\nmotd=test\n").expect("properties");
+    let server = start_in_with(&dir, false, None, |config| {
+        config.properties_file = Some(properties.clone());
+    });
+    let mut admin = join_playing(server.address, "Admin");
+    receive_until(&mut admin, play::clientbound::CHUNK_BATCH_FINISHED);
+
+    send_command(&mut admin, "whitelist on");
+    assert_eq!(next_system_chat(&mut admin), "Whitelist is now turned on");
+    assert_eq!(
+        std::fs::read_to_string(&properties).expect("read"),
+        "# panel\nwhite-list=true\nmotd=test\n"
+    );
+    send_command(&mut admin, "whitelist off");
+    assert_eq!(next_system_chat(&mut admin), "Whitelist is now turned off");
+    assert_eq!(
+        std::fs::read_to_string(&properties).expect("read"),
+        "# panel\nwhite-list=false\nmotd=test\n"
+    );
+
+    drop(admin);
+    drop(server);
+    let _ = std::fs::remove_dir_all(&dir);
+}

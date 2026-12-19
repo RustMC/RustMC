@@ -116,6 +116,9 @@ pub struct ServerConfig {
     pub whitelist_file: PathBuf,
     /// The player-ban file, in vanilla's `banned-players.json` format.
     pub banned_players_file: PathBuf,
+    /// The `server.properties` the settings came from, if any; `/whitelist
+    /// on` and `off` write `white-list` back to it, as the official server does.
+    pub properties_file: Option<PathBuf>,
     /// Read commands from standard input; set by the binary, not the file.
     pub console: bool,
     /// World seed.
@@ -172,6 +175,7 @@ impl ServerConfig {
             enforce_whitelist: false,
             whitelist_file: PathBuf::from(DEFAULT_WHITELIST_FILE),
             banned_players_file: PathBuf::from(DEFAULT_BANNED_PLAYERS_FILE),
+            properties_file: None,
             console: false,
             seed: 0,
             generation_workers: default_workers(),

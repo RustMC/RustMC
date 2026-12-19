@@ -63,7 +63,7 @@ pub struct LoginContext {
     pub manifest: Arc<RegistryManifest>,
     pub key: Arc<ServerKey>,
     pub verifier: Arc<dyn SessionVerifier>,
-    pub access: Option<Arc<dyn AccessCheck>>,
+    pub access: Arc<dyn AccessCheck>,
 }
 
 /// What the client told the server about itself during configuration.
@@ -402,12 +402,7 @@ impl Login {
         profile: GameProfile,
         mut actions: Vec<Action>,
     ) -> Result<(State, Vec<Action>), LoginError> {
-        if let Some(reason_json) = self
-            .context
-            .access
-            .as_deref()
-            .and_then(|access| access.check_login(&profile))
-        {
+        if let Some(reason_json) = self.context.access.check_login(&profile) {
             actions.extend(disconnect_json(&reason_json));
             return Ok((State::Finished, actions));
         }

@@ -55,6 +55,10 @@ on minecraft.wiki.
 | `stop` | 4 | none | Saves and shuts the server down |
 
 Selectors: `@a`, `@s`, `@p`, `@r` and player names; selector arguments such
-as `@a[distance=..5]` are not supported yet. The client is told which commands the player
+as `@a[distance=..5]` are not supported yet. In online mode, `ban` and
+`whitelist add` name players who are online; `pardon` and `whitelist remove`
+also find players stored in the list. Looking up other players at Mojang, as
+vanilla does, is not done yet, so those names give `That player does not
+exist`. IP bans (`ban-ip`, `pardon-ip`) are not done yet. The client is told which commands the player
 may use, so it suggests and colours them while they are typed.
 

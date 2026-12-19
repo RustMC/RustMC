@@ -21,6 +21,15 @@ impl SessionVerifier for FakeVerifier {
     }
 }
 
+/// Lets everyone in, so these tests see the login flow itself.
+struct AllowAll;
+
+impl AccessCheck for AllowAll {
+    fn check_login(&self, _profile: &GameProfile) -> Option<String> {
+        None
+    }
+}
+
 fn context(online_mode: bool, verifier: Arc<FakeVerifier>, online: usize) -> Arc<LoginContext> {
     Arc::new(LoginContext {
         online_mode,
@@ -34,7 +43,7 @@ fn context(online_mode: bool, verifier: Arc<FakeVerifier>, online: usize) -> Arc
         }),
         key: Arc::new(ServerKey::generate().expect("key")),
         verifier,
-        access: None,
+        access: Arc::new(AllowAll),
     })
 }
 

@@ -24,9 +24,11 @@ use crate::java_packets::play::clientbound;
 use crate::net::crypto::random_bytes;
 use crate::net::framing::Packet;
 use crate::net::identity::offline_uuid;
-use crate::server::access::DEFAULT_BAN_REASON;
+use crate::server::access::{AccessControl, DEFAULT_BAN_REASON};
 use crate::server::connection::{ConnectionId, Outgoing};
 use crate::server::join::{GameMode, abilities, ability, set_time, teleport};
+use crate::server::launch::properties;
+use crate::server::log;
 use crate::server::world::view::chunk_of;
 
 /// Game Event 3: the player's game mode changed.
@@ -34,6 +36,8 @@ pub const GAME_EVENT_CHANGE_GAME_MODE: u8 = 3;
 /// Reason given to a kicked player when the operator names none (vanilla's
 /// default).
 pub const DEFAULT_KICK_REASON: &str = "Kicked by an operator";
+/// Vanilla's `argument.player.unknown`.
+const UNKNOWN_PLAYER: &str = "That player does not exist";
 /// Ticks in a Minecraft day.
 const TICKS_PER_DAY: u64 = crate::commands::TICKS_PER_DAY;
 
@@ -468,23 +472,34 @@ impl Game {
         })
     }
 
+    /// The player `name` refers to: an online player, or in offline mode the
+    /// offline UUID of the name. `known` names a player stored in the list
+    /// being changed, which stands in for vanilla's profile cache when the
+    /// server is in online mode. Anyone else does not exist, as in vanilla's
+    /// `argument.player.unknown`; looking them up at Mojang is not done.
     fn resolve_profile(
         &self,
         name: &str,
+        known: impl FnOnce(&AccessControl) -> Option<[u8; 16]>,
     ) -> Result<(Option<ConnectionId>, [u8; 16], String), String> {
         let online = self
             .named(name)?
             .and_then(|id| Some((id, self.players.get(&id)?)))
             .map(|(id, player)| (id, player.profile.uuid, player.profile.name.clone()));
-        match online {
-            Some((id, uuid, name)) => Ok((Some(id), uuid, name)),
-            None if !self.config.online_mode => Ok((None, offline_uuid(name), name.to_owned())),
-            None => Err("That player is not online".to_owned()),
+        if let Some((id, uuid, name)) = online {
+            return Ok((Some(id), uuid, name));
         }
+        if !self.config.online_mode {
+            return Ok((None, offline_uuid(name), name.to_owned()));
+        }
+        self.access
+            .read(known)
+            .map(|uuid| (None, uuid, name.to_owned()))
+            .ok_or_else(|| UNKNOWN_PLAYER.to_owned())
     }
 
     fn ban(&mut self, sender: Sender, name: &str, reason: Option<String>) -> Outcome {
-        let (online_id, uuid, resolved_name) = self.resolve_profile(name)?;
+        let (online_id, uuid, resolved_name) = self.resolve_profile(name, |_| None)?;
         let source = self.name_of(sender);
         let display_reason = reason
             .as_deref()
@@ -493,7 +508,7 @@ impl Game {
             .to_owned();
         let added = self
             .access
-            .write(|access| access.ban_add(uuid, &resolved_name, &source, reason))
+            .ban_add(uuid, &resolved_name, &source, reason)
             .map_err(|error| format!("Could not save the ban list: {error}"))?;
         if !added {
             return Err("Nothing changed. The player is already banned".to_owned());
@@ -506,10 +521,10 @@ impl Game {
     }
 
     fn pardon(&mut self, name: &str) -> Outcome {
-        let uuid = (!self.config.online_mode).then(|| offline_uuid(name));
+        let (_, uuid, _) = self.resolve_profile(name, |access| access.banned_uuid(name))?;
         let removed = self
             .access
-            .write(|access| access.ban_remove(uuid, name))
+            .ban_remove(uuid)
             .map_err(|error| format!("Could not save the ban list: {error}"))?;
         match removed {
             Some(stored_name) => Ok(format!("Unbanned {stored_name}")),
@@ -535,23 +550,35 @@ impl Game {
         lines.join("\n")
     }
 
+    /// Turns the whitelist on or off and writes `white-list` to
+    /// `server.properties`, as the official server does.
+    fn set_whitelist(&mut self, enabled: bool) -> bool {
+        if !self
+            .access
+            .write(|access| access.set_whitelist_enabled(enabled))
+        {
+            return false;
+        }
+        if let Some(path) = &self.config.properties_file {
+            let value = if enabled { "true" } else { "false" };
+            if let Err(error) = properties::set_value(path, "white-list", value) {
+                log::event("properties_save_failed", &[("error", &error)]);
+            }
+        }
+        true
+    }
+
     fn whitelist(&mut self, action: WhitelistAction) -> Outcome {
         match action {
             WhitelistAction::On => {
-                let changed = self
-                    .access
-                    .write(|access| access.set_whitelist_enabled(true));
-                if !changed {
+                if !self.set_whitelist(true) {
                     return Err("Whitelist is already turned on".to_owned());
                 }
                 self.kick_unlisted_if_enforced();
                 Ok("Whitelist is now turned on".to_owned())
             }
             WhitelistAction::Off => {
-                let changed = self
-                    .access
-                    .write(|access| access.set_whitelist_enabled(false));
-                if !changed {
+                if !self.set_whitelist(false) {
                     return Err("Whitelist is already turned off".to_owned());
                 }
                 Ok("Whitelist is now turned off".to_owned())
@@ -569,17 +596,15 @@ impl Game {
                 }
             }
             WhitelistAction::Reload => {
-                self.access
-                    .write(|access| access.whitelist_reload())
-                    .map_err(|error| format!("Could not reload the whitelist: {error}"))?;
+                self.access.whitelist_reload();
                 self.kick_unlisted_if_enforced();
                 Ok("Reloaded the whitelist".to_owned())
             }
             WhitelistAction::Add(name) => {
-                let (_, uuid, resolved_name) = self.resolve_profile(&name)?;
+                let (_, uuid, resolved_name) = self.resolve_profile(&name, |_| None)?;
                 let added = self
                     .access
-                    .write(|access| access.whitelist_add(uuid, &resolved_name))
+                    .whitelist_add(uuid, &resolved_name)
                     .map_err(|error| format!("Could not save the whitelist: {error}"))?;
                 if added {
                     Ok(format!("Added {resolved_name} to the whitelist"))
@@ -588,10 +613,11 @@ impl Game {
                 }
             }
             WhitelistAction::Remove(name) => {
-                let uuid = (!self.config.online_mode).then(|| offline_uuid(&name));
+                let (_, uuid, _) =
+                    self.resolve_profile(&name, |access| access.whitelisted_uuid(&name))?;
                 let removed = self
                     .access
-                    .write(|access| access.whitelist_remove(uuid, &name))
+                    .whitelist_remove(uuid)
                     .map_err(|error| format!("Could not save the whitelist: {error}"))?;
                 match removed {
                     Some(stored_name) => {
@@ -617,7 +643,7 @@ impl Game {
             .filter(|(_, p)| {
                 !self
                     .access
-                    .read(|a| a.is_whitelisted_or_op(&p.profile.uuid, &p.profile.name))
+                    .read(|a| a.is_whitelisted_or_op(&p.profile.uuid))
             })
             .map(|(id, _)| *id)
             .collect();

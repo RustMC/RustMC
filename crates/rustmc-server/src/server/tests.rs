@@ -176,6 +176,16 @@ fn start_in(
     online_mode: bool,
     verifier: Option<Arc<dyn SessionVerifier>>,
 ) -> TestServer {
+    start_in_with(dir, online_mode, verifier, |_| {})
+}
+
+/// Like [`start_in`], letting `configure` change the settings last.
+fn start_in_with(
+    dir: &std::path::Path,
+    online_mode: bool,
+    verifier: Option<Arc<dyn SessionVerifier>>,
+    configure: impl FnOnce(&mut ServerConfig),
+) -> TestServer {
     let manifest = dir.join("registries.toml");
     std::fs::write(&manifest, MANIFEST).expect("manifest");
     let table = dir.join("registry-table.json");
@@ -227,6 +237,7 @@ fn start_in(
     config.online_mode = online_mode;
     config.max_players = 2;
     config.motd = "test".to_owned();
+    configure(&mut config);
     let shutdown = Arc::new(AtomicBool::new(false));
     let (bound_tx, bound_rx) = mpsc::channel();
     let thread = {

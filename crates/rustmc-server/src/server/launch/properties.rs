@@ -26,6 +26,7 @@ use crate::server::config::{
 };
 use crate::server::game::Difficulty;
 use crate::server::join::GameMode;
+use crate::storage::region_file::replace_atomically;
 
 /// The keys RustMC uses, with the official defaults.
 const DEFAULTS: [(&str, &str); 13] = [
@@ -128,6 +129,61 @@ pub fn load(path: &Path) -> Result<Properties, String> {
     Ok(properties)
 }
 
+/// Escapes `text` as Java's `Properties.store` writes a value.
+fn escape_value(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for (at, character) in text.chars().enumerate() {
+        match character {
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\u{c}' => out.push_str("\\f"),
+            '=' | ':' | '#' | '!' => {
+                out.push('\\');
+                out.push(character);
+            }
+            ' ' if at == 0 => out.push_str("\\ "),
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+/// Sets `key` to `value` in the file, keeping every other line as it is,
+/// and replaces the file atomically. A key that is missing is added.
+pub fn set_value(path: &Path, key: &str, value: &str) -> Result<(), String> {
+    let fail = |error: std::io::Error| format!("{}: {error}", path.display());
+    let text = match fs::read(path) {
+        Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => HEADER.to_owned(),
+        Err(error) => return Err(fail(error)),
+    };
+    let line = format!("{key}={}\n", escape_value(value));
+    let mut out = String::with_capacity(text.len() + line.len());
+    let mut found = false;
+    for original in text.split_inclusive('\n') {
+        let trimmed = original.trim();
+        let is_key = !trimmed.is_empty()
+            && !trimmed.starts_with(['#', '!'])
+            && unescape(split(trimmed).0.trim()) == key;
+        if is_key {
+            // Every repeat is rewritten, so whichever Java reads is right.
+            out.push_str(&line);
+            found = true;
+        } else {
+            out.push_str(original);
+        }
+    }
+    if !found {
+        if !out.is_empty() && !out.ends_with('\n') {
+            out.push('\n');
+        }
+        out.push_str(&line);
+    }
+    replace_atomically(path, &[out.as_bytes()]).map_err(fail)
+}
+
 /// The last value of a key, as Java reads repeated ones.
 pub fn value<'a>(properties: &'a Properties, key: &str) -> &'a str {
     properties
@@ -211,6 +267,7 @@ pub fn apply(
     config.ops_file = folder.join(DEFAULT_OPS_FILE);
     config.whitelist_file = folder.join(DEFAULT_WHITELIST_FILE);
     config.banned_players_file = folder.join(DEFAULT_BANNED_PLAYERS_FILE);
+    config.properties_file = Some(folder.join(super::PROPERTIES_FILE));
     config.whitelist = get("white-list")
         .to_ascii_lowercase()
         .parse()

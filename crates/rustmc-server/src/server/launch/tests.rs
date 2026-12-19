@@ -125,3 +125,43 @@ fn the_command_line_takes_the_official_options() {
     assert!(parse(&["-Xmx4G"]).expect_err("java").contains("Java"));
     assert!(parse(&["--what"]).is_err());
 }
+
+#[test]
+fn one_setting_is_written_back_and_the_rest_of_the_file_kept() {
+    let folder = Folder::new();
+    let path = folder.0.join(PROPERTIES_FILE);
+    folder.write(
+        PROPERTIES_FILE,
+        "# mine\r\nwhite-list = false\nmotd=A\\=B\n#white-list=keep\nwhite-list:false",
+    );
+    properties::set_value(&path, "white-list", "true").expect("set");
+    assert_eq!(
+        folder.read(PROPERTIES_FILE),
+        "# mine\r\nwhite-list=true\nmotd=A\\=B\n#white-list=keep\nwhite-list=true\n"
+    );
+    let read = properties::load(&path).expect("load");
+    assert_eq!(properties::value(&read, "white-list"), "true");
+    assert_eq!(properties::value(&read, "motd"), "A=B");
+
+    // A missing key is added; a missing file is created.
+    properties::set_value(&path, "enable-rcon", "false").expect("add");
+    assert!(
+        folder
+            .read(PROPERTIES_FILE)
+            .ends_with("\nenable-rcon=false\n")
+    );
+    let fresh = folder.0.join("fresh.properties");
+    properties::set_value(&fresh, "motd", " a=b:c#d\\e").expect("new file");
+    let text = fs::read_to_string(&fresh).expect("read");
+    assert!(text.ends_with("motd=\\ a\\=b\\:c\\#d\\\\e\n"), "{text}");
+    assert_eq!(
+        properties::value(&properties::parse(&text), "motd"),
+        " a=b:c#d\\e"
+    );
+    assert!(
+        settings("white-list=true\n")
+            .expect("settings")
+            .properties_file
+            .is_some()
+    );
+}

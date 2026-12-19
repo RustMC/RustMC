@@ -16,7 +16,7 @@ use std::path::Path;
 use super::config::{ServerConfig, TerrainKind};
 
 mod official;
-mod properties;
+pub(crate) mod properties;
 pub mod tables;
 
 pub const EULA_FILE: &str = "eula.txt";
