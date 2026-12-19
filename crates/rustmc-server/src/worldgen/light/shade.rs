@@ -3,9 +3,11 @@
 //! Why: the flood works on rows of bits, and each chunk takes part in the
 //! light of nine chunks, so reading its blocks once and keeping 24 KiB of
 //! bits saves eight further passes over 96,000 blocks.
-//! Done: opaque and dimming rows, emitting rows, the highest dimming row.
-//! Not done: directional shapes, see [`super`].
+//! Done: opaque and dimming rows, emitting rows, sparse directional face
+//! occlusion for partial blocks (slabs, stairs, farmland, dirt paths, snow
+//! layers), and the highest dimming or shaped row.
 
+use super::occlusion::FaceOcclusion;
 use crate::worldgen::blocks::{BlockTable, State};
 use crate::worldgen::chunk::{COLUMNS, HEIGHT};
 
@@ -25,6 +27,15 @@ pub(super) struct Emitters {
     pub mask: u16,
 }
 
+/// One cell with directional light occlusion (slab, stair, farmland, etc.).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct ShapedCell {
+    pub row: u16,
+    pub z: u8,
+    pub x: u8,
+    pub shape: FaceOcclusion,
+}
+
 /// One chunk's light-relevant blocks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Shade {
@@ -32,9 +43,11 @@ pub struct Shade {
     pub(super) opaque: Vec<Rows>,
     /// Blocks that skylight cannot cross without loss.
     pub(super) dim: Vec<Rows>,
-    /// Number of rows up to and including the highest dimming block.
+    /// Number of rows up to and including the highest dimming or shaped block.
     pub(super) top: usize,
     pub(super) emitters: Vec<Emitters>,
+    /// Sparse list of cells with directional face occlusion.
+    pub(super) shaped: Vec<ShapedCell>,
 }
 
 impl Shade {
@@ -45,21 +58,27 @@ impl Shade {
             dim: vec![CLEAR; HEIGHT],
             top: 0,
             emitters: Vec::new(),
+            shaped: Vec::new(),
         };
         let layers = cells.as_chunks::<COLUMNS>().0;
         let rows = shade.opaque.iter_mut().zip(&mut shade.dim);
         for (row, (layer, (opaque, dim))) in layers.iter().zip(rows).enumerate() {
             let mut shaded = 0;
+            let mut any_shaped = false;
             for (z, line) in layer.as_chunks::<16>().0.iter().enumerate() {
-                let (full, some, glowing) = classify(blocks, line);
+                let (full, some, glowing, shaped) = classify(blocks, line);
                 opaque[z] = full;
                 dim[z] = some;
                 shaded |= some;
                 if glowing {
                     emitters(blocks, line, row as u16, z as u8, &mut shade.emitters);
                 }
+                if shaped {
+                    any_shaped = true;
+                    collect_shaped(blocks, line, row as u16, z as u8, &mut shade.shaped);
+                }
             }
-            if shaded != 0 {
+            if shaded != 0 || any_shaped {
                 shade.top = row + 1;
             }
         }
@@ -67,9 +86,9 @@ impl Shade {
     }
 }
 
-/// Opaque bits, dimming bits and whether anything glows in 16 blocks.
+/// Opaque bits, dimming bits, whether anything glows, and whether anything is shaped.
 #[inline]
-fn classify(blocks: &BlockTable, line: &[State; 16]) -> (u16, u16, bool) {
+fn classify(blocks: &BlockTable, line: &[State; 16]) -> (u16, u16, bool, bool) {
     let first = line[0];
     // Most rows of real terrain are a single state.
     if line.iter().fold(0, |diff, state| diff | (state ^ first)) == 0 {
@@ -79,16 +98,18 @@ fn classify(blocks: &BlockTable, line: &[State; 16]) -> (u16, u16, bool) {
             all(opacity == super::MAX_LEVEL),
             all(opacity != 0),
             blocks.emission(first) != 0,
+            blocks.occlusion(first).is_shaped(),
         );
     }
-    let (mut full, mut some, mut glow) = (0, 0, 0);
+    let (mut full, mut some, mut glow, mut shaped) = (0, 0, 0, false);
     for (x, state) in line.iter().enumerate() {
         let opacity = blocks.opacity(*state);
         full |= u16::from(opacity == super::MAX_LEVEL) << x;
         some |= u16::from(opacity != 0) << x;
         glow |= blocks.emission(*state);
+        shaped |= blocks.occlusion(*state).is_shaped();
     }
-    (full, some, glow != 0)
+    (full, some, glow != 0, shaped)
 }
 
 /// Records the emitting blocks of one row, grouped by level.
@@ -107,6 +128,27 @@ fn emitters(blocks: &BlockTable, line: &[State; 16], row: u16, z: u8, out: &mut 
                 level,
                 mask: 1 << x,
             }),
+        }
+    }
+}
+
+/// Records cells with directional face occlusion in one x row.
+fn collect_shaped(
+    blocks: &BlockTable,
+    line: &[State; 16],
+    row: u16,
+    z: u8,
+    out: &mut Vec<ShapedCell>,
+) {
+    for (x, state) in line.iter().enumerate() {
+        let shape = blocks.occlusion(*state);
+        if shape.is_shaped() {
+            out.push(ShapedCell {
+                row,
+                z,
+                x: x as u8,
+                shape,
+            });
         }
     }
 }

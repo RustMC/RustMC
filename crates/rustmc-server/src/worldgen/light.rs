@@ -7,10 +7,10 @@
 //! hardly depends on how much light there is.
 //! Done: skylight that falls without loss through clear blocks, spreads
 //! sideways and crosses chunk borders; block light from every emitting state;
-//! one layer below and above the world. Not done: relighting after a single
-//! edit; shapes that block light in some directions only (slabs, stairs,
-//! farmland, dirt paths let light through everywhere); opacities other than
-//! 0, 1 and 15, which no vanilla block has (2 to 14 count as 1).
+//! directional face occlusion for slabs, stairs, farmland, dirt paths and snow
+//! layers (including paired partial blocks); one layer below and above the
+//! world. Not done: relighting after a single edit; opacities other than 0, 1
+//! and 15, which no vanilla block has (2 to 14 count as 1).
 //! Sources: the level rules on minecraft.wiki `Light` (fetched 2026-12-16);
 //! the bit-row flood is RustMC's own design.
 //!
@@ -21,6 +21,7 @@
 //! ```
 
 mod flood;
+pub mod occlusion;
 mod shade;
 
 #[cfg(test)]
