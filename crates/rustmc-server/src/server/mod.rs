@@ -26,6 +26,7 @@ use std::sync::mpsc::sync_channel;
 use std::thread;
 
 use config::ServerConfig;
+#[cfg(test)]
 use config::TerrainKind;
 use game::Game;
 use world::store::ChunkStore;
@@ -225,21 +226,16 @@ pub fn run(
     let results = events.clone();
     // Loaded before the port opens: nobody can connect to a server that then
     // fails to start, and an error leaves no thread behind that listens.
+    #[cfg(test)]
     let workers = match config.terrain {
-        #[cfg(test)]
         TerrainKind::Simple => {
             ChunkWorkers::spawn(config.generation_workers, Arc::clone(&source), results)
                 .map_err(ServerError::Bind)?
         }
-        TerrainKind::Vanilla => ChunkWorkers::spawn_vanilla(
-            config.generation_workers,
-            &config.worldgen_data,
-            level.seed,
-            Arc::clone(&source),
-            results,
-        )
-        .map_err(ServerError::Worldgen)?,
+        TerrainKind::Vanilla => spawn_vanilla_workers(&config, level.seed, &source, results)?,
     };
+    #[cfg(not(test))]
+    let workers = spawn_vanilla_workers(&config, level.seed, &source, results)?;
     let listener = TcpListener::bind(config.address).map_err(ServerError::Bind)?;
     let address = listener.local_addr().map_err(ServerError::Bind)?;
     log::event(
@@ -291,6 +287,23 @@ pub fn run(
         .unwrap_or_else(|_| Err(std::io::Error::other("accept thread panicked")));
     log::event("server_stopped", &[]);
     result.map_err(ServerError::Accept)
+}
+
+/// Starts the vanilla chunk engine on the operator's official data.
+fn spawn_vanilla_workers(
+    config: &ServerConfig,
+    seed: i64,
+    source: &Arc<ColumnSource>,
+    results: std::sync::mpsc::SyncSender<connection::Event>,
+) -> Result<ChunkWorkers, ServerError> {
+    ChunkWorkers::spawn_vanilla(
+        config.generation_workers,
+        &config.worldgen_data,
+        seed,
+        Arc::clone(source),
+        results,
+    )
+    .map_err(ServerError::Worldgen)
 }
 
 #[cfg(test)]

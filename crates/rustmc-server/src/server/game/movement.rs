@@ -83,8 +83,7 @@ impl Game {
             .zip(player.position)
             .map(|(new, old)| (new - old) * (new - old))
             .sum();
-        let limit = MAX_MOVE;
-        if distance_sq > limit * limit {
+        if distance_sq > MAX_MOVE * MAX_MOVE {
             player.next_teleport_id = player.next_teleport_id.wrapping_add(1);
             let teleport_id = player.next_teleport_id;
             player.awaiting_teleport = Some(teleport_id);
