@@ -28,6 +28,21 @@ enum Section {
     Mixed(Box<[u16]>),
 }
 
+/// One scheduled block or fluid tick stored in a chunk (`block_ticks` /
+/// `fluid_ticks`), matching the Java 26.3 Anvil NBT layout.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SavedTick {
+    /// Block or fluid registry identifier (NBT field `i`).
+    pub target: String,
+    pub x: i32,
+    pub y: i32,
+    pub z: i32,
+    /// Relative ticks until execution from chunk `LastUpdate` (NBT field `t`).
+    pub delay: i32,
+    /// Vanilla tick priority, lower runs earlier (NBT field `p`, 0 = normal).
+    pub priority: i32,
+}
+
 /// One 16x384x16 column.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Column {
@@ -35,6 +50,8 @@ pub struct Column {
     pub z: i32,
     sections: Vec<Section>,
     biomes: Vec<u32>,
+    block_ticks: Vec<SavedTick>,
+    fluid_ticks: Vec<SavedTick>,
 }
 
 fn cell(x: usize, local_y: usize, z: usize) -> usize {
@@ -49,6 +66,8 @@ impl Column {
             z,
             sections: vec![Section::Uniform(state); SECTIONS],
             biomes: vec![biome; CHUNK_BIOMES],
+            block_ticks: Vec::new(),
+            fluid_ticks: Vec::new(),
         }
     }
 
@@ -193,6 +212,22 @@ impl Column {
             .filter(|s| matches!(s, Section::Mixed(_)))
             .count();
         mixed * SECTION_CELLS * size_of::<u16>() + self.biomes.len() * 4
+    }
+
+    /// Scheduled block ticks saved with this column.
+    pub fn block_ticks(&self) -> &[SavedTick] {
+        &self.block_ticks
+    }
+
+    /// Scheduled fluid ticks saved with this column.
+    pub fn fluid_ticks(&self) -> &[SavedTick] {
+        &self.fluid_ticks
+    }
+
+    /// Replaces the scheduled block and fluid ticks saved with this column.
+    pub fn set_ticks(&mut self, block_ticks: Vec<SavedTick>, fluid_ticks: Vec<SavedTick>) {
+        self.block_ticks = block_ticks;
+        self.fluid_ticks = fluid_ticks;
     }
 
     /// The full column in the chunk adapter's layout, for encoding.

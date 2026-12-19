@@ -145,6 +145,7 @@ impl Game {
                     yaw: p.yaw,
                     pitch: p.pitch,
                     on_ground: p.on_ground,
+                    consuming_offhand: p.consuming.as_ref().map(|c| c.hand == 1),
                     movement: None,
                 };
                 // Built once per moved player and shared by every viewer.
@@ -167,6 +168,15 @@ impl Game {
                     if let Some(packet) = spawn_packet(other, entity_type) {
                         viewer.handle.send(Outgoing::Packet(packet));
                         viewer.seen.insert(other.entity_id);
+                        if let Some(offhand) = other.consuming_offhand {
+                            viewer.handle.send(Outgoing::Packet(
+                                super::eating::hand_active_metadata_packet(
+                                    other.entity_id,
+                                    true,
+                                    offhand,
+                                ),
+                            ));
+                        }
                     }
                 } else if !visible && known {
                     viewer.seen.remove(&other.entity_id);
@@ -194,6 +204,8 @@ struct Snapshot {
     yaw: f32,
     pitch: f32,
     on_ground: bool,
+    /// `Some(offhand)` when currently eating or drinking.
+    consuming_offhand: Option<bool>,
     /// This tick's movement packets, when the player moved.
     movement: Option<[Arc<Packet>; 2]>,
 }

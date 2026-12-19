@@ -579,6 +579,24 @@ pub(crate) fn put_nbt_text(text: &str, out: &mut Vec<u8>) -> Result<(), WireErro
     Ok(())
 }
 
+/// Append a network NBT text component `{"translate": key}`, which the client
+/// shows in its own language.
+pub(crate) fn put_nbt_translate(key: &str, out: &mut Vec<u8>) -> Result<(), WireError> {
+    const TAG_COMPOUND: u8 = 10;
+    const TAG_END: u8 = 0;
+    let start = out.len();
+    out.push(TAG_COMPOUND);
+    out.push(NBT_TAG_STRING);
+    let written =
+        put_nbt_string_payload("translate", out).and_then(|()| put_nbt_string_payload(key, out));
+    if let Err(err) = written {
+        out.truncate(start);
+        return Err(err);
+    }
+    out.push(TAG_END);
+    Ok(())
+}
+
 /// Decode an NBT string payload (`u16` length plus modified UTF-8, without a tag byte).
 pub(crate) fn read_nbt_string(input: &[u8]) -> Result<(String, usize), WireError> {
     let (length_bytes, rest) = input.split_first_chunk::<2>().ok_or(WireError::Truncated)?;

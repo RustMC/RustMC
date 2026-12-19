@@ -3,15 +3,15 @@
 **Stage: early, but playable.** You can join, build, mine and talk with friends
 in a world that looks like vanilla. It is not a full survival game yet.
 
-Version 0.1.0 for Minecraft Java 26.3. Last updated 16 December 2026.
+Version 0.2.0 for Minecraft Java 26.3. Last updated 18 December 2026.
 
 | Step | | State |
 | ---: | --- | --- |
 | 1 | Join, build and play together | Done |
 | 2 | Vanilla-style terrain | Done, without structures |
 | 3 | Inventory, health and saving | Done |
-| 4 | Doors, chests, stairs, water and lava | **Next** |
-| 5 | Crafting, furnaces, tools and hunger | Started: crafting in the inventory |
+| 4 | Doors, chests, stairs, water and lava | **In progress**: doors, trapdoors, chests, barrels and placing blocks done |
+| 5 | Crafting, furnaces, tools and hunger | Started: crafting table, furnaces, smokers and blast furnaces |
 | 6 | Animals, then monsters and fighting | Planned |
 | 7 | Villages and other structures | Planned |
 | 8 | The Nether, then the End | Planned |
@@ -37,8 +37,10 @@ Version 0.1.0 for Minecraft Java 26.3. Last updated 16 December 2026.
 
 - [x] Break and place blocks, also after a restart
 - [x] Creative inventory
-- [ ] Stairs, logs and doors facing the way you place them
-- [ ] Opening doors and chests (doors, trapdoors, fence gates, levers and buttons work; chests are next)
+- [x] Stairs, logs, slabs, doors and beds placed the way you face and click
+- [x] Doors, trapdoors, gates, levers and buttons
+- [ ] Fences, walls, panes and stair corners that connect
+- [x] Chests, barrels, the crafting table and furnaces, saved in official chunks
 - [ ] Water and lava flowing, sand and gravel falling
 - [ ] Redstone, crops and growing trees
 
@@ -48,8 +50,9 @@ Version 0.1.0 for Minecraft Java 26.3. Last updated 16 December 2026.
 - [x] Mined blocks drop items, and you pick them up
 - [x] The whole inventory, armor slots, off hand and throwing items
 - [ ] Faster and slower tools
-- [x] Crafting in the 2x2 grid of the inventory, with every recipe that fits
-- [ ] Crafting table, furnaces, hunger, experience, enchanting and beds
+- [x] Crafting in the 2x2 grid of the inventory and at a 3x3 crafting table, with the recipe book
+- [x] Furnaces, smokers and blast furnaces (smelting, fuel, progress, autonomous ticking and saving; experience later)
+- [ ] Hunger, experience, enchanting and beds
 - [ ] Animals, monsters, villagers and fighting
 
 ## Playing together

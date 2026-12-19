@@ -94,6 +94,17 @@ impl Game {
                 count,
             } => self.give(sender, &targets, &item, count),
             Command::Time(action) => Ok(self.time(action)),
+            Command::Difficulty(None) => {
+                Ok(format!("The difficulty is {}", self.difficulty.title()))
+            }
+            Command::Difficulty(Some(difficulty)) => {
+                self.set_difficulty(difficulty);
+                Ok(format!(
+                    "The difficulty has been set to {}",
+                    difficulty.title()
+                ))
+            }
+            Command::Summon { entity, position } => self.summon(sender, &entity, position.as_ref()),
             Command::Kick { target, reason } => {
                 let targets = self.resolve_targets(sender, &target)?;
                 let reason = reason.unwrap_or_else(|| DEFAULT_KICK_REASON.to_owned());
@@ -387,6 +398,46 @@ impl Game {
         reply
     }
 
+    fn summon(
+        &mut self,
+        sender: Sender,
+        entity: &str,
+        coords: Option<&crate::commands::Coordinates3>,
+    ) -> Outcome {
+        let origin = match sender {
+            Sender::Player(id) => self.players.get(&id).map(|p| p.position),
+            Sender::Console => None,
+        };
+        let pos = match coords {
+            Some(c) => {
+                if !c.is_absolute() && origin.is_none() {
+                    return Err("The console can only use absolute coordinates".to_owned());
+                }
+                let [x, y, z] = origin.unwrap_or(self.spawn);
+                let (rx, ry, rz) = c.resolve((x, y, z));
+                [rx, ry, rz]
+            }
+            None => origin.unwrap_or(self.spawn),
+        };
+        if !in_world(pos) {
+            return Err("Cannot summon outside the world".to_owned());
+        }
+        if let Some(kind) = super::animals::AnimalKind::parse(entity) {
+            self.spawn_animal(kind, pos, false, None)
+                .ok_or_else(|| format!("{} entity type is not registered", kind.display_name()))?;
+            return Ok(format!("Summoned new {}", kind.display_name()));
+        }
+        if let Some(kind) = super::monsters::MonsterKind::parse(entity) {
+            if self.difficulty == super::combat::Difficulty::Peaceful {
+                return Err("Cannot summon hostile mobs in Peaceful difficulty".to_owned());
+            }
+            self.spawn_monster(kind, pos)
+                .ok_or_else(|| format!("{} entity type is not registered", kind.display_name()))?;
+            return Ok(format!("Summoned new {}", kind.display_name()));
+        }
+        Err(format!("Unsupported entity type '{entity}'"))
+    }
+
     fn op(&mut self, name: &str, grant: bool) -> Outcome {
         let online = self
             .named(name)?
@@ -448,8 +499,8 @@ impl Game {
             return Err("Nothing changed. The player is already banned".to_owned());
         }
         if let Some(id) = online_id {
-            let kick_msg = format!("You are banned from this server.\nReason: {display_reason}");
-            self.remove_player(id, &kick_msg);
+            // Vanilla kicks with this key only; the reason shows at the next login.
+            self.remove_player_translated(id, "multiplayer.disconnect.banned");
         }
         Ok(format!("Banned {resolved_name}: {display_reason}"))
     }
@@ -571,7 +622,7 @@ impl Game {
             .map(|(id, _)| *id)
             .collect();
         for id in to_kick {
-            self.remove_player(id, "You are not white-listed on this server!");
+            self.remove_player_translated(id, "multiplayer.disconnect.not_whitelisted");
         }
     }
 }
