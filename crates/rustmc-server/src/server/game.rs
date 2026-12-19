@@ -27,13 +27,11 @@ mod later;
 mod movement;
 mod players;
 mod recipe_book;
-mod speed;
 mod stats;
 mod use_block;
 mod windows;
 
 pub use players::PLAYER_ENTITY_TYPE;
-pub use speed::NORMAL_SPEED;
 mod persist;
 
 use std::collections::{HashMap, HashSet};
@@ -50,6 +48,7 @@ use super::join::{Spawn, ability, join_packets};
 use super::log;
 use super::ops::Ops;
 use super::world::store::ChunkStore;
+#[cfg(test)]
 use super::world::terrain::surface_y;
 use super::world::view::{View, chunk_of};
 use super::world::workers::ColumnSource;
@@ -114,8 +113,6 @@ struct Player {
     flying: bool,
     /// Sneaking now, as the client last reported via `Player Input`.
     sneaking: bool,
-    /// Walking and flying speed, as a multiple of the normal one.
-    speed: f32,
     inventory: PlayerInventory,
     held: clicks::Held,
     /// The last window state id sent.
@@ -197,8 +194,17 @@ pub struct Rules {
     pub recipes: Option<Recipes>,
 }
 
-/// The spawn point on the simple terrain, whose height is a formula.
-fn simple_spawn(source: &ColumnSource) -> [f64; 3] {
+/// First guess of the spawn point, before the spawn chunk is loaded and
+/// the spawn is moved onto its ground (`persist::ground_in`): sea level.
+#[cfg(not(test))]
+fn first_spawn(_source: &ColumnSource) -> [f64; 3] {
+    let [x, z] = SPAWN_XZ;
+    [x, f64::from(super::join::SEA_LEVEL), z]
+}
+
+/// The spawn point on the simple terrain (tests), whose height is a formula.
+#[cfg(test)]
+fn first_spawn(source: &ColumnSource) -> [f64; 3] {
     let [x, z] = SPAWN_XZ;
     [
         x,
@@ -227,7 +233,7 @@ impl Game {
             container_journal,
             level,
         } = world;
-        let spawn = simple_spawn(&source);
+        let spawn = first_spawn(&source);
         let dynamic_ids = DynamicRegistryIds::from_manifest(&manifest);
         let player_entity_type = ids.entity_type_id(players::PLAYER_ENTITY_TYPE);
         Self {
@@ -416,7 +422,6 @@ impl Game {
                 game_mode: data.game_mode,
                 flying: data.flying,
                 sneaking: false,
-                speed: NORMAL_SPEED,
                 health: health::Health::restored(&data, position[1]),
                 inventory: data.inventory,
                 kept: data.kept,

@@ -268,7 +268,7 @@ the same machine over loopback. Server configuration: offline mode, Creative,
 view distance 10, compression threshold 256, a fresh default-terrain world (seed
 2026) for each run, the real 26.3 registry files. One 60-second run per row.
 
-Client mix: `load_test` bots (`rustmc-tools`). Every bot joins at once, walks a
+Client mix: headless test bots (a local benchmarking tool, not part of RustMC). Every bot joins at once, walks a
 circle of radius 8 around the spawn at walking speed (4.317 blocks/s, one
 position packet per tick), sends a chat message every 10 s, acknowledges chunk
 batches and answers keep-alives. All bots stay within 16 blocks of each other,
