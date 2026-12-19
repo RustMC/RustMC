@@ -4,7 +4,7 @@
 //! the world and players, which only the game loop owns.
 //! Done: `help`, `list`, `say`, `gamemode`, `tp`/`teleport`, `give`,
 //! `time`, `kick`, `op`, `deop`, `stop`, each with vanilla's permission level,
-//! and RustMC's own `version` and `speed`.
+//! and RustMC's own `version`.
 //! Not done: selector arguments such as `@a[distance=..5]`, the other
 //! vanilla commands.
 //!
@@ -12,7 +12,6 @@
 //! and required permission level), `Permission level`.
 
 use super::hunger::Difficulty;
-use super::speed::SPEED_RANGE;
 use crate::commands::{
     Coordinates3, GameMode as ModeName, MAX_GIVE_COUNT, TICKS_PER_DAY, TIME_DAY, TIME_MIDNIGHT,
     TIME_NIGHT, TIME_NOON, TargetSelector, tokenize_command,
@@ -53,11 +52,6 @@ pub enum Command {
         mode: GameMode,
         target: Option<TargetSelector>,
     },
-    /// Walking and flying speed as a multiple of the normal one.
-    Speed {
-        speed: f32,
-        target: Option<TargetSelector>,
-    },
     Teleport {
         targets: Option<TargetSelector>,
         destination: Destination,
@@ -92,7 +86,6 @@ impl Command {
             Self::Say(_) => "say",
             Self::GameMode { .. } => "gamemode",
             Self::Teleport { .. } => "tp",
-            Self::Speed { .. } => "speed",
             Self::Give { .. } => "give",
             Self::Time(_) => "time",
             Self::Difficulty(_) => "difficulty",
@@ -107,14 +100,13 @@ impl Command {
 
 /// Every command name with its required permission level and usage, in the
 /// order `help` lists them. Levels follow the vanilla command pages.
-pub const COMMANDS: [(&str, u8, &str); 15] = [
+pub const COMMANDS: [(&str, u8, &str); 14] = [
     ("help", 0, "/help"),
     ("version", 0, "/version"),
     ("list", 0, "/list"),
     ("say", 2, "/say <message>"),
     ("gamemode", 2, "/gamemode <mode> [<target>]"),
     ("tp", 2, "/tp [<targets>] <location>|<destination>"),
-    ("speed", 2, "/speed <multiplier> [<target>]"),
     ("give", 2, "/give <targets> <item> [<count>]"),
     (
         "time",
@@ -175,10 +167,6 @@ pub fn parse(input: &str) -> Result<Command, String> {
             mode: game_mode(mode)?,
             target: target.first().map(|t| selector(t)).transpose()?,
         },
-        ("speed", [speed, target @ ..]) if target.len() <= 1 => Command::Speed {
-            speed: speed_multiplier(speed)?,
-            target: target.first().map(|t| selector(t)).transpose()?,
-        },
         ("tp" | "teleport", [destination]) => Command::Teleport {
             targets: None,
             destination: Destination::Player(selector(destination)?),
@@ -236,14 +224,6 @@ fn game_mode(text: &str) -> Result<GameMode, String> {
             ModeName::Spectator => GameMode::Spectator,
         },
     )
-}
-
-fn speed_multiplier(text: &str) -> Result<f32, String> {
-    let (least, most) = (SPEED_RANGE.start(), SPEED_RANGE.end());
-    text.parse()
-        .ok()
-        .filter(|speed| SPEED_RANGE.contains(speed))
-        .ok_or_else(|| format!("Speed must be a number from {least} to {most}"))
 }
 
 fn coordinates(x: &str, y: &str, z: &str) -> Result<Coordinates3, String> {

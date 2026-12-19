@@ -25,9 +25,11 @@ use std::sync::mpsc::sync_channel;
 use std::thread;
 
 use config::ServerConfig;
+#[cfg(test)]
 use config::TerrainKind;
 use game::Game;
 use world::store::ChunkStore;
+#[cfg(test)]
 use world::terrain::TerrainPalette;
 use world::workers::{ChunkWorkers, ColumnSource};
 
@@ -36,6 +38,7 @@ use crate::protocol::ids::ProtocolIds;
 use crate::storage::container_journal::ContainerJournal;
 use crate::storage::journal::Journal;
 use crate::storage::world_files::{LevelData, StorageError, WorldFiles};
+#[cfg(test)]
 use crate::world::Generator;
 
 use crate::net::crypto::ServerKey;
@@ -101,6 +104,7 @@ pub fn run(
         RegistryTables::from_provisioned(&table)
             .map_err(|error| ServerError::Registry(error.to_string()))?,
     );
+    #[cfg(test)]
     let palette = TerrainPalette::resolve(&tables)
         .map_err(|error| ServerError::Registry(error.to_string()))?;
     let files = WorldFiles::new(&config.world_dir);
@@ -122,11 +126,12 @@ pub fn run(
         ContainerJournal::open(&files.container_journal_path()).map_err(|error| {
             ServerError::Storage(StorageError::Io(files.container_journal_path(), error))
         })?;
-    // The generator hashes the signed seed's bits.
-    let generator = Generator::new(level.seed as u64);
     let source = Arc::new(ColumnSource {
         files,
-        generator,
+        // The simple generator hashes the signed seed's bits.
+        #[cfg(test)]
+        generator: Generator::new(level.seed as u64),
+        #[cfg(test)]
         palette,
         tables: Arc::clone(&tables),
     });
@@ -224,20 +229,16 @@ pub fn run(
     let results = events.clone();
     // Loaded before the port opens: nobody can connect to a server that then
     // fails to start, and an error leaves no thread behind that listens.
+    #[cfg(test)]
     let workers = match config.terrain {
         TerrainKind::Simple => {
             ChunkWorkers::spawn(config.generation_workers, Arc::clone(&source), results)
                 .map_err(ServerError::Bind)?
         }
-        TerrainKind::Vanilla => ChunkWorkers::spawn_vanilla(
-            config.generation_workers,
-            &config.worldgen_data,
-            level.seed,
-            Arc::clone(&source),
-            results,
-        )
-        .map_err(ServerError::Worldgen)?,
+        TerrainKind::Vanilla => spawn_vanilla_workers(&config, level.seed, &source, results)?,
     };
+    #[cfg(not(test))]
+    let workers = spawn_vanilla_workers(&config, level.seed, &source, results)?;
     let listener = TcpListener::bind(config.address)
         .map_err(|error| ServerError::Listen(config.address, error))?;
     let address = listener
@@ -292,6 +293,23 @@ pub fn run(
         .unwrap_or_else(|_| Err(std::io::Error::other("accept thread panicked")));
     log::event("server_stopped", &[]);
     result.map_err(ServerError::Accept)
+}
+
+/// Starts the vanilla chunk engine on the operator's official data.
+fn spawn_vanilla_workers(
+    config: &ServerConfig,
+    seed: i64,
+    source: &Arc<ColumnSource>,
+    results: std::sync::mpsc::SyncSender<connection::Event>,
+) -> Result<ChunkWorkers, ServerError> {
+    ChunkWorkers::spawn_vanilla(
+        config.generation_workers,
+        &config.worldgen_data,
+        seed,
+        Arc::clone(source),
+        results,
+    )
+    .map_err(ServerError::Worldgen)
 }
 
 #[cfg(test)]

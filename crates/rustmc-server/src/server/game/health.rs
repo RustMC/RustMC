@@ -338,11 +338,7 @@ impl Game {
         player.view = View::new(center, player.view.distance());
         player.seen.clear();
         let health_pkt = player.health.sync_packet();
-        let mut packets = vec![
-            packet,
-            abilities(player.game_mode, false, player.speed),
-            health_pkt,
-        ];
+        let mut packets = vec![packet, abilities(player.game_mode, false), health_pkt];
         if let Ok(time) = set_time(tick, day_time, &self.manifest) {
             packets.push(time);
         }
@@ -352,8 +348,7 @@ impl Game {
         for packet in packets {
             player.handle.send(Outgoing::Packet(packet));
         }
-        // Respawn resets the client's attributes and inventory.
-        self.send_speed(id);
+        // Respawn resets the client's inventory.
         self.send_inventory(id);
         self.send_experience(id);
     }

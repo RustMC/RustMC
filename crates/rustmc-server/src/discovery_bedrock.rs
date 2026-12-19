@@ -8,6 +8,10 @@
 //! `1a169895a900c9fc4841c556e16514182b75faf8`: `BitStream::Write(SystemAddress)`
 //! for address encoding and the `ID_OPEN_CONNECTION_REQUEST_1` handler in
 //! `RakPeer.cpp` for MTU derivation. No Bedrock client has exercised this path.
+//!
+//! Not wired into the server yet: kept as groundwork for native Bedrock
+//! support (Bedrock players joining without a proxy or plugin). Its only
+//! caller was the removed terrain preview listener; its own tests cover it.
 
 use std::net::SocketAddr;
 
