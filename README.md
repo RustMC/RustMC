@@ -25,8 +25,9 @@ Minecraft Java 26.3 client, no mods needed.
 | **Commands** | `/gamemode`, `/tp`, `/give`, `/time`, `/version` and [more](docs/COMMANDS.md), with operator levels |
 | **Saving** | Worlds and players are saved in Minecraft's own file formats |
 
-**Not there yet:** crafting, hunger, working doors and chests, flowing water,
-mobs, villages and other structures, the Nether and the End. Bedrock Edition
+**Not there yet:** most mobs (so far cows, pigs, sheep, chickens, zombies,
+skeletons, creepers and spiders), redstone, villages and other structures, the
+Nether and the End. Bedrock Edition
 cannot join. [Where RustMC is now](docs/STAGE.md) has the full list and what comes
 next.
 
