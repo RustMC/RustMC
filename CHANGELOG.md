@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Removed
+
+- The early read-only terrain preview: `--run` with a `[listener]` table (the loopback discovery listener and its Java preview session), the `prepare_preview_cache` tool and the packet cache. `--run` now always starts the server and needs a `[server]` table; an old `[listener]` table is refused with a clear message. RustMC is server software like Paper and Folia, so the binary only runs the real server.
+
 ## 0.2.0 for Minecraft Java 26.3 (18 December 2026)
 
 Blocks you can use: crafting, chests and furnaces, and blocks placed the way you face.

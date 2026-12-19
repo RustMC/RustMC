@@ -7,8 +7,7 @@
 //! Done: survival and creative joins in the overworld. Not done: other
 //! dimensions, death locations, hardcore.
 //!
-//! Field order follows the Login (play) layout the preview session has sent
-//! to real 26.3 clients (`docs/PROVENANCE.md`), with names from minecraft.wiki
+//! Field order follows the Login (play) layout sent to real 26.3 clients (`docs/PROVENANCE.md`), with names from minecraft.wiki
 //! `Java Edition protocol/Packets` (Login (play), Player Abilities, Set Center
 //! Chunk, Game Event, Synchronize Player Position).
 

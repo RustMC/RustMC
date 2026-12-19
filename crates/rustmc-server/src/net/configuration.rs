@@ -1,8 +1,8 @@
 //! The configuration phase: known packs, registry data, enabled features and
 //! tags that every client receives between login and play.
 //!
-//! Why: the preview session and the playable server send the same
-//! configuration; one builder keeps them identical.
+//! Why: every client receives the same configuration; one builder keeps it in
+//! one place.
 //! Done: known-pack negotiation against the `minecraft:core` pack, registry
 //! entries by identifier (definitions come from the negotiated core pack),
 //! tags, finish. Not done: custom data packs (only the core pack is offered).

@@ -35,7 +35,7 @@
 //! `--mode throughput` measures the preview server's shape instead of one
 //! generator: `--workers` threads (default 16), each with its own generator,
 //! pull chunk positions from one shared queue in the order the preview
-//! requests a fresh view at spawn (`java_preview::ordered_view` with no
+//! requests a fresh view at spawn (`server::world::view::ordered_view` with no
 //! travel direction), around the chunk holding `--origin-x`/`--origin-z`,
 //! for the radius-`--radius` square (default 8: 289 chunks). Each chunk is
 //! built and encoded exactly as a preview worker does it, cold, with no
@@ -53,7 +53,7 @@ use std::sync::{Arc, Barrier, Mutex, PoisonError};
 use std::time::Instant;
 
 use rustmc_server::chunk_adapter::{chunk_from_generator, encode_chunk, registry::RegistryTables};
-use rustmc_server::java_preview::ordered_view;
+use rustmc_server::server::world::view::ordered_view;
 use rustmc_server::vanilla::aquifer::{NoiseBasedAquifer, Substance};
 use rustmc_server::vanilla::generator::{CacheOccupancy, SharedChunkCaches, VanillaGenerator};
 
@@ -269,7 +269,7 @@ fn run(args: &[String]) -> Result<(), String> {
 
 /// The preview server's streaming shape, cold: every worker owns a generator
 /// and takes the next chunk of the spawn view from one shared queue, then
-/// builds and encodes it as `java_preview`'s workers do. Prints the load
+/// builds and encodes it as the server's chunk workers do. Prints the load
 /// time, the square's chunks per second, and per-chunk percentiles.
 fn measure_throughput(config: &Config) -> Result<(), String> {
     let text = std::fs::read_to_string(&config.registry)

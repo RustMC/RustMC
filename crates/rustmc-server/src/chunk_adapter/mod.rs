@@ -3,9 +3,9 @@
 //! This is the wire half of vanilla terrain: it turns the generator's column
 //! data (block-state names from the material-rule descent plus biome
 //! identifiers) into the packet body a 26.3 client accepts, using the same
-//! field order, bit widths, and palette rules as the synthetic preview path
-//! (`crate::java_preview`), whose packet-ID and field-order provenance is
-//! logged in `docs/PROVENANCE.md`. The container, heightmap, and light facts
+//! field order, bit widths, and palette rules first measured for the early
+//! synthetic terrain, whose packet-ID and field-order provenance is logged in
+//! `docs/PROVENANCE.md`. The container, heightmap, and light facts
 //! this module adds on top are stated at each write site and are logged as
 //! `docs/PROVENANCE.md` Session 11, which also records the registry-count fact
 //! that was removed from a tracked comment rather than left in the code. Nothing

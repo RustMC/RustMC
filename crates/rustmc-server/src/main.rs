@@ -10,7 +10,7 @@ use std::{
     time::Instant,
 };
 
-use rustmc_server::runtime::{LifecycleState, RuntimeEvent, run_listener};
+use rustmc_server::runtime::{LifecycleState, RuntimeEvent};
 use rustmc_server::server::{
     config::ServerConfig,
     launch::{Options, Stop, prepare},
@@ -28,8 +28,7 @@ Usage:
       Runs the server in this folder, with its server.properties. The first
       start writes the settings and prepares the official data.
   rustmc-server --run <path>
-      Runs with a TOML configuration. Without a [server] table this is the
-      local discovery runtime.
+      Runs with a TOML configuration that has a [server] table.
   rustmc-server --check-config <path>
   rustmc-server --version
   rustmc-server --help
@@ -49,9 +48,6 @@ fn control_event(kind: &'static str, state: LifecycleState, started: Instant) {
         state,
         elapsed_us,
         elapsed_ms: elapsed_us / 1000,
-        address: None,
-        active_connections: None,
-        reason: None,
     });
 }
 
@@ -127,21 +123,9 @@ fn run(path: &Path, started: Instant) -> i32 {
         }
     };
     control_event("config_validated", LifecycleState::Configuring, started);
-    if let Some(mut server) = config.server {
-        server.console = true;
-        return serve(server, shutdown, started);
-    }
-    match run_listener(&config.listener, &shutdown, started, |event| {
-        if !event.kind.starts_with("connection_") || config.log_level.allows_connection_events() {
-            print_event(event);
-        }
-    }) {
-        Ok(()) => 0,
-        Err(error) => {
-            eprintln!("startup/runtime error: {error}");
-            error.exit_code()
-        }
-    }
+    let mut server = config.server;
+    server.console = true;
+    serve(server, shutdown, started)
 }
 
 fn main() {

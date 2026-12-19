@@ -18,9 +18,8 @@ use std::{
 use crate::{
     item::ItemStack,
     java_packets::play::clientbound::{BLOCK_CHANGED_ACK, BLOCK_UPDATE, CONTAINER_SET_SLOT},
-    java_preview::block_default_state_id,
     java_wire::{frame, pack_block_position, put_varint},
-    world::{Block, BlockPos, CHUNK_SIDE, Chunk, Direction, WORLD_HEIGHT},
+    world::{Block, BlockPos, CHUNK_SIDE, Chunk, Direction, WORLD_HEIGHT, block_default_state_id},
 };
 
 // Play-state IDs below come from `crate::java_packets` (official Java 26.3

@@ -13,92 +13,11 @@ cargo build --workspace --locked
 cargo doc --workspace --no-deps --locked
 cargo run -p rustmc-tools --bin check_dependency_licenses --locked
 cargo run -p rustmc-server --locked -- --check-config config/rustmc.example.toml
-cargo run -p rustmc-server --locked -- --run config/rustmc.example.toml
 ```
 
-`--run` is a **loopback-only discovery listener**, not a playable world endpoint. It binds TCP for Java 26.3 status and UDP for Bedrock 1.26.51 discovery on the same port. The example uses port `0`; `listener_bound` reports the chosen local port, and `discovery_bound` confirms both transports are ready while login and world readiness remain false. Press Ctrl-C or send SIGTERM for graceful shutdown. No arguments print status and exit without listening. `--help` and `--version` also exit without listening. `--check-config PATH` reads and validates without modifying its input or binding a socket.
+`--check-config` validates a TOML configuration without starting anything. `--run` starts the server from a TOML configuration with a `[server]` table; see [SERVER.md](SERVER.md). Most servers are started with `server.properties` instead; see [QUICK_START.md](QUICK_START.md).
 
-Schema 1 requires `schema_version = 1` and `log_level` (`error`, `warn`, `info`, `debug`, or `trace`). The optional `[listener]` table has these defaults and allowed ranges. The preview-specific fields are disabled unless `local_java_preview = true`:
-
-| Field | Default | Allowed value |
-| --- | --- | --- |
-| `bind_address` | `127.0.0.1` | Loopback IP literal only; port belongs in `port` |
-| `port` | `0` | `0..=65535`; zero requests an ephemeral port |
-| `max_connections` | `8` | `1..=64` simultaneous accepted sockets |
-| `max_bytes_per_connection` | `4096` | `1..=65536` bytes read before closure |
-| `idle_timeout_ms` | `1000` | `10..=60000` ms without received data |
-| `max_connection_lifetime_ms` | `10000` | `10..=60000` ms for discovery, or up to `3600000` ms for the opt-in local Java preview; must be at least idle timeout. Applies until a preview client reaches play. |
-| `local_java_preview` | `false` | Boolean; enables the unauthenticated local Java 26.3 Creative terrain preview when a matching manifest is supplied. |
-| `preview_registry_manifest` | absent | Path to locally prepared, version-checked 26.3 registry identifier/tag metadata. Required for world entry. |
-| `preview_seed` | `0` | Any signed 64-bit integer, like a vanilla seed. Non-negative seeds produce the same original preview terrain as before. |
-| `preview_session_lifetime_ms` | `600000` | Integer `10000..=3600000`; total lifetime of a preview connection once it reaches play. |
-| `preview_read_bytes_per_second` | `65536` | Integer `1024..=1048576`; client bytes read per second during play. Extra input waits in the socket (TCP backpressure) instead of closing the session. |
-| `preview_compression_threshold` | absent | Signed 32-bit integer (requires `local_java_preview = true`). Absent or negative (`-1`) disables compression; non-negative (`0..=2147483647`, vanilla default `256`) sends login `Set Compression` and zlib-compresses packets at or above that byte threshold while leaving the disk cache uncompressed. |
-| `preview_view_distance` | `4` | Integer `2..=32` chunks. Radius 32 permits up to 4,225 loaded chunk coordinates per client; only one batch is in flight, containing at most 16 chunks within a 768 KiB encoding budget. |
-| `preview_terrain` | `"preview"` | `"preview"` or `"experimental"`. Experimental selects the opt-in octave-noise terrain field (T1 groundwork); biome labels, surface blocks, and trees stay on the ADR-0013 preview rules. Neither option is vanilla generation. |
-| `vanilla_data_root` | absent | Operator-local Java 26.3 worldgen data root for a data-driven Overworld probe; requires the registry table, local preview, manifest, and `max_connections = 1`. |
-| `vanilla_registry_table` | absent | Operator-local Java 26.3 block-state and biome ID table produced by `prepare_chunk_registry`; never commit the table or game data. |
-| `vanilla_cache_root` | absent | Optional disk directory for immutable preview chunk packets. Improves repeat visits only; contains no authoritative world edits. Cache is capped at 8,192 packets or 1 GiB for the current seed/data identity. |
-| `vanilla_generation_workers` | `8` | Integer `1..=20`; number of independent cold chunk generators for the local vanilla preview. More workers use more CPU and memory. |
-
-When both `vanilla_*` paths are set, RustMC validates them before binding and
-starts the configured worker pool. Each worker owns a generator; at most that many
-chunks are under construction for the one permitted local client. The initial
-recommended first test radius is 2; the operator can set up to 32 for a
-long-running load test. For a repeat visit, set `vanilla_cache_root` and run
-`cargo run --release -p rustmc-tools --bin prepare_preview_cache --locked -- DATA_ROOT REGISTRY_TABLE CACHE_ROOT SEED 12`
-before joining. This prepares a radius-12 disk view around chunk (0,0); cold
-generation still takes time. The cache identity includes the seed, input files,
-registry, protocol, and format version. Delete the cache if generator semantics
-change without a format bump. This is a slow, incomplete terrain probe: no structures,
-feature-stage ores or trees, authoritative edits, lateral cave lighting, or
-radius-32 throughput claim. Remove both paths to return to the original
-synthetic preview.
-
-A local release-build cold-cache comparison on a 20-thread Intel i7-13650HX
-generated the same 49 chunks at seed 2026 (radius 3, no cache hits). Eight workers
-took 3,911 and 4,332 ms with 156–157 MiB peak resident memory; 16 workers took
-2,705 and 2,771 ms with 291–292 MiB peak. The preview server was stopped during
-these four runs. This measures preparation throughput, not client-visible latency;
-the default remains eight workers. The optional last argument to
-`prepare_preview_cache` selects `WORKERS` in `1..=20` for the same local test.
-
-In a separate single-worker, cold 4×4-chunk sweep at chunk origin (32,32),
-memoizing the two horizontal shift-noise signals by X/Z reduced the measured
-column-descent time from 6,585 ms to 4,925–5,273 ms across three candidate
-runs. The memo retains at most 1,024 coordinate entries per shift node.
-Nine seed-2026 encoded packets matched the preceding build byte-for-byte.
-These are local generation timings, not a client render or all-seeds parity
-result; future feature placement will add work to cold chunks.
-
-During movement across chunk coordinates, the vanilla preview orders square
-chunk shells from the player's current chunk and prefers the forward edge of
-each shell. Cold work within three chunks of the player has priority for
-750 ms after each change.
-Generation of farther uncached chunks resumes when movement pauses, using up to
-the configured worker count. A far chunk already under construction
-is discarded at a column boundary if it falls outside the new near area.
-Previously delivered chunks remain visible until they leave the view. The
-current three-chunk square fills before farther chunks are scheduled or sent;
-an early far result from the previous center is skipped and may be requested
-again. This makes nearby gaps less likely to sit beside distant rendered
-islands, but can delay the outer view while a cold nearby chunk finishes.
-The worker and queue limits remain bounded. A player
-moving continuously can still outrun cold generation; the advertised view
-distance is not a guarantee that every outer chunk is ready at once.
-
-For a cold seed-2027 radius-3 preparation (49 chunks, no cache hits), two
-workers took 5,933 ms and eight took 2,057 ms on the local test machine;
-all 49 encoded packets matched byte-for-byte across both runs. This measures
-generation and cache preparation, not client receipt or rendering. Using the
-full configured pool while stationary can increase CPU and memory use until
-the view is filled.
-
-Unknown fields, remote bind addresses, and invalid or conflicting values are rejected before startup. Loopback remains mandatory; no remote-access switch exists. Logs are line-oriented key-value events (`event`, `state`, `elapsed_ms`, and safe event-specific fields). Lifecycle control events are always emitted; `debug` or `trace` additionally emits connection admission/closure diagnostics. `elapsed_us` and `elapsed_ms` use a monotonic clock from the beginning of `main` to each event. `listener_bound` includes `protocol_ready=false world_ready=false`; `discovery_bound` names only the working discovery transports. A bound socket does not mean either client edition can play. No client payload or raw configuration is logged.
-
-The preview flag is for local protocol testing only. It accepts an unverified name and client UUID, then sends a separate random session UUID. It does not authenticate a Microsoft account, grant permissions, or establish player identity. Keep it disabled when not testing. Its successful response does not imply configuration, play, chunk delivery, or gameplay support.
-
-Exit codes: `0` clean stop or non-running success; `2` CLI usage; `3` configuration; `4` listener startup/bind or signal setup; `5` running listener I/O failure. Process tests use ephemeral ports and real signals. If the pinned toolchain or locked dependencies cannot be obtained, report the acquisition blocker rather than claiming tests passed.
+Exit codes: `0` clean stop; `2` CLI usage; `3` configuration; `4` startup; `5` error while running.
 
 ## Continuous integration
 
@@ -117,11 +36,11 @@ Exit codes: `0` clean stop or non-running success; `2` CLI usage; `3` configurat
 
 `.github/dependabot.yml` opens weekly grouped PRs for Cargo and GitHub Actions updates.
 
-## Opt-in Java 26.3 terrain preview
+## Preparing the official data by hand
 
-Use a licensed matching Java 26.3 client. Java 25 is required to run Mojang's
+Java 25 is required to run Mojang's
 26.3 data generator. The following setup obtains the official server archive
-only to prepare a **local** identifier/tag manifest. The preparation script
+only to prepare the **local** files a `server.toml` setup needs (`rustmc-server` started with `server.properties` does this by itself). The preparation script
 checks Mojang's published SHA-1 and protocol version. The archive, generated
 reports, and manifest stay outside the repository and are not RustMC source
 or redistributed assets.
@@ -132,26 +51,9 @@ mkdir -p "$rustmc_preview_dir/reports"
 curl --fail --location --output "$rustmc_preview_dir/server-26.3.jar"   https://piston-data.mojang.com/v1/objects/33680f5f2ac32864d6d7cf5e56a705fdb3e05f4c/server.jar
 (cd "$rustmc_preview_dir/reports" &&   java -DbundlerMainClass=net.minecraft.data.Main -jar "$rustmc_preview_dir/server-26.3.jar" --reports)
 cargo run -p rustmc-tools --bin prepare_preview_registry --locked --   "$rustmc_preview_dir/server-26.3.jar"   "$rustmc_preview_dir/preview-registries.toml"   "$rustmc_preview_dir/reports/generated/reports/registries.json"
-cat > "$rustmc_preview_dir/preview.toml" <<EOF
-schema_version = 1
-log_level = "info"
-[listener]
-bind_address = "127.0.0.1"
-port = 25565
-max_connections = 2
-max_bytes_per_connection = 4096
-idle_timeout_ms = 60000
-max_connection_lifetime_ms = 60000
-local_java_preview = true
-preview_registry_manifest = "$rustmc_preview_dir/preview-registries.toml"
-preview_seed = 2026
-preview_view_distance = 32
-EOF
-cargo run -p rustmc-server --locked -- --run "$rustmc_preview_dir/preview.toml"
 ```
 
-For the separate, **not yet live** vanilla chunk adapter, prepare its local
-state/biome ID table from the same official reports and manifest:
+Then prepare the block-state and biome id table from the same reports and manifest:
 
 ```sh
 cargo run -p rustmc-tools --bin prepare_chunk_registry --locked -- \
@@ -160,10 +62,9 @@ cargo run -p rustmc-tools --bin prepare_chunk_registry --locked -- \
   "$rustmc_preview_dir/chunk-registry-26.3.json"
 ```
 
-Keep this generated JSON outside Git. It maps material-rule block names to
-the report's default block states and retains explicit property-bearing states.
-It is an input to adapter tests and future opt-in integration; the command
-above does not make the current preview serve vanilla chunks.
+Keep the generated files outside Git. These three are the `registry_manifest`,
+`registry_table` and (from the reports) `registries_report` inputs of
+[SERVER.md](SERVER.md).
 
 Before comparing an owner-generated 26.3 save, inspect its seed and preset:
 
