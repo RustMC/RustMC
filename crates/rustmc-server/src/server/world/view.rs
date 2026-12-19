@@ -17,11 +17,31 @@ use std::sync::Arc;
 
 use super::store::ChunkStore;
 use crate::java_packets::play::clientbound;
-use crate::java_preview::ordered_view;
 use crate::java_wire::put_varint;
 use crate::net::framing::Packet;
 use crate::server::connection::Outgoing;
 use crate::server::join::chunk_cache_center;
+
+/// Square shells from the player, with each shell's forward edge first.
+///
+/// This is the order chunks are sent in; a join at spawn uses direction
+/// `(0, 0)`. Public so the generation benchmarks can replay it.
+pub fn ordered_view((cx, cz): (i32, i32), radius: i32, (dx, dz): (i32, i32)) -> Vec<(i32, i32)> {
+    let mut positions: Vec<_> = (-radius..=radius)
+        .flat_map(|z| (-radius..=radius).map(move |x| (cx + x, cz + z)))
+        .collect();
+    positions.sort_unstable_by_key(|(x, z)| {
+        let relative_x = x - cx;
+        let relative_z = z - cz;
+        (
+            relative_x.abs().max(relative_z.abs()),
+            -(relative_x * dx + relative_z * dz),
+            *z,
+            *x,
+        )
+    });
+    positions
+}
 
 /// Chunks in the first batch, before the client reports a rate.
 pub const INITIAL_BATCH: usize = 9;

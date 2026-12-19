@@ -1,4 +1,4 @@
-//! Block positions and the block action packets of the preview session:
+//! Block positions and the block action packets:
 //! Player Action, Use Item On and Block Changed Ack.
 
 use super::*;
@@ -300,13 +300,4 @@ pub fn decode_acknowledge_block_change(bytes: &[u8]) -> Result<u32, Error> {
         return Err(Error::Malformed);
     }
     decode_acknowledge_block_change_packet(&bytes[prefix..])
-}
-
-pub(super) fn is_valid_coord(x: f64, y: f64, z: f64) -> bool {
-    x.is_finite()
-        && y.is_finite()
-        && z.is_finite()
-        && x.abs() <= MAX_HORIZONTAL_POSITION
-        && y.abs() <= MAX_VERTICAL_POSITION
-        && z.abs() <= MAX_HORIZONTAL_POSITION
 }

@@ -189,15 +189,6 @@ fn fixed_width_big_endian_readers_decode_values_and_reject_truncation() {
         assert_eq!(read_i64_be(&[0; 8][..len]), Err(WireError::Truncated));
     }
 
-    for value in [0u64, 1, 0x0102_0304_0506_0708, u64::MAX] {
-        let mut buf = value.to_be_bytes().to_vec();
-        buf.push(0xdd);
-        assert_eq!(read_u64_be(&buf), Ok((value, &[0xdd][..])));
-    }
-    for len in 0..8 {
-        assert_eq!(read_u64_be(&[0; 8][..len]), Err(WireError::Truncated));
-    }
-
     for value in [-90.0f32, -0.5, 0.0, 0.25, 180.0, f32::INFINITY] {
         let mut buf = value.to_be_bytes().to_vec();
         buf.push(0xee);

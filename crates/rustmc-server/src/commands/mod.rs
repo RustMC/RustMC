@@ -1,12 +1,56 @@
-//! Chat command parser, target selectors, coordinate resolvers, and execution dispatcher.
+//! Chat command parsing: tokens, target selectors and coordinates, used by the
+//! server's commands.
 
-use crate::vanilla::random::RandomSource;
-use std::{collections::HashMap, fmt, str::FromStr};
+use std::{fmt, str::FromStr};
 
-mod dispatcher;
-pub use dispatcher::*;
-mod handlers;
-pub use handlers::*;
+/// Tokenize command input string by whitespace, respecting quotes.
+pub fn tokenize_command(input: &str) -> Result<Vec<String>, CommandError> {
+    let mut tokens = Vec::new();
+    let mut current = String::new();
+    // Separate from `current` being empty, so `""` still yields an empty argument.
+    let mut token_started = false;
+    let mut in_quote = None;
+
+    for ch in input.chars() {
+        match ch {
+            '"' | '\'' => {
+                if let Some(q) = in_quote {
+                    if q == ch {
+                        in_quote = None;
+                    } else {
+                        current.push(ch);
+                    }
+                } else {
+                    in_quote = Some(ch);
+                    token_started = true;
+                }
+            }
+            ch if ch.is_whitespace() => {
+                if in_quote.is_some() {
+                    current.push(ch);
+                } else if token_started {
+                    tokens.push(std::mem::take(&mut current));
+                    token_started = false;
+                }
+            }
+            ch => {
+                current.push(ch);
+                token_started = true;
+            }
+        }
+    }
+
+    if in_quote.is_some() {
+        return Err(CommandError::InvalidSyntax(
+            "Unclosed quote in command".to_string(),
+        ));
+    }
+    if token_started {
+        tokens.push(current);
+    }
+
+    Ok(tokens)
+}
 
 #[cfg(test)]
 mod tests;
@@ -578,62 +622,3 @@ impl fmt::Display for CommandError {
 }
 
 impl std::error::Error for CommandError {}
-
-/// Tracked player target state inside the dispatcher simulation.
-#[derive(Debug, Clone, PartialEq)]
-pub struct PlayerTarget {
-    pub name: String,
-    pub pos: (f64, f64, f64),
-    pub yaw: f32,
-    pub pitch: f32,
-    pub gamemode: GameMode,
-    pub is_alive: bool,
-    pub inventory: HashMap<String, u32>,
-}
-
-impl PlayerTarget {
-    pub fn new(name: impl Into<String>, pos: (f64, f64, f64)) -> Self {
-        Self {
-            name: name.into(),
-            pos,
-            yaw: 0.0,
-            pitch: 0.0,
-            gamemode: GameMode::Survival,
-            is_alive: true,
-            inventory: HashMap::new(),
-        }
-    }
-
-    pub fn with_rotation(mut self, yaw: f32, pitch: f32) -> Self {
-        self.yaw = yaw;
-        self.pitch = pitch;
-        self
-    }
-
-    pub fn with_gamemode(mut self, gamemode: GameMode) -> Self {
-        self.gamemode = gamemode;
-        self
-    }
-
-    /// Retrieve count of an item from inventory.
-    pub fn item_count(&self, item: &str) -> u32 {
-        let key = if item.contains(':') {
-            item.to_string()
-        } else {
-            format!("minecraft:{item}")
-        };
-        self.inventory.get(&key).copied().unwrap_or(0)
-    }
-
-    /// Add an item count to inventory.
-    pub fn give_item(&mut self, item: &str, count: u32) {
-        let key = if item.contains(':') {
-            item.to_string()
-        } else {
-            format!("minecraft:{item}")
-        };
-        // Repeated gives must not overflow the tracked count.
-        let held = self.inventory.entry(key).or_insert(0);
-        *held = held.saturating_add(count);
-    }
-}

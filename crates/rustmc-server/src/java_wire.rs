@@ -1,7 +1,4 @@
 //! Java Edition wire encoders and decoders shared by RustMC packet code.
-//!
-//! Cached preview chunk packets are built with these functions, so this file is
-//! part of the packet-cache fingerprint in `build.rs`.
 
 use std::io::Write;
 
@@ -607,13 +604,6 @@ pub(crate) fn read_i32_be(input: &[u8]) -> Result<(i32, &[u8]), WireError> {
 pub(crate) fn read_i64_be(input: &[u8]) -> Result<(i64, &[u8]), WireError> {
     let (bytes, rest) = input.split_first_chunk::<8>().ok_or(WireError::Truncated)?;
     Ok((i64::from_be_bytes(*bytes), rest))
-}
-
-/// Decode a big-endian `u64`, returning the value and the remaining slice.
-#[inline]
-pub(crate) fn read_u64_be(input: &[u8]) -> Result<(u64, &[u8]), WireError> {
-    let (bytes, rest) = input.split_first_chunk::<8>().ok_or(WireError::Truncated)?;
-    Ok((u64::from_be_bytes(*bytes), rest))
 }
 
 /// Decode a big-endian `f32`, returning the value and the remaining slice.

@@ -218,6 +218,41 @@ impl Block {
     }
 }
 
+/// Default block state of each prototype block in the official 26.3 block
+/// report, in `Block` discriminant order (checked by a unit test).
+pub(crate) const BLOCK_STATES: [(Block, u32); 25] = [
+    (Block::Air, 0),                // minecraft:air
+    (Block::Bedrock, 88),           // minecraft:bedrock
+    (Block::Stone, 1),              // minecraft:stone
+    (Block::Dirt, 10),              // minecraft:dirt
+    (Block::Grass, 9),              // minecraft:grass_block[snowy=false]
+    (Block::Log, 140),              // minecraft:oak_log[axis=y]
+    (Block::Leaves, 294),           // minecraft:oak_leaves (default state)
+    (Block::Sand, 121),             // minecraft:sand
+    (Block::Sandstone, 677),        // minecraft:sandstone
+    (Block::Snow, 8598),            // minecraft:snow_block
+    (Block::SpruceLog, 143),        // minecraft:spruce_log[axis=y]
+    (Block::SpruceLeaves, 322),     // minecraft:spruce_leaves (default state)
+    (Block::AcaciaLog, 152),        // minecraft:acacia_log[axis=y]
+    (Block::AcaciaLeaves, 406),     // minecraft:acacia_leaves (default state)
+    (Block::JungleLog, 149),        // minecraft:jungle_log[axis=y]
+    (Block::JungleLeaves, 378),     // minecraft:jungle_leaves (default state)
+    (Block::RedSand, 126),          // minecraft:red_sand
+    (Block::RedSandstone, 15094),   // minecraft:red_sandstone
+    (Block::Terracotta, 14759),     // minecraft:terracotta
+    (Block::ShortGrass, 2363),      // minecraft:short_grass
+    (Block::SnowLayer, 8589),       // minecraft:snow[layers=1]
+    (Block::Carpet, 14743),         // minecraft:white_carpet
+    (Block::TallGrassLower, 14771), // minecraft:tall_grass[half=lower]
+    (Block::TallGrassUpper, 14770), // minecraft:tall_grass[half=upper]
+    (Block::Obsidian, 4925),        // minecraft:obsidian
+];
+
+/// Returns the Java 26.3 protocol-777 default block state ID for a [`Block`].
+pub(crate) fn block_default_state_id(block: Block) -> u32 {
+    BLOCK_STATES[block as usize].1
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CellChange {
     pub x: usize,
