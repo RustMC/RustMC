@@ -131,6 +131,7 @@ fn every_command_has_the_level_listed_for_its_name() {
         "give @s stone",
         "time query day",
         "difficulty hard",
+        "summon cow 1 64 2",
         "kick Alex",
         "op Alex",
         "deop Alex",

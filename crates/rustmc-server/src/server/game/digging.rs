@@ -64,6 +64,7 @@ use crate::net::framing::Packet;
 use crate::server::connection::{ConnectionId, Outgoing};
 use crate::server::items::ItemTable;
 use crate::server::join::GameMode;
+use crate::server::placement;
 use crate::server::world::view::chunk_of;
 use crate::vanilla::feature::BlockTags;
 use crate::world::inventory::HEAD_SLOT;
@@ -393,7 +394,15 @@ impl Game {
                         .is_none_or(|t| t.can_destroy_blocks_in_creative);
                     let air = self.source.tables.air_state();
                     let allowed = in_reach && non_air && tool_allows_creative;
-                    let _ = self.resolve(id, action.pos, allowed.then_some(air), action.sequence);
+                    let partner = allowed
+                        .then_some(current)
+                        .flatten()
+                        .and_then(|state| self.break_partner_of(action.pos, state));
+                    let broken =
+                        self.resolve(id, action.pos, allowed.then_some(air), action.sequence);
+                    if broken && let Some(state) = current {
+                        self.after_break(action.pos, state, partner, None);
+                    }
                     return;
                 }
 
@@ -531,15 +540,46 @@ impl Game {
                 )
             })
             .unwrap_or(false);
+        let partner = self.break_partner_of(pos, old_state);
         let broken = self.resolve(id, pos, Some(air), sequence);
         if !broken {
             return;
         }
-        if harvest {
-            self.drop_block_loot(id, pos, old_state);
-        }
+        self.after_break(pos, old_state, partner, harvest.then_some(id));
         self.wear_held_tool(id, base_block);
         self.add_break_exhaustion(id);
+    }
+
+    /// The other half of a two-block structure (door, bed, tall plant) at
+    /// `pos`, which breaks together with it.
+    fn break_partner_of(&self, pos: (i32, i32, i32), state: u32) -> Option<((i32, i32, i32), u32)> {
+        placement::break_partner(pos, state, &self.source.tables, |p| {
+            self.store.block(p.0, p.1, p.2)
+        })
+    }
+
+    /// After the block at `pos` broke: closes windows open on it, drops its
+    /// loot (from the half that carries it) for `looter`, and clears the
+    /// partner half.
+    fn after_break(
+        &mut self,
+        pos: (i32, i32, i32),
+        state: u32,
+        partner: Option<((i32, i32, i32), u32)>,
+        looter: Option<ConnectionId>,
+    ) {
+        self.on_block_broken_window(pos, state);
+        if let Some(id) = looter {
+            let (loot_pos, loot_state) =
+                placement::loot_source(pos, state, partner, &self.source.tables);
+            self.drop_block_loot(id, loot_pos, loot_state);
+        }
+        if let Some((partner_pos, _)) = partner {
+            let clear = placement::clear_state_for(partner_pos, &self.source.tables, |p| {
+                self.store.block(p.0, p.1, p.2)
+            });
+            self.set_block(partner_pos, clear);
+        }
     }
 
     /// Applies tool durability wear after breaking `base_block` in Survival,

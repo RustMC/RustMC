@@ -1601,6 +1601,55 @@ parameter equal after multiplying by 10,000 and rounding. The server now reads t
 report, so operators need no captured table; the captured format is still read when
 present.
 
+## Block placement (16 December 2026)
+
+Measured on the official 26.3 server with bots, as a black box, by sending
+identical rotations, clicks and held items to both servers and comparing every
+resulting state name from Block Update packets.
+
+- **Part 1 (single-block direction, shape, slabs, wall/other-name items and
+  replaceable blocks):** 8,545 cases (29 block kinds across all 6 faces, 8 yaw
+  angles `0, 45, 90, 135, 180, -135, -90, -45`, 3 pitch angles `-80, 0, 80`,
+  and lower/upper cursor heights `0.25` and `0.75`; slab bottom/top/double
+  merges from both the slab and a neighbour; alternate-name items including
+  wall torches, signs, banners, heads, coral fans, redstone, string, crops,
+  cocoa and bamboo; replacing `short_grass`, `fern` and 1-layer `snow`; and
+  Survival item consumption on valid vs refused placement): 0 differences.
+- **Measured rules:**
+  - Horizontal cardinal facing follows `floor(yaw * 4 / 360 + 0.5) & 3`
+    (`0=south, 1=west, 2=north, 3=east`).
+  - 3D nearest looking direction (`piston`, `observer`, `dispenser`, `dropper`,
+    `barrel`, `command_block`, `crafter`) compares view-vector components using
+    65,536-step quantized sine/cosine on `f32` radians, matching all diagonal
+    45-degree tie-breaks (`yaw=45, pitch=0` -> west; `yaw=-45, pitch=0` -> south;
+    `yaw=±135, pitch=0` -> north; `yaw=0, pitch=45` -> south; `yaw=0, pitch=-45`
+    -> up).
+  - `oak_trapdoor` faces the clicked face on horizontal clicks and opposite the
+    player on top/bottom clicks; `half` and slab `type` use `cursor_y > 0.5`
+    (exact `0.5` is bottom).
+  - `oak_sign` and `white_banner` use `floor((180 + yaw) * 16 / 360 + 0.5) & 15`;
+    skulls and heads use `floor(yaw * 16 / 360 + 0.5) & 15` and also place on
+    ceilings.
+  - `snow` is replaceable only at `layers=1` (`layers=2` places adjacent).
+  - Waterlogging triggers only for `water[level=0]` (flowing `water[level=1]`
+    leaves `waterlogged=false`), and merging into a double slab clears
+    `waterlogged`.
+
+## Doors and beds (16 December 2026)
+
+- **Which blocks are full.** A door was placed on the official 26.3 server beside
+  every one of the 1,286 blocks, clicked on the half away from it. It hung on the
+  side of the block, and so counted it as full, for 455 of them. All are in the
+  official `causes_suffocation` tag except `chorus_flower`; the properties, tags
+  and names in `placement/double.rs` take the partial blocks out again and give
+  the measured answer for every block.
+- **Hinges, beds and breaking.** Random doors and beds were placed between random
+  neighbours on both servers, with the click at random points and the player
+  turned in ten directions, and one half was broken again. Of 90 checks (seed 11)
+  one differed, where the official server had turned farmland under a block back
+  into dirt.
+
+
 ## Switchable blocks (16 December 2026)
 
 Measured on the official 26.3 server with two bots (`Actor` and `Obs`) as a black
@@ -1809,3 +1858,311 @@ official 26.3 server:
     `chorus_fruit`, `enchanted_golden_apple`, `golden_apple`, `honey_bottle`,
     `milk_bucket`, `ominous_bottle`, `poisonous_potato`, `pufferfish`,
     `rotten_flesh`, `spider_eye`, `suspicious_stew`, and `potion`.
+## Cow animal behavior and protocol packets (17 December 2026)
+
+Measured directly on the official Java 26.3 server with a test client sending
+`interact` (ID 26) and `attack` (ID 1) packets and inspecting `add_entity`,
+`set_entity_data`, `entity_event`, `damage_event`, `sound`, and
+`remove_entities` responses:
+
+- **Entity type and metadata.** `minecraft:cow` has entity type ID `30` in
+  `reports/registries.json`. Adult cow `set_entity_data` encodes index `9`
+  (Float, type `3`) = `10.0` (`09 03 41 20 00 00 ff`); baby cow adds index `16`
+  (Boolean, type `8`) = `true` (`09 03 41 20 00 00 10 08 01 ff`); dying cow
+  encodes Pose index `6` (serializer `20`) = `7` (`DYING`) and health `0.0`
+  (`06 14 07 09 03 00 00 00 00 ff`).
+- **26.3 `interact` and `attack` wire layouts.** Verified live against Official
+  26.3: `serverbound::INTERACT` (ID 26) is `entity_id: VarInt` + `hand: VarInt`
+  (`0` main, `1` offhand) + `location: LpVec3` + `using_secondary: bool`;
+  `serverbound::ATTACK` (ID 1) is `entity_id: VarInt`.
+- **Feeding, breeding, milking, and drops.** Verified live on Official 26.3:
+  feeding `minecraft:wheat` emits `Entity Event 18` (`0x12`) and consumes 1
+  wheat in Survival; two fed adults breed a baby cow with `is_baby = true`;
+  interacting with an adult cow using `minecraft:bucket` replaces it with
+  `minecraft:milk_bucket`; attacking emits `damage_event`, `entity.cow.hurt`
+  (volume `0.4`), and updated health; killing emits `Entity Event 3`,
+  `entity.cow.death`, drops `0..=2` `minecraft:leather` and `1..=3`
+  `minecraft:beef` for adults (`data/minecraft/loot_table/entities/cow.json`)
+  and `0` drops for babies, and sends `remove_entities` after 20 ticks.
+
+## Pig, sheep, and chicken packets and behavior (17 December 2026)
+
+Measured live on the official Java 26.3 server alongside `reports/registries.json`:
+
+- **Entity type IDs and metadata.** `minecraft:pig = 101` (10.0 HP,
+  `09 03 41 20 00 00 ff`), `minecraft:sheep = 114` (8.0 HP,
+  `09 03 41 00 00 00 ff`), `minecraft:chicken = 26` (4.0 HP,
+  `09 03 40 80 00 00 ff`), all sharing index `16` (Boolean `is_baby`).
+- **Sheep wool metadata.** Index `18` (`0x12`), serializer `0` (Byte):
+  `(sheared << 4) | (color & 0x0F)`. Verified live: red unsheared (`Color=14`)
+  sends `12 00 0e`; red sheared sends `12 00 1e`; white sheared sends `12 00 10`.
+- **Interactions and sounds.** Sound IDs verified from `reports/registries.json`:
+  `entity.sheep.shear`, `entity.chicken.egg`, and per-species
+  `ambient`/`hurt`/`death` events. Shearing an unsheared adult sheep drops
+  `1..=3` matching `<color>_wool` and flips the sheared bit; grazing a grass
+  block converts it to `minecraft:dirt` (`Entity Event 10`) and regrows wool.
+## Scheduled block and fluid ticks (16 December 2026)
+
+Measured on the official 26.3 server with `/tick freeze`, `/setblock`,
+`/tick step` and `/save-all flush`, inspecting chunk `(0, 0)` NBT in
+`dimensions/minecraft/overworld/region/r.0.0.mca`.
+
+- Chunk NBT stores `block_ticks` and `fluid_ticks` as lists of compounds with
+  fields `i` (string block or fluid id), `p` (int priority, `0` for normal),
+  `t` (int relative delay in ticks from `LastUpdate`), and `x`, `y`, `z` (int
+  world coordinates).
+- Measured initial delays: `minecraft:water` (source and waterlogged blocks) 5,
+  `minecraft:flowing_water` 5, `minecraft:lava` and `minecraft:flowing_lava`
+  (Overworld) 30, `minecraft:sand` 2, `minecraft:red_sand` 2,
+  `minecraft:gravel` 2, `minecraft:anvil` 2, `minecraft:dragon_egg` 5.
+- Re-triggering a block already queued for the same `(pos, target)` leaves its
+  remaining delay `t` unchanged (deduplicated keeping the earlier schedule).
+
+## Water, lava and buckets (16 December 2026)
+
+Measured on the official 26.3 server with `/tick freeze`, `/tick step`,
+`/save-all flush` and bot clients, plus the official block tags
+`minecraft:blocks_fluid_flow`, `minecraft:washed_away_by_fluids`,
+`minecraft:blocks_motion` and `minecraft:air`.
+
+- **Flow rules.** Water uses delay 5, horizontal drop-off 1 and slope-finding
+  depth 4 (detects drop-offs up to 5 blocks from origin, spreads all 4 ways at
+  6). Overworld lava uses delay 30, horizontal drop-off 2 and slope-finding
+  depth 2 (detects drop-offs up to 3 blocks from origin, spreads all 4 ways at
+  4). Default game rules on 26.3 are `water_source_conversion = true` and
+  `lava_source_conversion = false`.
+- **Mixing and world event.** Lava touching water horizontally or from above
+  turns immediately (0 ticks) into `minecraft:obsidian` (source) or
+  `minecraft:cobblestone` (flowing); lava flowing down into water turns the
+  water block into `minecraft:stone` after 30 ticks. Each reaction sends
+  `minecraft:level_event` (id 47) with event `1501` (`0x000005dd`), packed
+  block position, data `0` and `disable_relative_volume = false` (17 bytes).
+- **Waterlogging and blocking.** Waterlogged bottom slabs block downward flow;
+  waterlogged top slabs and fences flow down; waterlogged straight stairs block
+  down and their facing side; waterlogged closed bottom trapdoors block down.
+  Blocks with a `waterlogged` property (including rails) stop flowing water.
+  Blocks in `#minecraft:washed_away_by_fluids` and not in
+  `#minecraft:blocks_fluid_flow` (without `waterlogged`) are replaced by fluid
+  (water drops their loot, lava destroys them without loot).
+- **Scene comparison.** 38 scenes covering flat ground, waterfalls, steps,
+  holes at distances 1–6, walls, two sources, removed sources, waterlogged
+  shapes, washed-away and blocking blocks, water+lava mixing in every
+  arrangement, and chunk borders were stepped on the official 26.3 server and
+  replayed on RustMC: 38/38 matched with 0 block differences across all
+  intermediate and final checkpoints.
+- **Vanilla terrain quietness and speed.** On 169 vanilla-generated chunks
+  around spawn, 0 spontaneous block updates occurred on load; emptying water
+  buckets around spawn produced 76 flow updates while `/version` reported
+  20.0 TPS and 0.61 ms/tick (debug build).
+- **Horizontal spread order and cross-fluid search (17 December 2026).**
+  Inspecting `fluid_ticks` in `r.0.0.mca` after a 4-way water spread on
+  official 26.3 established the horizontal spread order as north, south, west,
+  east. Random multi-fluid scenes also confirmed that drop-off BFS passes
+  through non-source cells of the opposite fluid.
+
+## Falling blocks and combined random verification (17 December 2026)
+
+Measured on the official 26.3 server with a spectator client inside simulation
+distance, `/tick freeze`, `/setblock`, `/tick step` and `/save-all flush`.
+
+- **Delays and landing ticks.** Sand, red sand, gravel, concrete powder and
+  anvils wait 2 ticks before spawning `minecraft:falling_block` (`Add Entity`
+  with `data = block_state_id`); dragon eggs wait 5 ticks. The entity spawns on
+  the tick its scheduled block tick fires and takes its first physics step on
+  that same tick (`vy -= 0.04; y += vy; collide; vy *= 0.98`), reproducing
+  measured landing ticks for heights 1, 2, 3, 4, 5, 6, 8, 12 and 16 (sand:
+  8, 11, 14, 16, 18, 19, 22, 28, 32; dragon egg h=1/4: 11/19; anvil h=2: 11).
+- **Support, replacement and concrete powder.** A falling block starts falling
+  when the block below is air, fluid, `#minecraft:fire` or
+  `#minecraft:replaceable` (excluding 8-layer snow). On landing, replaceable
+  cells except `snow[layers=2..=8]` are replaced; occupied partial/non-replaceable
+  cells (`torch`, bottom slab, carpet, `snow[layers=2..=7]`) break the falling
+  block into its own item (`gravel` drops gravel, not flint). Concrete powder
+  hardens to `*_concrete` when placed next to water (horizontal or above), when
+  water flows beside it, when entering a water block mid-fall, or on landing in
+  or beside water; passing horizontally adjacent to water mid-fall does not
+  harden it in mid-air.
+- **Comparison.** 14 deterministic falling scenes (exact landing ticks, stacked
+  columns, dragon egg, anvil, concrete powder, obstacles, replaceable blocks,
+  mid-scene pillar break, chunk border) plus 200 random combined fluid +
+  falling-block scenes (seed `202603`, checked at ticks 10, 25 and 45) were run
+  on official 26.3 and replayed on RustMC: 214/214 scenes matched with 0 block
+  differences (together with the 38 fluid scenes: 252/252 scenes, 0 differences).
+## Crafting table window and recipe book (17 December 2026)
+
+Measured side-by-side against the official Java 26.3 server:
+
+- **Screen opening and slot layout.** Right-clicking `minecraft:crafting_table`
+  sends `Open Screen` with `minecraft:crafting` (menu id 12) and title
+  `{"translate":"container.crafting"}`, followed by `Set Container Content`
+  with 46 slots (`0` output, `1..=9` 3x3 grid, `10..=36` main inventory,
+  `37..=45` hotbar) plus cursor, with no sound or block event.
+- **Shift-click routing.** Shift-clicking from player storage (`10..=45`) moves
+  into the 3x3 crafting grid (`1..=9`) first, overflowing any remainder between
+  main inventory (`10..=36`) and hotbar (`37..=45`); shift-clicking from the
+  grid moves forward into storage (`10..=45`); shift-clicking output (`0`)
+  crafts repeatedly backwards into storage (`45..=10`).
+- **Return priority and lifecycle.** Closing the window returns cursor first,
+  then grid slots `1..=9`, topping up the active hotbar slot first, then the
+  off-hand slot (if non-empty and stackable), then matching stacks in `0..36`,
+  then empty slots in `0..36` (overflow is thrown). Walking past
+  `interaction_range + 4.0` (8.5 blocks in Survival, 9.0 in Creative) or
+  breaking the table sends `Close Container` and returns items identically.
+  On player disconnect, official 26.3 drops cursor and grid items as item
+  entities; RustMC returns them to player inventory before saving so items are
+  not lost.
+- **Random click comparison.** 1,833 random clicks across 30 rounds (seed 202601)
+  covering all 7 click modes, 3x3 recipes and remainder recipes, plus closing
+  the window after every round: 0 click differences and 0 close-return
+  differences.
+- **Recipe book.** Captured `Recipe Book Add`, `Place Recipe` and `Place Ghost
+  Recipe` wire formats on official 26.3 (`SlotDisplay::Tag` uses a 26.3
+  `HolderSet<Item>`, `SlotDisplay::ItemStack` encodes `item_id`, `count`,
+  `0`, `0`). Shaped recipes placed via `Place Recipe` center with integer
+  offsets `((gh - rh) / 2, (gw - rw) / 2)`; repeating a click adds +1 craft;
+  shift-clicking places the maximum crafts; missing ingredients clear the grid
+  and send `Place Ghost Recipe`. Compared 18 `Place Recipe` cases across 3x3
+  and 2x2 windows plus wire decoding of all 1,202 crafting recipes in
+  `Recipe Book Add`: 0 differences.
+
+## Chests and barrels (17 December 2026)
+
+Measured side-by-side against the official Java 26.3 server:
+
+- **Screen opening, lids, and blocking.** Single chests and barrels send
+  `minecraft:generic_9x3` (menu id 2) with `container.chest` /
+  `container.barrel`; double chests (`type=right` slots `0..27` and `type=left`
+  slots `27..54`, joined by CCW/CW facing offsets) send `minecraft:generic_9x6`
+  (menu id 5) with `container.chestDouble`. Chests broadcast `Block Event`
+  action 1 with the active viewer count (`1 -> 2 -> 1 -> 0`) and play
+  `chest`/`copper_chest` open/close sounds; barrels toggle `open=true/false`.
+  Blocks above chests were probed on official 26.3: `stone`, `soul_sand`,
+  `mud`, and `oak_slab[type=double]` block the lid; `air`, `glass`,
+  `oak_slab[type=top/bottom]`, `oak_stairs`, `chest`, `glowstone`, and leaves
+  let it open.
+- **Random click comparison.** 1,122 random clicks across 20 rounds (seed 202602):
+  555 single-player clicks across chests and barrels (10 rounds) + 567
+  two-player concurrent clicks on the same chest (10 rounds). After every
+  non-drag click and after closing every round, all slots and cursors of both
+  players matched official 26.3: 0 click differences and 0 close differences.
+- **Cross-server world persistence and crash safety.** Loaded an official 26.3
+  Anvil region (`dimensions/minecraft/overworld/region/r.0.0.mca`) containing a
+  single chest with a `minecraft:custom_data` item, a north-facing double chest
+  with items in both halves, and a barrel into RustMC; verified every readable
+  slot, added an item to the single chest, saved, and reopened in official
+  26.3: every item including the unread `custom_data` item survived untouched.
+  Saved a fresh RustMC world after SIGKILL crash recovery through
+  `containers.journal` and verified official 26.3 read all stored items.
+  Breaking a chest drops all stored items as item entities.
+
+## Furnaces, smokers, and blast furnaces (17 December 2026)
+
+Measured side-by-side against the official Java 26.3 server:
+
+- **Screen opening, properties, and NBT.** `minecraft:furnace` (menu 14,
+  `container.furnace`), `minecraft:smoker` (menu 22, `container.smoker`), and
+  `minecraft:blast_furnace` (menu 10, `container.blast_furnace`) open 39-slot
+  windows (`0` input, `1` fuel, `2` output, `3..=38` player storage) and sync
+  four `Set Container Data` properties (`0` `lit_time_remaining`, `1`
+  `lit_total_time`, `2` `cooking_time_spent`, `3` `cooking_total_time`).
+  Official 26.3 stores these as `Int` fields alongside `speed_multiplier`
+  (`1.0f` for furnace, `2.0f` for smoker and blast furnace) and `RecipesUsed`.
+- **Fuel burn durations** (superseded on 18 December: burn times now come
+  from the data, see "Fuels and chest lids from the data" below; this hand-made
+  table was wrong for 33 items). Measured `lit_total_time` on official 26.3 across
+  100+ fuel items/families (every tier from 50 to 20,000 ticks, including
+  `dried_kelp_block` = 4,001, `wooden_spear` = 200, `poplar_*`, `*_shelf` =
+  300, `*_wool_slab` = 50, `leaf_litter` / dry grass = 100, and non-flammable
+  nether wood exclusions) and verified integer floor halving in smokers and
+  blast furnaces (`4001 -> 2000`, `67 -> 33`, `150 -> 75`, `50 -> 25`).
+  Side-by-side live comparison of 33 fuel cases (27 furnace + 6 blast furnace,
+  including `lava_bucket` -> `bucket` remainder): 0 differences.
+- **Recipes, exact completion ticks, and persistence.** Loaded all 73 smelting,
+  25 blasting, and 9 smoking recipes from official 26.3 data. Compared 20
+  recipes (10 furnace, 5 smoker, 5 blast furnace) side-by-side against official
+  26.3, including exact tick-of-completion verification (`2 sticks` +
+  `cobblestone` = exact tick 200, `wet_sponge` + `lava_bucket` = exact tick 200
+  producing `sponge` + `water_bucket`, `smoker` `potato` = exact tick 100,
+  `blast_furnace` `raw_iron` = exact tick 100), fuel-runout cooldown (-2
+  ticks/tick), and 16 furnaces smelting autonomously with nobody viewing:
+  0 differences. Saved the RustMC world and verified official 26.3 loaded the
+  furnace `block_entities` (`Items`, `lit_total_time`, `speed_multiplier`,
+  `RecipesUsed`) cleanly.
+
+## Fuels and chest lids from the data (18 December 2026)
+
+- **Fuels.** Every fuel names its burn time and cooking speed in its item report
+  (`minecraft:cooking_fuel`), as formulas in `context_int_provider` and
+  `context_float_provider` that depend on `predicate/block/fast_cooking`.
+  RustMC works them out for all three blocks. For all 347 fuel items the times
+  equal those an independent script computed from the same files. An earlier
+  version of this branch typed the fuels out and was wrong for 33 items: the
+  mangrove propagule, cushions and wool stairs; the official server burns the
+  propagule for 100 ticks, as the data says.
+- **Chest lids.** Each of the 1,283 blocks was placed above a chest on the
+  official server and the chest clicked: it stayed shut under 397 of them. The
+  rule in `chests.rs` (full blocks without leaves, glass and a few named ones,
+  plus mud and soul sand) gives the same answer for all 1,283.
+
+
+### Chest sounds and recipe book ids (18 December 2026)
+
+- Opening and closing each of the eleven chest kinds (chest, trapped chest,
+  barrel and all eight copper chests, waxed or not) on the official 26.3
+  server, with a test client listening for Sound packets: copper chests use
+  `block.copper_chest.*` for the plain and exposed stages,
+  `block.copper_chest_weathered.*` and `block.copper_chest_oxidized.*` for the
+  later two, waxed or not. RustMC plays the same eleven pairs.
+- Copper chests are recognised by the official `copper_chests` block tag.
+- The recipe book's display, slot display and category ids are looked up by
+  name in `reports/registries.json` instead of being written into the code.
+- Shift-clicking into a furnace, smoker and blast furnace: 144 cases (12
+  items with the input empty or taken, 6 with the fuel slot holding another
+  fuel) on the official 26.3 server. A stack the furnace can smelt goes only
+  to the input, otherwise a fuel goes only to the fuel slot, and when that
+  slot is full the stack stays where it was; other items move between storage
+  and the hotbar. RustMC matched in all 144 after the fix (it used to fall
+  back to the fuel slot or to storage).
+- Chest, barrel and copper chest open and close sounds were captured three
+  times each on the official 26.3 server: volume 0.5 every time, pitch between
+  0.90 and 1.00 (18 sounds), which is what RustMC sends.
+- Buckets in furnaces, smokers and blast furnaces: 24 cases side by side.
+  An empty bucket placed in the fuel slot by clicking stays there as a single
+  bucket, but shift-clicking never sends one there; a water bucket is not
+  fuel; a lava bucket burnt in a furnace leaves its bucket. RustMC matched all
+  24.
+
+## Experience orbs and `Set Experience` (17 December 2026)
+
+Measured live on the official Java 26.3 server alongside `reports/registries.json`:
+
+- **Experience orb entity.** `minecraft:experience_orb` has entity type ID `50`.
+  `set_entity_data` encodes index `8` (`DATA_VALUE`, serializer `1` VarInt) as
+  `08 01 <value:VarInt> ff`.
+- **`Set Experience` (`105`).** Wire layout is `progress: f32` (`0.0..1.0`),
+  `level: VarInt`, `total_experience: VarInt`. Measured live after picking up
+  5 XP from level 0: `3f36db6e 00 05` (`5.0 / 7.0`, level `0`, total `5`).
+- **Sounds.** `minecraft:entity.experience_orb.pickup` (`622`) and
+  `minecraft:entity.player.levelup` (`1321`) verified from `reports/registries.json`.
+
+## Hostile monsters, equipment, motion, and explosions (17 December 2026)
+
+Measured live on the official Java 26.3 server alongside `reports/registries.json`
+and `reports/packets.json`:
+
+- **Entity type IDs and metadata.** `minecraft:zombie = 154` (20.0 HP, on-fire
+  flag index `0` byte `0x01`), `minecraft:skeleton = 118` (20.0 HP),
+  `minecraft:spider = 127` (16.0 HP), `minecraft:creeper = 32` (20.0 HP, swell
+  direction index `16` VarInt `-1` idle / `1` swelling), `minecraft:arrow = 6`.
+- **`Set Equipment` (`104`).** Verified live for a spawned skeleton holding a
+  bow (`minecraft:bow = 1008`): `1f 00 01 f0 07 00 00` (`eid: VarInt`,
+  `slot: 0x00` MAINHAND last, `count: 1`, `item_id: 1008`, `0` added, `0` removed).
+- **`Set Entity Motion` (`103`).** Verified live: `eid: VarInt` + `LpVec3`.
+- **`Change Difficulty` (`10`).** Verified live: `difficulty: u8 (0..=3)` + `locked: bool` (`02 00` for Normal).
+- **`Explode` (`36`).** Verified live from an ignited creeper detonation
+  (82 bytes with player knockback): `center: 3×f64`, `radius: f32` (`3.0`),
+  `block_count: i32`, `player_knockback: Option<3×f64>`,
+  `explosion_particle: VarInt` (`29` = `explosion_emitter`),
+  `explosion_sound: VarInt(id + 1)` (`703 + 1 = 704` = `entity.generic.explode`),
+  2-entry weighted block particle list (`69` `poof` scale `0.5` speed `1.0` w `1`,
+  `72` `smoke` scale `1.0` speed `1.0` w `1`), and trailing `0x01`.

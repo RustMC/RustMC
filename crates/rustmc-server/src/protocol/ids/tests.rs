@@ -49,7 +49,8 @@ const SYNTHETIC_REGISTRIES: &str = r#"{
     },
     "minecraft:entity_type": { "entries": { "minecraft:player": { "protocol_id": 159 } } },
     "minecraft:attribute": { "entries": { "minecraft:movement_speed": { "protocol_id": 26 } } },
-    "minecraft:sound_event": { "entries": { "minecraft:block.lever.click": { "protocol_id": 939 } } }
+    "minecraft:sound_event": { "entries": { "minecraft:block.lever.click": { "protocol_id": 939 } } },
+    "minecraft:menu": { "entries": { "minecraft:generic_9x3": { "protocol_id": 2 } } }
 }"#;
 
 #[test]
@@ -92,6 +93,8 @@ fn loads_only_needed_static_registries_from_disk_and_resolves_both_ways() {
     assert_eq!(ids.entity_type_id("minecraft:unknown"), None);
     assert_eq!(ids.sound_event_id("minecraft:block.lever.click"), Some(939));
     assert_eq!(ids.sound_event_id("minecraft:unknown"), None);
+    assert_eq!(ids.menu_id("minecraft:generic_9x3"), Some(2));
+    assert_eq!(ids.block_id("minecraft:stone"), Some(1));
 
     let _ = std::fs::remove_dir_all(&root);
 }

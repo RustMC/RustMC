@@ -142,6 +142,8 @@ struct Item {
     food: Option<FoodInfo>,
     consumable: Option<ConsumableInfo>,
     use_remainder: Option<String>,
+    /// The burn time and speed providers of `minecraft:cooking_fuel`.
+    cooking_fuel: Option<(String, String)>,
 }
 
 /// Item facts by namespaced item name.
@@ -214,6 +216,32 @@ impl ItemTable {
         self.lookup(item)?.use_remainder.as_deref()
     }
 
+    /// Every item that burns, with its burn time and speed providers.
+    pub fn cooking_fuels(&self) -> impl Iterator<Item = (&str, (&str, &str))> {
+        self.items.iter().filter_map(|(name, item)| {
+            let (time, speed) = item.cooking_fuel.as_ref()?;
+            Some((name.as_str(), (time.as_str(), speed.as_str())))
+        })
+    }
+
+    /// A table with one fuel item, for tests.
+    #[cfg(test)]
+    pub fn with_cooking_fuel(name: &str, time: &str, speed: &str) -> Self {
+        let item = Item {
+            max_stack: 64,
+            max_damage: None,
+            worn: None,
+            tool: None,
+            food: None,
+            consumable: None,
+            use_remainder: None,
+            cooking_fuel: Some((time.to_owned(), speed.to_owned())),
+        };
+        Self {
+            items: HashMap::from([(name.to_owned(), item)]),
+        }
+    }
+
     fn lookup(&self, item: &str) -> Option<&Item> {
         match item.split_once(':') {
             Some(_) => self.items.get(item),
@@ -236,6 +264,7 @@ impl ItemTable {
                         food: None,
                         consumable: None,
                         use_remainder: None,
+                        cooking_fuel: None,
                     };
                     ((*name).to_owned(), item)
                 })
@@ -258,6 +287,7 @@ impl ItemTable {
                         food: None,
                         consumable: None,
                         use_remainder: None,
+                        cooking_fuel: None,
                     };
                     ((*name).to_owned(), item)
                 })
@@ -398,6 +428,10 @@ fn parse_item(text: &str) -> Option<Item> {
         .and_then(|r| r.get("id"))
         .and_then(serde_json::Value::as_str)
         .map(str::to_owned);
+    let cooking_fuel = components.get("minecraft:cooking_fuel").and_then(|fuel| {
+        let provider = |key| fuel.get(key)?.as_str().map(str::to_owned);
+        Some((provider("burn_time")?, provider("speed_multiplier")?))
+    });
     Some(Item {
         max_stack: u16::try_from(size).ok().filter(|size| *size > 0)?,
         max_damage,
@@ -406,6 +440,7 @@ fn parse_item(text: &str) -> Option<Item> {
         food,
         consumable,
         use_remainder,
+        cooking_fuel,
     })
 }
 

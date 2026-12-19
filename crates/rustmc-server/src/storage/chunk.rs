@@ -2,8 +2,9 @@
 //!
 //! Why: chunks must survive restarts, in a format vanilla tools can read.
 //! Done: block-state and biome palettes per section with packed long arrays,
-//! the column position, data version and status. Not done: block entities,
-//! scheduled ticks, light and heightmaps (left for the game to recompute, as
+//! the column position, data version, status, and scheduled ticks
+//! (`block_ticks`, `fluid_ticks`). Not done: block entities,
+//! light and heightmaps (left for the game to recompute, as
 //! `isLightOn = 0` tells vanilla); loading by vanilla itself is not verified.
 //!
 //! Facts observed in a 26.3 vanilla save (recorded in docs/PROVENANCE.md):
@@ -21,7 +22,7 @@ use crate::chunk_adapter::{
     OVERWORLD_MIN_Y, RegistryTables, SECTION_BIOME_CELLS, SECTION_CELLS, SECTION_HEIGHT, SECTIONS,
     ceillog2,
 };
-use crate::server::world::column::{Column, SectionCells};
+use crate::server::world::column::{Column, SavedTick, SectionCells};
 
 /// `DataVersion` of Java Edition 26.3 chunks.
 pub const DATA_VERSION: i32 = 5023;
@@ -173,6 +174,69 @@ fn container(palette: Tag, indices: &[usize], bits: usize) -> Tag {
     }
     compound(&pairs)
 }
+fn encode_ticks(ticks: &[SavedTick]) -> Tag {
+    Tag::List(
+        ticks
+            .iter()
+            .map(|tick| {
+                compound(&[
+                    ("i", Tag::String(tick.target.clone())),
+                    ("p", Tag::Int(tick.priority)),
+                    ("t", Tag::Int(tick.delay)),
+                    ("x", Tag::Int(tick.x)),
+                    ("y", Tag::Int(tick.y)),
+                    ("z", Tag::Int(tick.z)),
+                ])
+            })
+            .collect(),
+    )
+}
+
+fn decode_ticks(tag: &Tag, field: &'static str) -> Result<Vec<SavedTick>, ChunkError> {
+    let Some(raw) = tag.get(field) else {
+        return Ok(Vec::new());
+    };
+    let entries = raw.as_list().ok_or(ChunkError::Malformed(field))?;
+    entries
+        .iter()
+        .map(|entry| {
+            let target = entry
+                .get("i")
+                .and_then(Tag::as_str)
+                .ok_or(ChunkError::Malformed(field))?
+                .to_owned();
+            let priority = entry
+                .get("p")
+                .and_then(Tag::as_i32)
+                .ok_or(ChunkError::Malformed(field))?;
+            let delay = entry
+                .get("t")
+                .and_then(Tag::as_i32)
+                .ok_or(ChunkError::Malformed(field))?;
+            let x = entry
+                .get("x")
+                .and_then(Tag::as_i32)
+                .ok_or(ChunkError::Malformed(field))?;
+            let y = entry
+                .get("y")
+                .and_then(Tag::as_i32)
+                .ok_or(ChunkError::Malformed(field))?;
+            let z = entry
+                .get("z")
+                .and_then(Tag::as_i32)
+                .ok_or(ChunkError::Malformed(field))?;
+            Ok(SavedTick {
+                target,
+                x,
+                y,
+                z,
+                delay,
+                priority,
+            })
+        })
+        .collect()
+}
+
 /// Encodes a column as a chunk compound.
 pub fn encode(column: &Column, tables: &RegistryTables, game_time: i64) -> Result<Tag, ChunkError> {
     let biomes = column.biomes();
@@ -227,6 +291,8 @@ pub fn encode(column: &Column, tables: &RegistryTables, game_time: i64) -> Resul
         ("InhabitedTime", Tag::Long(0)),
         ("isLightOn", Tag::Byte(0)),
         ("sections", Tag::List(sections)),
+        ("block_ticks", encode_ticks(column.block_ticks())),
+        ("fluid_ticks", encode_ticks(column.fluid_ticks())),
     ]))
 }
 
@@ -316,6 +382,9 @@ pub fn decode(tag: &Tag, tables: &RegistryTables) -> Result<Column, ChunkError> 
         }
     }
     column.set_biomes(biomes);
+    let block_ticks = decode_ticks(tag, "block_ticks")?;
+    let fluid_ticks = decode_ticks(tag, "fluid_ticks")?;
+    column.set_ticks(block_ticks, fluid_ticks);
     Ok(column)
 }
 

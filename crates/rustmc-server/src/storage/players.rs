@@ -63,6 +63,9 @@ pub struct PlayerData {
     pub saturation: f32,
     pub exhaustion: f32,
     pub food_tick_timer: u32,
+    pub xp_level: u32,
+    pub xp_progress: f32,
+    pub xp_total: u32,
     pub inventory: PlayerInventory,
     /// Stacks to put back into their slots when saving.
     pub kept: Vec<KeptStack>,
@@ -83,6 +86,9 @@ impl PlayerData {
             saturation: START_SATURATION,
             exhaustion: 0.0,
             food_tick_timer: 0,
+            xp_level: 0,
+            xp_progress: 0.0,
+            xp_total: 0,
             inventory: PlayerInventory::new(),
             kept: Vec::new(),
         }
@@ -173,6 +179,21 @@ impl WorldFiles {
                     .min(FULL_FOOD),
                 None => fresh.food,
             },
+            xp_level: match tag.get("XpLevel") {
+                Some(level) => level
+                    .as_i32()
+                    .and_then(|level| u32::try_from(level).ok())
+                    .ok_or_else(|| malformed("XpLevel"))?,
+                None => 0,
+            },
+            xp_progress: optional("XpP", 0.0)?.clamp(0.0, 0.99999),
+            xp_total: match tag.get("XpTotal") {
+                Some(total) => total
+                    .as_i32()
+                    .and_then(|total| u32::try_from(total).ok())
+                    .ok_or_else(|| malformed("XpTotal"))?,
+                None => 0,
+            },
             fall_distance: match tag.get("fall_distance") {
                 Some(Tag::Double(distance)) if distance.is_finite() => distance.max(0.0),
                 Some(_) => return Err(malformed("fall_distance")),
@@ -209,11 +230,35 @@ impl WorldFiles {
     /// (experience, effects and so on) are kept; a damaged existing file is
     /// an error rather than being overwritten.
     pub fn save_player(&self, uuid: &[u8; 16], player: &PlayerData) -> Result<(), StorageError> {
+        let tag = self.player_file(uuid, player)?;
+        self.write_player_file(uuid, &tag)
+    }
+
+    /// Writes a whole player file, as [`Self::player_file`] made it.
+    pub fn write_player_file(&self, uuid: &[u8; 16], tag: &Tag) -> Result<(), StorageError> {
+        write_gzip_nbt(&self.player_path(uuid), tag)
+    }
+
+    /// The whole player file with `player`'s state in it, keeping what the
+    /// file already holds that RustMC does not model.
+    pub fn player_file(&self, uuid: &[u8; 16], player: &PlayerData) -> Result<Tag, StorageError> {
         let path = self.player_path(uuid);
-        let mut tags = match read_gzip_nbt(&path)? {
-            Some(Tag::Compound(tags)) => tags,
-            Some(_) => return Err(StorageError::Malformed(path, "player")),
-            None => BTreeMap::new(),
+        // A damaged file is replaced, as loading it started the player
+        // afresh; only a failure to read the disk stops the save.
+        let mut tags = match read_gzip_nbt(&path) {
+            Ok(Some(Tag::Compound(tags))) => tags,
+            Ok(_) | Err(StorageError::Malformed(..) | StorageError::Chunk(..)) => BTreeMap::new(),
+            Err(StorageError::Io(_, error))
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::InvalidData
+                        | std::io::ErrorKind::InvalidInput
+                        | std::io::ErrorKind::UnexpectedEof
+                ) =>
+            {
+                BTreeMap::new()
+            }
+            Err(error) => return Err(error),
         };
         let (inventory, worn) = stacks_to_store(player);
         // Other equipment a file may hold is kept.
@@ -247,6 +292,9 @@ impl WorldFiles {
             ("foodSaturationLevel", Tag::Float(player.saturation)),
             ("foodExhaustionLevel", Tag::Float(player.exhaustion)),
             ("foodTickTimer", Tag::Int(player.food_tick_timer as i32)),
+            ("XpLevel", Tag::Int(player.xp_level as i32)),
+            ("XpP", Tag::Float(player.xp_progress)),
+            ("XpTotal", Tag::Int(player.xp_total as i32)),
             (
                 "SelectedItemSlot",
                 Tag::Int(i32::from(player.inventory.held_slot())),
@@ -257,7 +305,7 @@ impl WorldFiles {
             return Err(StorageError::Malformed(path, "player"));
         };
         tags.extend(modelled);
-        write_gzip_nbt(&path, &Tag::Compound(tags))
+        Ok(Tag::Compound(tags))
     }
 }
 

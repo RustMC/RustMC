@@ -51,7 +51,7 @@ use crate::chunk_adapter::StateKind;
 use crate::java_packets::play::clientbound;
 use crate::java_wire::read_varint;
 use crate::net::framing::Packet;
-use crate::server::connection::{ConnectionId, Outgoing};
+use crate::server::connection::ConnectionId;
 use crate::storage::players::{FULL_FOOD, FULL_HEALTH};
 
 /// Upper bound on accumulated exhaustion (vanilla `40.0`).
@@ -287,24 +287,6 @@ impl Health {
 }
 
 impl Game {
-    /// Sends the current world difficulty to one player.
-    pub(super) fn send_difficulty(&self, id: ConnectionId) {
-        if let Some(player) = self.players.get(&id) {
-            player
-                .handle
-                .send(Outgoing::Packet(change_difficulty_packet(
-                    self.difficulty,
-                    false,
-                )));
-        }
-    }
-
-    /// Updates the world difficulty and notifies every connected player.
-    pub(super) fn set_difficulty(&mut self, difficulty: Difficulty) {
-        self.difficulty = difficulty;
-        self.broadcast(change_difficulty_packet(difficulty, false));
-    }
-
     /// Handles `serverbound::PLAYER_COMMAND` (packet 42: start/stop sprinting).
     pub(super) fn player_command(
         &mut self,

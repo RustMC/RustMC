@@ -23,8 +23,9 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use super::{
-    BookCloningRecipe, DyeRecipe, FireworkRocketRecipe, FireworkStarFadeRecipe, FireworkStarRecipe,
-    ImbueRecipe, Ingredient, Recipes, ResultSpec, ShapedRecipe, ShapelessRecipe, TransmuteRecipe,
+    BookCloningRecipe, BookEntry, BookTarget, DyeRecipe, FireworkRocketRecipe,
+    FireworkStarFadeRecipe, FireworkStarRecipe, ImbueRecipe, Ingredient, Recipes, ResultSpec,
+    ShapedRecipe, ShapelessRecipe, SmeltRecipe, TransmuteRecipe,
 };
 use crate::item::{
     DEFAULT_STEW_EFFECT_DURATION_TICKS, FireworkShape, ItemComponents, SuspiciousStewEffect,
@@ -185,7 +186,83 @@ impl Recipes {
                 self.dye_targets.insert(item.to_owned(), idx);
             }
         }
+
+        self.smelting_index = first_by_ingredient(&self.smelting);
+        self.blasting_index = first_by_ingredient(&self.blasting);
+        self.smoking_index = first_by_ingredient(&self.smoking);
+
+        // Build deterministic 1-based recipe book entries for shaped and shapeless
+        // crafting recipes, assigning compact 1-based group ids for shared groups.
+        self.book_entries.clear();
+        let mut group_ids: HashMap<&str, u32> = HashMap::new();
+        let mut next_group: u32 = 1;
+        let mut next_display: u32 = 1;
+        for (idx, recipe) in self.shaped.iter().enumerate() {
+            let group_id = match recipe.group.as_deref() {
+                Some(g) if !g.is_empty() => *group_ids.entry(g).or_insert_with(|| {
+                    let id = next_group;
+                    next_group += 1;
+                    id
+                }),
+                _ => 0,
+            };
+            self.book_entries.push(BookEntry {
+                display_id: next_display,
+                target: BookTarget::Shaped(idx),
+                category: recipe.category.clone(),
+                group_id,
+            });
+            next_display += 1;
+        }
+        for (idx, recipe) in self.shapeless.iter().enumerate() {
+            let group_id = match recipe.group.as_deref() {
+                Some(g) if !g.is_empty() => *group_ids.entry(g).or_insert_with(|| {
+                    let id = next_group;
+                    next_group += 1;
+                    id
+                }),
+                _ => 0,
+            };
+            self.book_entries.push(BookEntry {
+                display_id: next_display,
+                target: BookTarget::Shapeless(idx),
+                category: recipe.category.clone(),
+                group_id,
+            });
+            next_display += 1;
+        }
     }
+}
+
+/// For each ingredient item, the first recipe that takes it.
+fn first_by_ingredient(recipes: &[SmeltRecipe]) -> HashMap<String, usize> {
+    let mut index = HashMap::new();
+    for (idx, recipe) in recipes.iter().enumerate() {
+        for item in recipe.ingredient.iter() {
+            index.entry(item.to_owned()).or_insert(idx);
+        }
+    }
+    index
+}
+
+/// The `minecraft:recipe_book_category` entry of a crafting recipe. Recipe
+/// files name one of four crafting tabs, `misc` when left out; only
+/// `building` differs from its entry's name, `crafting_building_blocks`.
+pub(super) fn parse_crafting_category(value: &Value) -> String {
+    let tab = match value.get("category").and_then(Value::as_str) {
+        Some("building") => "building_blocks",
+        Some(tab @ ("redstone" | "equipment")) => tab,
+        _ => "misc",
+    };
+    format!("minecraft:crafting_{tab}")
+}
+
+fn parse_group(value: &Value) -> Option<String> {
+    value
+        .get("group")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
 }
 
 struct Loader {
@@ -282,11 +359,17 @@ impl Loader {
             | "minecraft:crafting_decorated_pot" => {
                 out.skipped_special.push(self.file.clone());
             }
-            // Non-crafting workstation recipes are outside crafting grid matching.
-            "minecraft:smelting"
-            | "minecraft:blasting"
-            | "minecraft:smoking"
-            | "minecraft:campfire_cooking"
+            "minecraft:smelting" => {
+                out.smelting.push(self.parse_smelt(name, value)?);
+            }
+            "minecraft:blasting" => {
+                out.blasting.push(self.parse_smelt(name, value)?);
+            }
+            "minecraft:smoking" => {
+                out.smoking.push(self.parse_smelt(name, value)?);
+            }
+            // Other workstation recipes are outside crafting/furnace matching.
+            "minecraft:campfire_cooking"
             | "minecraft:stonecutting"
             | "minecraft:smithing_transform"
             | "minecraft:smithing_trim" => {}
@@ -385,6 +468,8 @@ impl Loader {
             non_empty,
             cells,
             result,
+            category: parse_crafting_category(value),
+            group: parse_group(value),
         })
     }
 
@@ -414,6 +499,8 @@ impl Loader {
             name: _name.to_owned(),
             ingredients,
             result,
+            category: parse_crafting_category(value),
+            group: parse_group(value),
         })
     }
 
@@ -614,6 +701,34 @@ impl Loader {
         Ok(FireworkStarFadeRecipe { target, dye })
     }
 
+    fn parse_smelt(&mut self, name: &str, value: &Value) -> Result<SmeltRecipe, RecipeError> {
+        const DEFAULT_COOKING_TIME: u16 = 200;
+        let ingredient = self.parse_ingredient(
+            value
+                .get("ingredient")
+                .ok_or_else(|| self.invalid("smelting recipe without ingredient"))?,
+        )?;
+        let result = self.parse_result(
+            value
+                .get("result")
+                .ok_or_else(|| self.invalid("smelting recipe without result"))?,
+        )?;
+        let base_cooking_time = match value.get("cookingtime") {
+            None => DEFAULT_COOKING_TIME,
+            Some(v) => v
+                .as_u64()
+                .and_then(|n| u16::try_from(n).ok())
+                .filter(|n| *n > 0)
+                .ok_or_else(|| self.invalid("invalid smelting cookingtime"))?,
+        };
+        Ok(SmeltRecipe {
+            name: name.to_owned(),
+            ingredient,
+            result_id: result.id,
+            base_cooking_time,
+        })
+    }
+
     fn parse_book_cloning(&mut self, value: &Value) -> Result<BookCloningRecipe, RecipeError> {
         let source = self.parse_ingredient(
             value
@@ -689,8 +804,14 @@ impl Loader {
 
     fn parse_ingredient(&mut self, value: &Value) -> Result<Ingredient, RecipeError> {
         let mut items = BTreeSet::new();
+        let mut tag = None;
         match value {
-            Value::String(name) => self.add_item(name, &mut items, 0)?,
+            Value::String(name) => {
+                if let Some(stripped) = name.strip_prefix('#') {
+                    tag = Some(stripped.to_owned());
+                }
+                self.add_item(name, &mut items, 0)?;
+            }
             Value::Array(list) => {
                 for entry in list {
                     let name = entry
@@ -704,7 +825,7 @@ impl Loader {
         if items.is_empty() {
             return Err(self.invalid("ingredient resolves to no items"));
         }
-        Ok(Ingredient { items })
+        Ok(Ingredient { items, tag })
     }
 
     fn add_item(
