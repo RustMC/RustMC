@@ -189,16 +189,6 @@ impl Game {
         pos: (i32, i32, i32),
         state: u32,
     ) {
-        let Some(loot) = &self.loot else {
-            return;
-        };
-        let Some(key) = self.source.tables.state_name(state) else {
-            return;
-        };
-        let (block, properties) = parse_state(key);
-        let Some(table) = loot.block(&block) else {
-            return;
-        };
         let tool = self
             .players
             .get(&breaker)
@@ -209,6 +199,30 @@ impl Game {
                     stack.components().enchantments().clone(),
                 )
             });
+        self.drop_block_loot_with_tool(pos, state, tool);
+    }
+
+    /// Rolls the loot of a block washed away or broken without a tool and drops it.
+    pub(super) fn drop_block_loot_without_tool(&mut self, pos: (i32, i32, i32), state: u32) {
+        self.drop_block_loot_with_tool(pos, state, None);
+    }
+
+    fn drop_block_loot_with_tool(
+        &mut self,
+        pos: (i32, i32, i32),
+        state: u32,
+        tool: Option<(String, std::collections::BTreeMap<String, u8>)>,
+    ) {
+        let Some(loot) = &self.loot else {
+            return;
+        };
+        let Some(key) = self.source.tables.state_name(state) else {
+            return;
+        };
+        let (block, properties) = parse_state(key);
+        let Some(table) = loot.block(&block) else {
+            return;
+        };
         let tables = Arc::clone(&self.source.tables);
         let store = &self.store;
         let neighbour = |(dx, dy, dz): (i32, i32, i32)| {
@@ -247,6 +261,18 @@ impl Game {
             f64::from(z) + 0.5 + spread(POP_SPREAD),
         ];
         let velocity = [spread(POP_SIDEWAYS), POP_SPEED, spread(POP_SIDEWAYS)];
+        self.add_item(stack, position, velocity, PICKUP_DELAY_TICKS);
+    }
+
+    /// Spawns a dropped item at `position` (such as mob death loot) with a small
+    /// random upward pop velocity.
+    pub(super) fn spawn_entity_drop(&mut self, stack: ItemStack, position: [f64; 3]) {
+        let mut random = || self.random.next_double();
+        let velocity = [
+            (random() - 0.5) * 2.0 * POP_SIDEWAYS,
+            POP_SPEED,
+            (random() - 0.5) * 2.0 * POP_SIDEWAYS,
+        ];
         self.add_item(stack, position, velocity, PICKUP_DELAY_TICKS);
     }
 

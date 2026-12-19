@@ -1,10 +1,19 @@
 //! End-to-end tests of the playable server over real loopback sockets, with
 //! a minimal client written from the same protocol facts.
 
+mod animals;
 mod appearance;
+mod chests;
+mod crafting_table;
+mod fluids;
+mod furnaces;
 mod inventory;
+mod monsters;
+mod placement;
 mod speed;
+mod ticks;
 mod use_block;
+mod xp;
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
@@ -112,6 +121,16 @@ impl Drop for TestServer {
             let _ = thread.join();
         }
     }
+}
+
+/// Multiplier for the fixed waits in the end-to-end tests. Slow CI runners
+/// set `RUSTMC_TEST_TIME_SCALE` (3 on macOS); it is 1 everywhere else.
+fn time_scale() -> f64 {
+    std::env::var("RUSTMC_TEST_TIME_SCALE")
+        .ok()
+        .and_then(|value| value.parse::<f64>().ok())
+        .filter(|scale| scale.is_finite() && *scale >= 1.0)
+        .unwrap_or(1.0)
 }
 
 fn temp_dir() -> std::path::PathBuf {
@@ -540,8 +559,11 @@ fn players_and_journaled_edits_survive_a_restart() {
         turned.extend(5.0f32.to_be_bytes());
         turned.push(1);
         client.send(play::serverbound::MOVE_PLAYER_ROT, &turned);
-        // A status ping completes only after the game loop handled the move.
-        wait_for_online(server.address, 1);
+        // The reply to a command comes only after the game loop handled the
+        // moves sent before it; hanging up earlier could lose them, because
+        // closing with unread data resets the connection.
+        run_command(&mut client, "version");
+        while !next_message(&mut client).starts_with("RustMC") {}
         drop(client);
         wait_for_online(server.address, 0);
     }

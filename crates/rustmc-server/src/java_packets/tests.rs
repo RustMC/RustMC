@@ -405,6 +405,12 @@ fn every_packet_id_matches_the_official_report() {
         (
             "play",
             "clientbound",
+            "minecraft:block_event",
+            play::clientbound::BLOCK_EVENT,
+        ),
+        (
+            "play",
+            "clientbound",
             "minecraft:block_update",
             play::clientbound::BLOCK_UPDATE,
         ),
@@ -465,6 +471,12 @@ fn every_packet_id_matches_the_official_report() {
         (
             "play",
             "clientbound",
+            "minecraft:level_event",
+            play::clientbound::LEVEL_EVENT,
+        ),
+        (
+            "play",
+            "clientbound",
             "minecraft:login",
             play::clientbound::LOGIN,
         ),
@@ -485,6 +497,36 @@ fn every_packet_id_matches_the_official_report() {
             "clientbound",
             "minecraft:set_chunk_cache_center",
             play::clientbound::SET_CHUNK_CACHE_CENTER,
+        ),
+        (
+            "play",
+            "clientbound",
+            "minecraft:set_experience",
+            play::clientbound::SET_EXPERIENCE,
+        ),
+        (
+            "play",
+            "clientbound",
+            "minecraft:change_difficulty",
+            play::clientbound::CHANGE_DIFFICULTY,
+        ),
+        (
+            "play",
+            "clientbound",
+            "minecraft:explode",
+            play::clientbound::EXPLODE,
+        ),
+        (
+            "play",
+            "clientbound",
+            "minecraft:set_entity_motion",
+            play::clientbound::SET_ENTITY_MOTION,
+        ),
+        (
+            "play",
+            "clientbound",
+            "minecraft:set_equipment",
+            play::clientbound::SET_EQUIPMENT,
         ),
         (
             "play",
@@ -531,14 +573,50 @@ fn every_packet_id_matches_the_official_report() {
         (
             "play",
             "clientbound",
+            "minecraft:container_close",
+            play::clientbound::CONTAINER_CLOSE,
+        ),
+        (
+            "play",
+            "clientbound",
             "minecraft:container_set_content",
             play::clientbound::CONTAINER_SET_CONTENT,
         ),
         (
             "play",
             "clientbound",
+            "minecraft:open_screen",
+            play::clientbound::OPEN_SCREEN,
+        ),
+        (
+            "play",
+            "clientbound",
             "minecraft:set_held_slot",
             play::clientbound::SET_HELD_SLOT,
+        ),
+        (
+            "play",
+            "serverbound",
+            "minecraft:place_recipe",
+            play::serverbound::PLACE_RECIPE,
+        ),
+        (
+            "play",
+            "serverbound",
+            "minecraft:recipe_book_change_settings",
+            play::serverbound::RECIPE_BOOK_CHANGE_SETTINGS,
+        ),
+        (
+            "play",
+            "serverbound",
+            "minecraft:recipe_book_seen_recipe",
+            play::serverbound::RECIPE_BOOK_SEEN_RECIPE,
+        ),
+        (
+            "play",
+            "clientbound",
+            "minecraft:place_ghost_recipe",
+            play::clientbound::PLACE_GHOST_RECIPE,
         ),
         (
             "play",
@@ -557,6 +635,30 @@ fn every_packet_id_matches_the_official_report() {
             "clientbound",
             "minecraft:update_recipes",
             play::clientbound::UPDATE_RECIPES,
+        ),
+        (
+            "play",
+            "serverbound",
+            "minecraft:attack",
+            play::serverbound::ATTACK,
+        ),
+        (
+            "play",
+            "serverbound",
+            "minecraft:interact",
+            play::serverbound::INTERACT,
+        ),
+        (
+            "play",
+            "clientbound",
+            "minecraft:damage_event",
+            play::clientbound::DAMAGE_EVENT,
+        ),
+        (
+            "play",
+            "clientbound",
+            "minecraft:hurt_animation",
+            play::clientbound::HURT_ANIMATION,
         ),
     ];
     let mismatches: Vec<String> = ids

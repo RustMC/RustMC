@@ -49,18 +49,26 @@ pub const VOID_INTERVAL_TICKS: u64 = 10;
 pub const ACTION_RESPAWN: u32 = 0;
 
 /// What killed a player, for the death message.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Cause {
     Fall,
     Void,
+    Mob(&'static str),
+    Arrow(&'static str),
+    Explosion(&'static str),
+    Player(String),
 }
 
 impl Cause {
     /// Vanilla's English death message.
-    fn message(self, name: &str) -> String {
+    fn message(&self, name: &str) -> String {
         match self {
             Self::Fall => format!("{name} fell from a high place"),
             Self::Void => format!("{name} fell out of the world"),
+            Self::Mob(mob) => format!("{name} was slain by {mob}"),
+            Self::Arrow(mob) => format!("{name} was shot by {mob}"),
+            Self::Explosion(mob) => format!("{name} was blown up by {mob}"),
+            Self::Player(other) => format!("{name} was slain by {other}"),
         }
     }
 }
@@ -181,6 +189,9 @@ impl Game {
     }
 
     fn die(&mut self, id: ConnectionId, cause: Cause) {
+        if !self.close_open_window(id, true) {
+            self.put_held_back(id);
+        }
         let Some(player) = self.players.get_mut(&id) else {
             return;
         };
@@ -210,7 +221,13 @@ impl Game {
         player.sync_changed_slots(&before, &self.ids, &self.dynamic_ids);
         let at = player.position;
         let entity_id = player.entity_id;
+        let drop_xp = player.xp.death_drop_xp();
+        player.xp.reset();
+        player.handle.send(Outgoing::Packet(player.xp.packet()));
         self.send_inventory(id);
+        if drop_xp > 0 {
+            self.spawn_xp_orbs([at[0], at[1] + 0.5, at[2]], drop_xp);
+        }
         for stack in carried {
             self.spawn_item(
                 stack,
@@ -300,6 +317,7 @@ impl Game {
         // Respawn resets the client's attributes and inventory.
         self.send_speed(id);
         self.send_inventory(id);
+        self.send_experience(id);
     }
 
     /// Per-tick health: regeneration and the void.
@@ -307,6 +325,7 @@ impl Game {
         let void = f64::from(MIN_Y) - VOID_DEPTH;
         let mut hurt = Vec::new();
         for (id, player) in &mut self.players {
+            player.hurt_ticks = player.hurt_ticks.saturating_sub(1);
             if player.health.dead {
                 continue;
             }
