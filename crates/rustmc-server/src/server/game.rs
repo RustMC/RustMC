@@ -21,11 +21,14 @@ mod command_tree;
 mod commands;
 mod crafting;
 mod crafting_table;
+mod digging;
 mod drops;
+mod eating;
 mod falling;
 mod fluids;
 mod furnaces;
 mod health;
+mod hunger;
 mod inventory;
 mod later;
 mod monsters;
@@ -39,6 +42,7 @@ mod use_block;
 mod windows;
 mod xp;
 
+pub use hunger::Difficulty;
 pub use players::PLAYER_ENTITY_TYPE;
 pub use speed::NORMAL_SPEED;
 mod persist;
@@ -122,6 +126,8 @@ struct Player {
     flying: bool,
     /// Sneaking now, as the client last reported via `Player Input`.
     sneaking: bool,
+    /// Sprinting now, as reported via `Player Command` (cleared at food <= 6).
+    sprinting: bool,
     /// Walking and flying speed, as a multiple of the normal one.
     speed: f32,
     inventory: PlayerInventory,
@@ -148,6 +154,10 @@ struct Player {
     xp: xp::PlayerXp,
     /// Creative-mode drop spam counter (decreases by 1 per tick).
     creative_drop_spam: u32,
+    /// Active Survival block-breaking state.
+    digging: Option<digging::ActiveDig>,
+    /// Active eating or drinking state.
+    consuming: Option<eating::ActiveConsume>,
 }
 
 /// The world-owning game loop.
@@ -189,7 +199,6 @@ pub struct Game {
     xp_orb_entity_type: Option<u32>,
     animal_types: animals::AnimalTypeIds,
     monster_types: monsters::MonsterTypeIds,
-    difficulty: combat::Difficulty,
     random: RandomSource,
     players: HashMap<ConnectionId, Player>,
     next_entity_id: i32,
@@ -198,6 +207,7 @@ pub struct Game {
     seed: i64,
     tick: u64,
     day_time: u64,
+    difficulty: hunger::Difficulty,
 }
 
 /// The world a game loop starts with: where columns come from, the columns
@@ -252,6 +262,7 @@ impl Game {
         let spawn = simple_spawn(&source);
         let dynamic_ids = DynamicRegistryIds::from_manifest(&manifest);
         let player_entity_type = ids.entity_type_id(players::PLAYER_ENTITY_TYPE);
+        let difficulty = config.difficulty;
         let animal_types = animals::AnimalTypeIds::from_ids(&ids);
         let monster_types = monsters::MonsterTypeIds::from_ids(&ids);
         let mut game = Self {
@@ -279,7 +290,7 @@ impl Game {
             xp_orb_entity_type: ids.entity_type_id(xp::XP_ORB_ENTITY_TYPE),
             animal_types,
             monster_types,
-            difficulty: combat::Difficulty::Normal,
+            difficulty,
             random: RandomSource::from_world_seed(level.seed as u64),
             ids,
             dynamic_ids,
@@ -462,6 +473,7 @@ impl Game {
                 game_mode: data.game_mode,
                 flying: data.flying,
                 sneaking: false,
+                sprinting: false,
                 speed: NORMAL_SPEED,
                 health: health::Health::restored(&data, position[1]),
                 hurt_ticks: 0,
@@ -479,6 +491,8 @@ impl Game {
                 moved: false,
                 seen: HashSet::new(),
                 creative_drop_spam: 0,
+                digging: None,
+                consuming: None,
             },
         );
         self.online.store(self.players.len(), Ordering::Relaxed);
@@ -497,6 +511,7 @@ impl Game {
             serverbound::SET_CREATIVE_MODE_SLOT => Some(self.creative_slot(id, body)),
             serverbound::SET_CARRIED_ITEM => Some(self.carried_item(id, body)),
             serverbound::PLAYER_ACTION => Some(self.player_action(id, body)),
+            serverbound::PLAYER_COMMAND => Some(self.player_command(id, body)),
             serverbound::PLAYER_INPUT => Some(self.player_input(id, body)),
             serverbound::USE_ITEM_ON => Some(self.use_item_on(id, body)),
             serverbound::MOVE_PLAYER_POS
@@ -612,6 +627,8 @@ impl Game {
             self.remove_player(id, text);
         }
         self.track_players();
+        self.tick_digging();
+        self.tick_consuming();
         self.tick_scheduled();
         self.tick_falling();
         self.tick_drops();
@@ -658,6 +675,8 @@ impl Game {
     /// their inventory, journals and then writes their file, and tells the
     /// others. Every way of leaving goes through here.
     fn take_leaving_player(&mut self, id: ConnectionId) -> Option<Player> {
+        self.cancel_dig(id);
+        self.cancel_consuming(id);
         if !self.close_open_window(id, false) {
             self.put_held_back(id);
         }

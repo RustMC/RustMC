@@ -111,6 +111,7 @@ pub mod play {
     pub mod clientbound {
         pub const ADD_ENTITY: u32 = 1;
         pub const BLOCK_CHANGED_ACK: u32 = 4;
+        pub const BLOCK_DESTRUCTION: u32 = 5;
         pub const BLOCK_EVENT: u32 = 7;
         pub const BLOCK_UPDATE: u32 = 8;
         pub const CHANGE_DIFFICULTY: u32 = 10;

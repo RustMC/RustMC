@@ -61,6 +61,8 @@ pub struct PlayerData {
     pub health: f32,
     pub food: u32,
     pub saturation: f32,
+    pub exhaustion: f32,
+    pub food_tick_timer: u32,
     pub xp_level: u32,
     pub xp_progress: f32,
     pub xp_total: u32,
@@ -82,6 +84,8 @@ impl PlayerData {
             health: FULL_HEALTH,
             food: FULL_FOOD,
             saturation: START_SATURATION,
+            exhaustion: 0.0,
+            food_tick_timer: 0,
             xp_level: 0,
             xp_progress: 0.0,
             xp_total: 0,
@@ -159,6 +163,14 @@ impl WorldFiles {
             health: optional("Health", fresh.health)?.clamp(0.0, FULL_HEALTH),
             saturation: optional("foodSaturationLevel", fresh.saturation)?
                 .clamp(0.0, FULL_FOOD as f32),
+            exhaustion: optional("foodExhaustionLevel", fresh.exhaustion)?.clamp(0.0, 40.0),
+            food_tick_timer: match tag.get("foodTickTimer") {
+                Some(timer) => timer
+                    .as_i32()
+                    .and_then(|t| u32::try_from(t).ok())
+                    .ok_or_else(|| malformed("foodTickTimer"))?,
+                None => fresh.food_tick_timer,
+            },
             food: match tag.get("foodLevel") {
                 Some(level) => level
                     .as_i32()
@@ -278,6 +290,8 @@ impl WorldFiles {
             ("Health", Tag::Float(player.health)),
             ("foodLevel", Tag::Int(player.food as i32)),
             ("foodSaturationLevel", Tag::Float(player.saturation)),
+            ("foodExhaustionLevel", Tag::Float(player.exhaustion)),
+            ("foodTickTimer", Tag::Int(player.food_tick_timer as i32)),
             ("XpLevel", Tag::Int(player.xp_level as i32)),
             ("XpP", Tag::Float(player.xp_progress)),
             ("XpTotal", Tag::Int(player.xp_total as i32)),

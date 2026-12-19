@@ -402,6 +402,7 @@ impl Game {
             return Ok(());
         };
         let Some(worn) = self.items.worn(stack.item()).filter(|worn| worn.by_use) else {
+            let _ = self.try_start_consuming(id, hand as u8, slot, &stack);
             return Ok(());
         };
         let place = match worn.slot {

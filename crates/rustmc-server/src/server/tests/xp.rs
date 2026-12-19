@@ -137,6 +137,7 @@ fn collect_for(client: &mut Client, duration: Duration) -> Vec<Packet> {
         .set_read_timeout(Some(Duration::from_millis(30)));
     while std::time::Instant::now() < deadline {
         if let Some(packet) = client.try_recv() {
+            answer_like_a_client(client, &packet);
             out.push(packet);
         }
     }

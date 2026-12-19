@@ -91,13 +91,16 @@ impl Game {
                 count,
             } => self.give(sender, &targets, &item, count),
             Command::Time(action) => Ok(self.time(action)),
-            Command::Difficulty(level) => Ok(match level {
-                None => format!("The difficulty is {}", self.difficulty.name()),
-                Some(d) => {
-                    self.set_difficulty(d);
-                    format!("The difficulty has been set to {}", d.name())
-                }
-            }),
+            Command::Difficulty(None) => {
+                Ok(format!("The difficulty is {}", self.difficulty.title()))
+            }
+            Command::Difficulty(Some(difficulty)) => {
+                self.set_difficulty(difficulty);
+                Ok(format!(
+                    "The difficulty has been set to {}",
+                    difficulty.title()
+                ))
+            }
             Command::Summon { entity, position } => self.summon(sender, &entity, position.as_ref()),
             Command::Kick { target, reason } => {
                 let targets = self.resolve_targets(sender, &target)?;

@@ -41,45 +41,8 @@ pub const PLAYER_HURT_IMMUNITY_TICKS: u32 = 10;
 const PVP_KNOCKBACK_HORIZ: f64 = 0.4;
 const PVP_KNOCKBACK_VERT: f64 = 0.35;
 
-/// World difficulty level matching vanilla wire values (`0..=3`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[repr(u8)]
-pub enum Difficulty {
-    Peaceful = 0,
-    Easy = 1,
-    #[default]
-    Normal = 2,
-    Hard = 3,
-}
-
-impl Difficulty {
-    pub fn parse(text: &str) -> Option<Self> {
-        match text.to_ascii_lowercase().as_str() {
-            "peaceful" | "0" => Some(Self::Peaceful),
-            "easy" | "1" => Some(Self::Easy),
-            "normal" | "2" => Some(Self::Normal),
-            "hard" | "3" => Some(Self::Hard),
-            _ => None,
-        }
-    }
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Peaceful => "Peaceful",
-            Self::Easy => "Easy",
-            Self::Normal => "Normal",
-            Self::Hard => "Hard",
-        }
-    }
-
-    /// Encodes clientbound `Change Difficulty` (packet `10`): `difficulty: u8`, `locked: bool`.
-    pub fn packet(self) -> Packet {
-        Packet {
-            id: clientbound::CHANGE_DIFFICULTY,
-            body: vec![self as u8, 0],
-        }
-    }
-}
+/// World difficulty; one type shared with hunger, read from `server.properties`.
+pub use super::hunger::Difficulty;
 
 /// Returns `(defense_points, armor_toughness)` for one armor piece.
 pub fn armor_piece_stats(item: &str) -> (f32, f32) {
@@ -161,14 +124,17 @@ impl Game {
         if let Some(player) = self.players.get(&id) {
             player
                 .handle
-                .send(Outgoing::Packet(self.difficulty.packet()));
+                .send(Outgoing::Packet(super::hunger::change_difficulty_packet(
+                    self.difficulty,
+                    false,
+                )));
         }
     }
 
     /// Changes world difficulty, notifies all players, and despawns hostiles on Peaceful.
     pub(super) fn set_difficulty(&mut self, difficulty: Difficulty) {
         self.difficulty = difficulty;
-        self.broadcast(difficulty.packet());
+        self.broadcast(super::hunger::change_difficulty_packet(difficulty, false));
         if difficulty == Difficulty::Peaceful {
             self.despawn_all_monsters();
         }
@@ -364,7 +330,13 @@ mod tests {
         assert!((iron - 1.92).abs() < 1e-4, "got {iron}");
 
         // Verified live on Official 26.3: Normal difficulty packet is `02 00`.
-        assert_eq!(Difficulty::Normal.packet().body, vec![0x02, 0x00]);
-        assert_eq!(Difficulty::Peaceful.packet().body, vec![0x00, 0x00]);
+        assert_eq!(
+            super::super::hunger::change_difficulty_packet(Difficulty::Normal, false).body,
+            vec![0x02, 0x00]
+        );
+        assert_eq!(
+            super::super::hunger::change_difficulty_packet(Difficulty::Peaceful, false).body,
+            vec![0x00, 0x00]
+        );
     }
 }

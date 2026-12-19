@@ -11,6 +11,7 @@
 //! Sources: minecraft.wiki `Commands` and the page of each command (syntax
 //! and required permission level), `Permission level`.
 
+use super::hunger::Difficulty;
 use super::speed::SPEED_RANGE;
 use crate::commands::{
     Coordinates3, GameMode as ModeName, MAX_GIVE_COUNT, TICKS_PER_DAY, TIME_DAY, TIME_MIDNIGHT,
@@ -67,7 +68,7 @@ pub enum Command {
         count: u32,
     },
     Time(TimeAction),
-    Difficulty(Option<super::combat::Difficulty>),
+    Difficulty(Option<Difficulty>),
     Summon {
         entity: String,
         position: Option<Coordinates3>,
@@ -120,7 +121,7 @@ pub const COMMANDS: [(&str, u8, &str); 15] = [
         2,
         "/time set|add <time> | /time query daytime|gametime|day",
     ),
-    ("difficulty", 2, "/difficulty [peaceful|easy|normal|hard]"),
+    ("difficulty", 2, "/difficulty [<peaceful|easy|normal|hard>]"),
     ("summon", 2, "/summon <entity> [<x> <y> <z>]"),
     ("kick", 3, "/kick <target> [<reason>]"),
     ("op", 3, "/op <player>"),
@@ -205,9 +206,9 @@ pub fn parse(input: &str) -> Result<Command, String> {
             _ => return Err(usage()),
         })),
         ("difficulty", []) => Command::Difficulty(None),
-        ("difficulty", [level]) => Command::Difficulty(Some(
-            super::combat::Difficulty::parse(level).ok_or_else(usage)?,
-        )),
+        ("difficulty", [value]) => {
+            Command::Difficulty(Some(Difficulty::parse(value).ok_or_else(usage)?))
+        }
         ("summon", [entity]) => Command::Summon {
             entity: normalize_id(entity),
             position: None,
