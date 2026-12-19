@@ -131,7 +131,7 @@ fn start_xp_server(dir: &std::path::Path, base_y: i32) -> TestServer {
 
 fn collect_for(client: &mut Client, duration: Duration) -> Vec<Packet> {
     let mut out = Vec::new();
-    let deadline = std::time::Instant::now() + duration;
+    let deadline = std::time::Instant::now() + duration.mul_f64(time_scale());
     let _ = client
         .stream
         .set_read_timeout(Some(Duration::from_millis(30)));

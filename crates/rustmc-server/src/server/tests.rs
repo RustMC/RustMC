@@ -122,6 +122,16 @@ impl Drop for TestServer {
     }
 }
 
+/// Multiplier for the fixed waits in the end-to-end tests. Slow CI runners
+/// set `RUSTMC_TEST_TIME_SCALE` (3 on macOS); it is 1 everywhere else.
+fn time_scale() -> f64 {
+    std::env::var("RUSTMC_TEST_TIME_SCALE")
+        .ok()
+        .and_then(|value| value.parse::<f64>().ok())
+        .filter(|scale| scale.is_finite() && *scale >= 1.0)
+        .unwrap_or(1.0)
+}
+
 fn temp_dir() -> std::path::PathBuf {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let dir = std::env::temp_dir().join(format!(
