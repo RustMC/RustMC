@@ -1,6 +1,6 @@
 # Start a RustMC server
 
-RustMC 0.2.0 is for **Minecraft Java Edition 26.3**. It is an early version: do
+RustMC 0.2.1 is for **Minecraft Java Edition 26.3**. It is an early version: do
 not use it for a world you care about. What works and what is missing is in
 [STAGE.md](STAGE.md).
 
