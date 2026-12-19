@@ -185,6 +185,33 @@ fn start_animal_server(dir: &std::path::Path, base_y: i32) -> TestServer {
     }
 }
 
+/// The last position `eid` was synced to in `pkts`, if any.
+fn last_position(pkts: &[Packet], eid: i32) -> Option<[f64; 3]> {
+    pkts.iter()
+        .filter(|p| p.id == play::clientbound::ENTITY_POSITION_SYNC)
+        .filter_map(|p| {
+            let (id, n1) = read_varint(&p.body).ok()??;
+            let (_path, n2) = read_varint(&p.body[n1..]).ok()??;
+            let off = n1 + n2;
+            let axis = |i: usize| {
+                p.body
+                    .get(off + i * 8..off + i * 8 + 8)
+                    .and_then(|b| b.try_into().ok())
+                    .map(f64::from_be_bytes)
+            };
+            (id as i32 == eid).then(|| Some([axis(0)?, axis(1)?, axis(2)?]))?
+        })
+        .next_back()
+}
+
+/// Teleports the test player next to `eid`'s last known position, so an
+/// animal that wandered or fled stays within reach.
+fn stand_next_to(client: &mut Client, pkts: &[Packet], eid: i32) {
+    if let Some([x, y, z]) = last_position(pkts, eid) {
+        send_command(client, &format!("tp {x:.2} {y:.2} {:.2}", z + 1.5));
+    }
+}
+
 fn collect_for(client: &mut Client, duration: Duration) -> Vec<Packet> {
     let mut out = Vec::new();
     let deadline = std::time::Instant::now() + duration.mul_f64(time_scale());
@@ -360,12 +387,20 @@ fn cow_walks_follows_wheat_breeds_milks_and_drops_loot() {
 
     // 3. Milk adult cow `a_eid` with bucket (slot 1) -> receives milk_bucket + milk sound!
     send_held(&mut client, 1);
-    send_interact(&mut client, a_eid, 0);
-    let pkts = collect_for(&mut client, Duration::from_millis(300));
-    let got_milk_sound = pkts.iter().any(|p| {
+    let is_milk_sound = |p: &Packet| {
         p.id == play::clientbound::SOUND
             && read_varint(&p.body).ok().flatten().map(|(id, _)| id) == Some(449 + 1)
-    });
+    };
+    let mut seen = pkts;
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    let mut got_milk_sound = false;
+    while !got_milk_sound && std::time::Instant::now() < deadline {
+        stand_next_to(&mut client, &seen, a_eid);
+        send_interact(&mut client, a_eid, 0);
+        let got = collect_for(&mut client, Duration::from_millis(300));
+        got_milk_sound = got.iter().any(is_milk_sound);
+        seen.extend(got);
+    }
     assert!(
         got_milk_sound,
         "milking adult cow should play entity.cow.milk"
@@ -388,31 +423,9 @@ fn cow_walks_follows_wheat_breeds_milks_and_drops_loot() {
     let deadline = std::time::Instant::now() + Duration::from_secs(10);
     let mut pkts2 = Vec::new();
     // A hit cow panics and runs; follow it so it stays within attack reach.
-    let last_seen = |pkts: &[Packet]| {
-        pkts.iter()
-            .filter(|p| p.id == play::clientbound::ENTITY_POSITION_SYNC)
-            .filter_map(|p| {
-                let (eid, n1) = read_varint(&p.body).ok()??;
-                let (_path, n2) = read_varint(&p.body[n1..]).ok()??;
-                let off = n1 + n2;
-                let axis = |i: usize| {
-                    p.body
-                        .get(off + i * 8..off + i * 8 + 8)
-                        .and_then(|b| b.try_into().ok())
-                        .map(f64::from_be_bytes)
-                };
-                (eid as i32 == a_eid).then(|| Some([axis(0)?, axis(1)?, axis(2)?]))?
-            })
-            .next_back()
-    };
     while !pkts2.iter().any(is_death) && std::time::Instant::now() < deadline {
-        if let Some([x, y, z]) = last_seen(&pkts1)
-            .into_iter()
-            .chain(last_seen(&pkts2))
-            .next_back()
-        {
-            send_command(&mut client, &format!("tp {x:.2} {y:.2} {:.2}", z + 1.5));
-        }
+        let recent: Vec<Packet> = pkts1.iter().chain(pkts2.iter()).cloned().collect();
+        stand_next_to(&mut client, &recent, a_eid);
         send_attack(&mut client, a_eid);
         pkts2.extend(collect_for(&mut client, Duration::from_millis(600)));
     }
