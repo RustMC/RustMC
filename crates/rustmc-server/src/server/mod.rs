@@ -15,6 +15,7 @@ pub mod launch;
 pub mod listener;
 pub mod log;
 pub mod ops;
+pub mod placement;
 pub mod world;
 
 use std::fmt;
@@ -33,6 +34,7 @@ use world::workers::{ChunkWorkers, ColumnSource};
 
 use crate::chunk_adapter::RegistryTables;
 use crate::protocol::ids::ProtocolIds;
+use crate::storage::container_journal::ContainerJournal;
 use crate::storage::journal::Journal;
 use crate::storage::world_files::{LevelData, StorageError, WorldFiles};
 use crate::world::Generator;
@@ -113,6 +115,10 @@ pub fn run(
     files.save_level(&level).map_err(ServerError::Storage)?;
     let (journal, replay) = Journal::open(&files.journal_path())
         .map_err(|error| ServerError::Storage(StorageError::Io(files.journal_path(), error)))?;
+    let (container_journal, container_replay) =
+        ContainerJournal::open(&files.container_journal_path()).map_err(|error| {
+            ServerError::Storage(StorageError::Io(files.container_journal_path(), error))
+        })?;
     // The generator hashes the signed seed's bits.
     let generator = Generator::new(level.seed as u64);
     let source = Arc::new(ColumnSource {
@@ -169,8 +175,33 @@ pub fn run(
         );
         None
     };
+    let mut recipes = recipes;
+    if let Some(recipes) = recipes.as_mut() {
+        if config
+            .loot_data
+            .join("minecraft")
+            .join("context_int_provider")
+            .is_dir()
+        {
+            recipes.fuels = crate::recipes::fuels::FuelTable::load(&config.loot_data, &items)
+                .map_err(|error| ServerError::Registry(error.to_string()))?;
+        } else {
+            log::event(
+                "fuels_missing",
+                &[
+                    ("path", &config.loot_data.display()),
+                    ("effect", &"nothing burns in furnaces"),
+                ],
+            );
+        }
+    }
     let ops =
         ops::Ops::load(&config.ops_file).map_err(|error| ServerError::Ops(error.to_string()))?;
+    let tags_root = config.loot_data.parent().unwrap_or(&config.worldgen_data);
+    let block_tags = match crate::vanilla::feature::BlockTags::load(tags_root) {
+        Ok(tags) if !tags.is_empty() => tags,
+        _ => crate::vanilla::feature::BlockTags::load(&config.worldgen_data).unwrap_or_default(),
+    };
     let key = Arc::new(ServerKey::generate().map_err(ServerError::Key)?);
     let verifier =
         verifier.unwrap_or_else(|| Arc::new(HttpSessionServer::new(&config.session_server)));
@@ -235,17 +266,19 @@ pub fn run(
             source,
             store,
             journal,
+            container_journal,
             level,
         },
         game::Rules {
             ops,
             items,
             loot,
+            block_tags,
             recipes,
         },
         ids,
     );
-    game.recover(&replay, &queue)
+    game.recover(&replay, &container_replay, &queue)
         .map_err(ServerError::Storage)?;
     game.run(&queue, &shutdown);
     let result = accept

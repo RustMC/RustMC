@@ -90,15 +90,30 @@ fn missing_files_read_as_empty_and_damaged_ones_are_errors() {
 }
 
 #[test]
-fn chunks_beyond_255_sectors_are_refused() {
+fn chunks_beyond_255_sectors_go_to_their_mcc_file_and_back() {
     let dir = TempDir::new();
     let path = dir.0.join("r.0.0.mca");
-    let huge = StoredChunk {
-        compression: ZLIB,
-        payload: vec![0; MAX_CHUNK_SECTORS * SECTOR],
-    };
-    assert!(save_chunks(&path, BTreeMap::from([((0, 0), huge)]), 0).is_err());
-    assert!(!path.exists(), "nothing is written when a save is refused");
+    // Bytes zlib cannot shrink, so the stored chunk is over 255 sectors.
+    let mut state = 1u32;
+    let noise: Vec<u8> = (0..MAX_CHUNK_SECTORS * SECTOR + SECTOR)
+        .map(|_| {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (state >> 24) as u8
+        })
+        .collect();
+    let huge = compress(&noise).expect("compress");
+    assert!(sectors_for(huge.payload.len()) > MAX_CHUNK_SECTORS);
+    save_chunks(&path, BTreeMap::from([((1, 2), huge)]), 0).expect("save");
+    let external = dir.0.join("c.1.2.mcc");
+    assert!(external.exists());
+    assert_eq!(read_chunk(&path, 1, 2).expect("read"), Some(noise));
+    // Small again: back in the region, and the external file is gone.
+    save_chunks(&path, BTreeMap::from([((1, 2), chunk("small"))]), 0).expect("save");
+    assert!(!external.exists());
+    assert_eq!(
+        read_chunk(&path, 1, 2).expect("read"),
+        Some(b"small".to_vec())
+    );
 }
 
 #[test]
