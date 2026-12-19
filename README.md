@@ -10,10 +10,6 @@ Minecraft Java 26.3 client, no mods needed.
 
 **[Website](https://rustmc.github.io/rustmc.docs.io/)** | **[Where it is now](docs/STAGE.md)** | **[Quick start](docs/QUICK_START.md)** | **[Contribute](CONTRIBUTING.md)** | **[Discord](https://discord.gg/8h6gsAFHTP)**
 
-[![Joining RustMC, flying at 20 times the normal speed and teleporting](assets/demos/rustmc-0.1.0-2026-12-16.webp)](assets/demos/rustmc-0.1.0-2026-12-16.mp4)
-
-*Joining, flying at 20x speed and teleporting. [Watch the full video](assets/demos/rustmc-0.1.0-2026-12-16.mp4) (35 seconds).*
-
 > [!WARNING]
 > RustMC is at an early stage. Try it and build on it, but do not use it for a
 > world you care about.
@@ -26,7 +22,7 @@ Minecraft Java 26.3 client, no mods needed.
 | **Building** | Breaking and placing blocks, shared live with everyone nearby |
 | **Survival** | Block and item drops, the full inventory, armor slots, health, fall damage, death and respawning |
 | **Multiplayer** | Players see each other, chat, and join in offline mode. Online mode is built but not yet tried with a real account |
-| **Commands** | `/gamemode`, `/tp`, `/give`, `/time`, `/speed`, `/version` and [more](docs/COMMANDS.md), with operator levels |
+| **Commands** | `/gamemode`, `/tp`, `/give`, `/time`, `/version` and [more](docs/COMMANDS.md), with operator levels |
 | **Saving** | Worlds and players are saved in Minecraft's own file formats |
 
 **Not there yet:** crafting, hunger, working doors and chests, flowing water,

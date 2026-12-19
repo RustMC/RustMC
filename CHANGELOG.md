@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Removed `/speed`: it was a tool for local testing, not a vanilla command.
+- Removed the `terrain` setting and the simple hill generator: new worlds are always the vanilla Overworld. A `server.toml` that still sets `terrain` gets a clear error asking to delete the line.
+- Removed the `load_test` bots from `rustmc-tools`; they were a local benchmarking tool.
+
 ## 0.2.0 for Minecraft Java 26.3 (18 December 2026)
 
 Blocks you can use: crafting, chests and furnaces, and blocks placed the way you face.
