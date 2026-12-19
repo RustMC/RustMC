@@ -108,7 +108,7 @@ fn survival_hunger_drains_on_sprint_heals_fast_changes_difficulty_and_persists()
             move_to(&mut client, [x, spawn_y, 0.5], true);
         }
         send_player_command(&mut client, 1, 2); // STOP_SPRINTING
-        thread::sleep(Duration::from_millis(120)); // allow tick to drain 4.0 exhaustion (sat 5 -> 4)
+        thread::sleep(Duration::from_millis(120).mul_f64(time_scale())); // allow tick to drain 4.0 exhaustion (sat 5 -> 4)
 
         // Take 2 HP fall damage (5-block fall); Set Health confirms sat=4.0 and hp=18.0.
         move_to(&mut client, [x, spawn_y + 5.0, 0.5], false);

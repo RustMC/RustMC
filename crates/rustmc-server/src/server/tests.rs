@@ -1034,7 +1034,7 @@ fn blocks_mined_in_survival_drop_items_that_players_pick_up() {
     miner.send(play::serverbound::PLAYER_ACTION, &start);
     let _ = receive_until(&mut miner, play::clientbound::BLOCK_CHANGED_ACK);
     // Grass block (hardness 0.6) takes 18 ticks by hand; wait 15 ticks (>= 0.7 threshold).
-    std::thread::sleep(Duration::from_millis(800));
+    std::thread::sleep(Duration::from_millis(800).mul_f64(time_scale()));
     let mut dig = Vec::new();
     put_varint(3, &mut dig); // finished digging
     dig.extend(crate::java_wire::pack_block_position(2, top - 1, 0).to_be_bytes());
