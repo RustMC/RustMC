@@ -13,7 +13,6 @@
 //! report.
 
 use super::commands::required_level;
-use super::speed::SPEED_RANGE;
 use crate::commands::MAX_GIVE_COUNT;
 use crate::java_packets::play::clientbound;
 use crate::java_wire::{put_string, put_varint};
@@ -27,7 +26,6 @@ const EXECUTABLE: u8 = 0x04;
 /// What an argument accepts; the client checks it while the player types.
 #[derive(Debug, Clone, Copy)]
 enum Parser {
-    Float { min: f32, max: f32 },
     Integer { min: i32, max: i32 },
     Players,
     OnePlayer,
@@ -45,7 +43,6 @@ impl Parser {
         const SINGLE: u8 = 0b01;
         const PLAYERS_ONLY: u8 = 0b10;
         let id = match self {
-            Self::Float { .. } => 1,
             Self::Integer { .. } => 3,
             Self::Players | Self::OnePlayer => 6,
             Self::Profile => 7,
@@ -57,11 +54,6 @@ impl Parser {
         };
         put_varint(id, body);
         match self {
-            Self::Float { min, max } => {
-                body.push(MIN_AND_MAX);
-                body.extend(min.to_be_bytes());
-                body.extend(max.to_be_bytes());
-            }
             Self::Integer { min, max } => {
                 body.push(MIN_AND_MAX);
                 body.extend(min.to_be_bytes());
@@ -129,10 +121,6 @@ fn all() -> Vec<Node> {
     let questions = ["daytime", "gametime", "day"].map(|name| word(name, vec![]));
     let mut set: Vec<Node> = time_of_day.into();
     set.push(argument("time", Time, vec![]));
-    let multiplier = Parser::Float {
-        min: *SPEED_RANGE.start(),
-        max: *SPEED_RANGE.end(),
-    };
     let count = Parser::Integer {
         min: 1,
         max: MAX_GIVE_COUNT as i32,
@@ -157,17 +145,6 @@ fn all() -> Vec<Node> {
         ),
         teleport("tp"),
         teleport("teleport"),
-        word(
-            "speed",
-            vec![
-                argument(
-                    "multiplier",
-                    multiplier,
-                    vec![argument("target", Players, vec![])],
-                )
-                .or_end(),
-            ],
-        ),
         word("give", vec![argument("targets", Players, vec![item])]),
         word(
             "time",
@@ -304,7 +281,7 @@ mod tests {
     fn lines(node: &Node, typed: &str, out: &mut Vec<String>) {
         let example = match node.parser {
             None => node.name,
-            Some(Parser::Float { .. } | Parser::Integer { .. }) => "2",
+            Some(Parser::Integer { .. }) => "2",
             Some(Parser::Players | Parser::OnePlayer) => "@s",
             Some(Parser::Profile) => "Alex",
             Some(Parser::Location) => "1 ~2 -3",
