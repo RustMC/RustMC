@@ -85,9 +85,40 @@ impl Connection {
     }
 }
 
+/// Bytes of the position (three doubles) in `player_position`, right after
+/// the teleport id.
+const POSITION_BYTES: usize = 24;
+/// Bytes of the velocity (three doubles) that follow the position.
+const VELOCITY_BYTES: usize = 24;
+/// Bytes of yaw and pitch (two floats) that follow the velocity.
+const ROTATION_BYTES: usize = 8;
+
+/// The `accept_teleportation` body for a `player_position` body. In 26.3 the
+/// client sends the teleport id followed by the position and the rotation it
+/// was moved to (captured from the official client: 34-byte frame for
+/// teleport 1 at 2.5 117 -3.5); the official server rejects a bare id.
+fn teleport_confirm(position_packet: &[u8]) -> Result<Vec<u8>> {
+    let (teleport, n) = read_varint(position_packet)
+        .ok()
+        .flatten()
+        .ok_or("bad teleport")?;
+    let position = position_packet
+        .get(n..n + POSITION_BYTES)
+        .ok_or("short teleport")?;
+    let rotation_at = n + POSITION_BYTES + VELOCITY_BYTES;
+    let rotation = position_packet
+        .get(rotation_at..rotation_at + ROTATION_BYTES)
+        .ok_or("short teleport")?;
+    let mut confirm = Vec::new();
+    put_varint(teleport, &mut confirm);
+    confirm.extend_from_slice(position);
+    confirm.extend_from_slice(rotation);
+    Ok(confirm)
+}
+
 /// Logs in and configures; returns the connection, the spawn position and
-/// the teleport to confirm.
-fn join(address: SocketAddr, name: &str) -> Result<(Connection, [f64; 3], u32)> {
+/// the teleport confirmation to send.
+fn join(address: SocketAddr, name: &str) -> Result<(Connection, [f64; 3], Vec<u8>)> {
     let stream = TcpStream::connect(address)?;
     stream.set_nodelay(true)?;
     stream.set_read_timeout(Some(Duration::from_secs(30)))?;
@@ -139,17 +170,16 @@ fn join(address: SocketAddr, name: &str) -> Result<(Connection, [f64; 3], u32)> 
     loop {
         let packet = connection.receive()?;
         if packet.id == play::clientbound::PLAYER_POSITION {
-            let (teleport, n) = read_varint(&packet.body)
-                .ok()
-                .flatten()
-                .ok_or("bad teleport")?;
+            let confirm = teleport_confirm(&packet.body)?;
+            // The confirmation repeats the position right after the id.
+            let id_bytes = confirm.len() - POSITION_BYTES - ROTATION_BYTES;
             let mut position = [0.0; 3];
             for (axis, value) in position.iter_mut().enumerate() {
-                let at = n + axis * 8;
-                let bytes = packet.body.get(at..at + 8).ok_or("short teleport")?;
+                let at = id_bytes + axis * 8;
+                let bytes = confirm.get(at..at + 8).ok_or("short teleport")?;
                 *value = f64::from_be_bytes(bytes.try_into()?);
             }
-            return Ok((connection, position, teleport));
+            return Ok((connection, position, confirm));
         }
     }
 }
@@ -164,7 +194,7 @@ fn run_bot(
     let mut report = Report::default();
     let started = Instant::now();
     let name = format!("Bot{index}");
-    let (mut connection, spawn, teleport) = match join(address, &name) {
+    let (mut connection, spawn, confirm) = match join(address, &name) {
         Ok(joined) => joined,
         Err(error) => {
             report.disconnected = Some(format!("login: {error}"));
@@ -172,10 +202,10 @@ fn run_bot(
         }
     };
     report.login_ms = started.elapsed().as_secs_f64() * 1_000.0;
-    let mut confirm = Vec::new();
-    put_varint(teleport, &mut confirm);
     let result = (|| -> Result<()> {
         connection.send(play::serverbound::ACCEPT_TELEPORTATION, &confirm)?;
+        // Sent by the client once its world is loaded, before it moves.
+        connection.send(play::serverbound::PLAYER_LOADED, &[])?;
         let mut writer = Connection {
             stream: connection.stream.try_clone()?,
             encoder: std::mem::replace(&mut connection.encoder, FrameEncoder::new()),
@@ -216,9 +246,7 @@ fn run_bot(
                     // Confirmed like a client does, and counted: walking
                     // within the movement rules should cause none.
                     report.teleports += 1;
-                    if let Ok(Some((teleport, _))) = read_varint(&packet.body) {
-                        let mut confirm = Vec::new();
-                        put_varint(teleport, &mut confirm);
+                    if let Ok(confirm) = teleport_confirm(&packet.body) {
                         let _ = outgoing.send((play::serverbound::ACCEPT_TELEPORTATION, confirm));
                     }
                 }
@@ -249,11 +277,17 @@ fn walk(
     outgoing: &mpsc::Sender<(u32, Vec<u8>)>,
     stop: &AtomicBool,
 ) {
-    let centre = spawn;
     let step = WALK_PER_TICK / CIRCLE_RADIUS;
     let started = Instant::now();
     let mut last_chat = started;
     let mut angle = std::f64::consts::TAU * index as f64 / bots.max(1) as f64;
+    // The circle passes through the spawn point, so the first step is one
+    // walking step; the official server rejects a first move far from spawn.
+    let centre = [
+        spawn[0] - CIRCLE_RADIUS * angle.cos(),
+        spawn[1],
+        spawn[2] - CIRCLE_RADIUS * angle.sin(),
+    ];
     let mut next = started;
     while started.elapsed() < Duration::from_secs(seconds) && !stop.load(Ordering::Relaxed) {
         angle += step;
@@ -266,9 +300,14 @@ fn walk(
             body.extend(value.to_be_bytes());
         }
         body.push(1);
+        // A client ends every tick with `client_tick_end`; the official server
+        // rejects several moves inside one tick.
         if outgoing
             .send((play::serverbound::MOVE_PLAYER_POS, body))
             .is_err()
+            || outgoing
+                .send((play::serverbound::CLIENT_TICK_END, Vec::new()))
+                .is_err()
         {
             return;
         }
