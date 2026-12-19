@@ -127,6 +127,22 @@ impl Drop for TestServer {
 
 /// Multiplier for the fixed waits in the end-to-end tests. Slow CI runners
 /// set `RUSTMC_TEST_TIME_SCALE` (3 on macOS); it is 1 everywhere else.
+/// Chunks per tick a test client asks for in `chunk_batch_received`.
+const CHUNK_BATCH_RATE: f32 = 64.0;
+
+/// Answers the packets a real client must answer: keep-alives, and chunk
+/// batches (without the acknowledgement the server stops sending chunks).
+fn answer_like_a_client(client: &mut Client, packet: &Packet) {
+    match packet.id {
+        play::clientbound::KEEP_ALIVE => client.send(play::serverbound::KEEP_ALIVE, &packet.body),
+        play::clientbound::CHUNK_BATCH_FINISHED => client.send(
+            play::serverbound::CHUNK_BATCH_RECEIVED,
+            &CHUNK_BATCH_RATE.to_be_bytes(),
+        ),
+        _ => {}
+    }
+}
+
 fn time_scale() -> f64 {
     std::env::var("RUSTMC_TEST_TIME_SCALE")
         .ok()
@@ -639,18 +655,7 @@ fn receive_until(client: &mut Client, id: u32) -> Packet {
     let deadline = std::time::Instant::now() + Duration::from_secs(10);
     while std::time::Instant::now() < deadline {
         let packet = client.receive();
-        match packet.id {
-            play::clientbound::KEEP_ALIVE => {
-                client.send(play::serverbound::KEEP_ALIVE, &packet.body);
-            }
-            play::clientbound::CHUNK_BATCH_FINISHED => {
-                client.send(
-                    play::serverbound::CHUNK_BATCH_RECEIVED,
-                    &64.0f32.to_be_bytes(),
-                );
-            }
-            _ => {}
-        }
+        answer_like_a_client(client, &packet);
         if packet.id == id {
             return packet;
         }

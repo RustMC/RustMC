@@ -188,9 +188,10 @@ fn collect_for(client: &mut Client, duration: Duration) -> Vec<Packet> {
         match client.try_recv() {
             Some(packet) => {
                 // As a real client does; without it the server drops this one.
-                if packet.id == play::clientbound::KEEP_ALIVE {
-                    client.send(play::serverbound::KEEP_ALIVE, &packet.body);
-                }
+                // As a real client does: keep-alives, and chunk batch
+                // acknowledgements, without which a chunk the server never
+                // sent gets no block updates (issue #210).
+                answer_like_a_client(client, &packet);
                 out.push(packet);
             }
             None => continue,
