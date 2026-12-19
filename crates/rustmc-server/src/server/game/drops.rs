@@ -298,6 +298,7 @@ impl Game {
             f64::from(player.pitch).to_radians(),
         );
         let [x, y, z] = player.position;
+        let eye_height = super::reach::eye_height(player.sneaking);
         let mut random = || self.random.next_double();
         let angle = random() * std::f64::consts::TAU;
         let spread = random() * THROW_SPREAD;
@@ -306,7 +307,7 @@ impl Game {
             -pitch.sin() * THROW_SPEED + THROW_LIFT + (random() - random()) * THROW_LIFT_SPREAD,
             yaw.cos() * pitch.cos() * THROW_SPEED + angle.sin() * spread,
         ];
-        let position = [x, y + super::blocks::EYE_HEIGHT - THROW_BELOW_EYES, z];
+        let position = [x, y + eye_height - THROW_BELOW_EYES, z];
         self.add_item(stack, position, velocity, THROWN_PICKUP_DELAY_TICKS);
     }
 

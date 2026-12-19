@@ -9,18 +9,19 @@
 //! halves of two-part blocks with one survival drop); placing the held
 //! block item with vanilla single-block and two-part states (`placement`),
 //! replacing `#minecraft:replaceable` blocks and merging slabs, within reach
-//! and not inside a player; survival placement uses up one item; Block Update
-//! to every player who has the chunk and Block Changed Ack to the actor.
-//! Not done: dig times and tool rules (survival basics phase), neighbour
-//! connections (`placement`), and a check that
-//! nothing stands between the player and the block: a modified client can act
-//! through walls within reach.
+//! (measured like the official server, see `reach`) and not inside a player;
+//! survival placement uses up one item; Block Update to every player who has
+//! the chunk and Block Changed Ack to the actor.
+//! Not done: neighbour connections (`placement`). Like the official server,
+//! there is no line-of-sight check: a modified client can act through walls
+//! within reach.
 //!
 //! Sources: minecraft.wiki `Java Edition protocol/Packets` (Player Action,
 //! Use Item On, Set Creative Mode Slot, Set Held Item, Block Update,
 //! Acknowledge Block Change); `Attribute` (`block_interaction_range` 4.5,
 //! plus 0.5 in Creative); `Player` (eye height 1.62, hitbox 0.6 × 1.8).
 
+pub use super::reach::within_reach;
 use super::{Game, Player};
 use crate::chunk_adapter::StateKind;
 use crate::discovery_java::actions::{
@@ -36,15 +37,6 @@ use crate::server::world::view::chunk_of;
 use crate::storage::journal::BlockEdit;
 use crate::world::inventory::{CreativeChange, HOTBAR_SLOTS, OFF_HAND_SLOT};
 
-/// Eye height of a standing player.
-pub const EYE_HEIGHT: f64 = 1.62;
-/// Default `block_interaction_range` attribute.
-pub const SURVIVAL_REACH: f64 = 4.5;
-/// Creative mode adds 0.5 to the interaction range.
-pub const CREATIVE_REACH: f64 = 5.0;
-/// Extra distance allowed for the player moving between the click and the
-/// server applying it; a RustMC choice, not a vanilla value.
-pub const REACH_ALLOWANCE: f64 = 1.0;
 /// Player hitbox width and height.
 pub const PLAYER_WIDTH: f64 = 0.6;
 pub const PLAYER_HEIGHT: f64 = 1.8;
@@ -69,21 +61,6 @@ fn neighbour((x, y, z): (i32, i32, i32), face: u32) -> Option<(i32, i32, i32)> {
         5 => (x + 1, y, z),
         _ => return None,
     })
-}
-
-pub(super) fn within_reach(
-    position: [f64; 3],
-    game_mode: GameMode,
-    (x, y, z): (i32, i32, i32),
-) -> bool {
-    let reach = match game_mode {
-        GameMode::Creative => CREATIVE_REACH,
-        _ => SURVIVAL_REACH,
-    } + REACH_ALLOWANCE;
-    let eye = [position[0], position[1] + EYE_HEIGHT, position[2]];
-    let centre = [f64::from(x) + 0.5, f64::from(y) + 0.5, f64::from(z) + 0.5];
-    let distance_sq: f64 = eye.iter().zip(centre).map(|(a, b)| (a - b) * (a - b)).sum();
-    distance_sq <= reach * reach
 }
 
 /// Whether a block cell overlaps a player's hitbox.
@@ -241,7 +218,12 @@ impl Game {
             .as_deref()
             .and_then(super::animals::AnimalKind::from_spawn_egg)
             && matches!(player.game_mode, GameMode::Survival | GameMode::Creative)
-            && within_reach(player.position, player.game_mode, action.pos)
+            && within_reach(
+                player.position,
+                player.sneaking,
+                player.game_mode,
+                action.pos,
+            )
         {
             let survival = player.game_mode == GameMode::Survival;
             // The egg spawns in the block next to the clicked face.
@@ -272,7 +254,12 @@ impl Game {
             .as_deref()
             .and_then(super::monsters::MonsterKind::from_spawn_egg)
             && matches!(player.game_mode, GameMode::Survival | GameMode::Creative)
-            && within_reach(player.position, player.game_mode, action.pos)
+            && within_reach(
+                player.position,
+                player.sneaking,
+                player.game_mode,
+                action.pos,
+            )
         {
             let survival = player.game_mode == GameMode::Survival;
             // The egg spawns in the block next to the clicked face.
@@ -304,7 +291,12 @@ impl Game {
             .is_some_and(|current| self.source.tables.kind(current) != Some(StateKind::Air));
         let can_place = matches!(player.game_mode, GameMode::Survival | GameMode::Creative)
             && clicked
-            && within_reach(player.position, player.game_mode, action.pos);
+            && within_reach(
+                player.position,
+                player.sneaking,
+                player.game_mode,
+                action.pos,
+            );
         let fallback = held.as_deref().map_or_else(
             || face.step(action.pos),
             |item| {
@@ -411,6 +403,14 @@ impl Game {
             }
         }
         changed
+    }
+
+    /// Whether player `id` can reach the block at `pos`, from where they
+    /// stand and whether they sneak, as the official server measures it.
+    pub(super) fn player_reaches(&self, id: ConnectionId, pos: (i32, i32, i32)) -> bool {
+        self.players
+            .get(&id)
+            .is_some_and(|p| within_reach(p.position, p.sneaking, p.game_mode, pos))
     }
 
     /// Changes one block: the journal, the store and every viewer. An edit
