@@ -73,10 +73,12 @@ pub const GENERATION_WORKERS: RangeInclusive<usize> = 1..=64;
 /// Longest MOTD accepted, in bytes.
 pub const MAX_MOTD_BYTES: usize = 256;
 
-/// Which generator makes new chunks.
+/// Which generator makes new chunks, in tests. The server always generates
+/// the vanilla Overworld; the simple hills exist only as a test fixture.
+#[cfg(test)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TerrainKind {
-    /// Built-in hills that need no operator data.
+    /// Built-in hills that need no data files.
     #[default]
     Simple,
     /// The official Overworld from the operator's own data files.
@@ -123,6 +125,8 @@ pub struct ServerConfig {
     pub console: bool,
     /// World seed.
     pub seed: i64,
+    /// The generator, in tests only; the server always runs vanilla.
+    #[cfg(test)]
     pub terrain: TerrainKind,
     /// The official data-generator output used by vanilla terrain: holds
     /// `data`, `reports` and the biome placement table.
@@ -168,6 +172,7 @@ impl ServerConfig {
             worldgen_data: registries_report
                 .parent()
                 .map_or_else(PathBuf::new, |reports| reports.join("..")),
+            #[cfg(test)]
             terrain: TerrainKind::default(),
             registries_report,
             ops_file: PathBuf::from(DEFAULT_OPS_FILE),
@@ -198,8 +203,7 @@ pub fn default_workers() -> usize {
         .clamp(*GENERATION_WORKERS.start(), *GENERATION_WORKERS.end())
 }
 
-const KEYS: [&str; 30] = [
-    "terrain",
+const KEYS: [&str; 29] = [
     "worldgen_data",
     "bind_address",
     "port",
@@ -272,6 +276,13 @@ pub fn parse_server(value: &toml::Value) -> Result<ServerConfig, String> {
     let table = value
         .as_table()
         .ok_or_else(|| "`server` must be a TOML table".to_owned())?;
+    if table.contains_key("terrain") {
+        return Err(
+            "`server.terrain` was removed: RustMC always generates the vanilla \
+             Overworld; delete this line"
+                .to_owned(),
+        );
+    }
     if let Some(key) = table.keys().find(|key| !KEYS.contains(&key.as_str())) {
         return Err(format!("unknown field `server.{key}`"));
     }
@@ -302,13 +313,6 @@ pub fn parse_server(value: &toml::Value) -> Result<ServerConfig, String> {
             return Err("`server.world_dir` must not be empty".to_owned());
         }
         config.world_dir = PathBuf::from(dir);
-    }
-    if let Some(kind) = text(table, "terrain")? {
-        config.terrain = match kind {
-            "simple" => TerrainKind::Simple,
-            "vanilla" => TerrainKind::Vanilla,
-            _ => return Err("`server.terrain` must be simple or vanilla".to_owned()),
-        };
     }
     if let Some(dir) = text(table, "worldgen_data")? {
         config.worldgen_data = PathBuf::from(dir);
