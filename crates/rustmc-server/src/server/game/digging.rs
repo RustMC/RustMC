@@ -347,10 +347,7 @@ impl Game {
             }
             // The official server decides reach on the Start and Finish
             // packets only; a player who drifts out of reach mid-dig keeps the
-            // dig, but onlookers' cracks pause until they are back in reach.
-            if !self.player_reaches(id, dig.pos) {
-                continue;
-            }
+            // dig and its cracks.
             let Some(state_id) = self.store.block(dig.pos.0, dig.pos.1, dig.pos.2) else {
                 self.cancel_dig(id);
                 continue;
