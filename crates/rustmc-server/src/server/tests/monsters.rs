@@ -236,8 +236,11 @@ fn zombie_skeleton_creeper_peaceful_and_pvp_combat_work_end_to_end() {
     });
     assert!(hurt_by_zombie, "zombie must hit nearby Survival player");
 
+    // Hit until the zombie dies: a hit inside its hurt immunity (10 ticks) is
+    // ignored, and a slow runner can still be inside it after 600 ms.
     let mut got_zombie_xp = false;
-    for _ in 0..3 {
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while !got_zombie_xp && std::time::Instant::now() < deadline {
         send_attack(&mut hunter, zombie_eid);
         let pkts = collect_for(&mut hunter, Duration::from_millis(600));
         if pkts.iter().any(|p| {

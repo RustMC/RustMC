@@ -298,10 +298,10 @@ impl Game {
                 .flatten();
 
             let mut desired_vel = [0.0f64; 2];
-            if let Some((tid, tpos, dist)) = nearest {
-                let dx = tpos[0] - mob.position[0];
-                let dy = (tpos[1] + 1.2) - (mob.position[1] + mob.kind.bounds().1 * 0.8);
-                let dz = tpos[2] - mob.position[2];
+            if let Some((tid, target_pos, dist)) = nearest {
+                let dx = target_pos[0] - mob.position[0];
+                let dy = (target_pos[1] + 1.2) - (mob.position[1] + mob.kind.bounds().1 * 0.8);
+                let dz = target_pos[2] - mob.position[2];
                 let horiz = (dx * dx + dz * dz).sqrt().max(0.001);
                 mob.yaw = ((-dx).atan2(dz).to_degrees()) as f32;
                 mob.pitch = (-dy).atan2(horiz).to_degrees() as f32;
@@ -345,7 +345,7 @@ impl Game {
                             shots.push((
                                 eid,
                                 [mob.position[0], mob.position[1] + 1.5, mob.position[2]],
-                                [tpos[0], tpos[1] + 1.0, tpos[2]],
+                                [target_pos[0], target_pos[1] + 1.0, target_pos[2]],
                                 arrow_dmg,
                             ));
                         }
