@@ -54,7 +54,7 @@ mod hardness;
 use std::sync::Arc;
 
 use super::Game;
-use super::blocks::{EYE_HEIGHT, within_reach};
+use super::blocks::EYE_HEIGHT;
 use crate::chunk_adapter::StateKind;
 use crate::discovery_java::actions::{PlayerAction, PlayerActionStatus};
 use crate::item::ItemStack;
@@ -314,7 +314,7 @@ impl Game {
             .collect();
 
         for (id, entity_id, dig, position, on_ground, mode) in active {
-            if mode != GameMode::Survival || !within_reach(position, mode, dig.pos) {
+            if mode != GameMode::Survival || !self.player_reaches(id, dig.pos) {
                 self.cancel_dig(id);
                 continue;
             }
@@ -383,7 +383,7 @@ impl Game {
                 let current = self.store.block(action.pos.0, action.pos.1, action.pos.2);
                 let non_air =
                     current.is_some_and(|st| self.source.tables.kind(st) != Some(StateKind::Air));
-                let in_reach = within_reach(position, mode, action.pos);
+                let in_reach = self.player_reaches(id, action.pos);
 
                 if mode == GameMode::Creative {
                     let tool_allows_creative = self
@@ -472,7 +472,7 @@ impl Game {
                 let current = self.store.block(action.pos.0, action.pos.1, action.pos.2);
                 let non_air =
                     current.is_some_and(|st| self.source.tables.kind(st) != Some(StateKind::Air));
-                let in_reach = within_reach(position, mode, action.pos);
+                let in_reach = self.player_reaches(id, action.pos);
                 let Some(state_id) = current.filter(|_| in_reach && non_air) else {
                     let _ = self.resolve(id, action.pos, None, action.sequence);
                     return;

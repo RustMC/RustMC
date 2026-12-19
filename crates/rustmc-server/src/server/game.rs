@@ -34,6 +34,7 @@ mod later;
 mod monsters;
 mod movement;
 mod players;
+mod reach;
 mod recipe_book;
 mod speed;
 mod stats;
