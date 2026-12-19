@@ -7,10 +7,12 @@ mod crafting_table;
 mod fluids;
 mod furnaces;
 mod inventory;
+mod monsters;
 mod placement;
 mod speed;
 mod ticks;
 mod use_block;
+mod xp;
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
@@ -118,6 +120,16 @@ impl Drop for TestServer {
             let _ = thread.join();
         }
     }
+}
+
+/// Multiplier for the fixed waits in the end-to-end tests. Slow CI runners
+/// set `RUSTMC_TEST_TIME_SCALE` (3 on macOS); it is 1 everywhere else.
+fn time_scale() -> f64 {
+    std::env::var("RUSTMC_TEST_TIME_SCALE")
+        .ok()
+        .and_then(|value| value.parse::<f64>().ok())
+        .filter(|scale| scale.is_finite() && *scale >= 1.0)
+        .unwrap_or(1.0)
 }
 
 fn temp_dir() -> std::path::PathBuf {

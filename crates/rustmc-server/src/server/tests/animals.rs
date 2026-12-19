@@ -187,7 +187,7 @@ fn start_animal_server(dir: &std::path::Path, base_y: i32) -> TestServer {
 
 fn collect_for(client: &mut Client, duration: Duration) -> Vec<Packet> {
     let mut out = Vec::new();
-    let deadline = std::time::Instant::now() + duration;
+    let deadline = std::time::Instant::now() + duration.mul_f64(time_scale());
     let _ = client
         .stream
         .set_read_timeout(Some(Duration::from_millis(30)));
@@ -387,7 +387,32 @@ fn cow_walks_follows_wheat_breeds_milks_and_drops_loot() {
         |p: &Packet| p.id == play::clientbound::ENTITY_EVENT && p.body.len() == 5 && p.body[4] == 3;
     let deadline = std::time::Instant::now() + Duration::from_secs(10);
     let mut pkts2 = Vec::new();
+    // A hit cow panics and runs; follow it so it stays within attack reach.
+    let last_seen = |pkts: &[Packet]| {
+        pkts.iter()
+            .filter(|p| p.id == play::clientbound::ENTITY_POSITION_SYNC)
+            .filter_map(|p| {
+                let (eid, n1) = read_varint(&p.body).ok()??;
+                let (_path, n2) = read_varint(&p.body[n1..]).ok()??;
+                let off = n1 + n2;
+                let axis = |i: usize| {
+                    p.body
+                        .get(off + i * 8..off + i * 8 + 8)
+                        .and_then(|b| b.try_into().ok())
+                        .map(f64::from_be_bytes)
+                };
+                (eid as i32 == a_eid).then(|| Some([axis(0)?, axis(1)?, axis(2)?]))?
+            })
+            .next_back()
+    };
     while !pkts2.iter().any(is_death) && std::time::Instant::now() < deadline {
+        if let Some([x, y, z]) = last_seen(&pkts1)
+            .into_iter()
+            .chain(last_seen(&pkts2))
+            .next_back()
+        {
+            send_command(&mut client, &format!("tp {x:.2} {y:.2} {:.2}", z + 1.5));
+        }
         send_attack(&mut client, a_eid);
         pkts2.extend(collect_for(&mut client, Duration::from_millis(600)));
     }

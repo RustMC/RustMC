@@ -67,6 +67,7 @@ pub enum Command {
         count: u32,
     },
     Time(TimeAction),
+    Difficulty(Option<super::combat::Difficulty>),
     Summon {
         entity: String,
         position: Option<Coordinates3>,
@@ -93,6 +94,7 @@ impl Command {
             Self::Speed { .. } => "speed",
             Self::Give { .. } => "give",
             Self::Time(_) => "time",
+            Self::Difficulty(_) => "difficulty",
             Self::Summon { .. } => "summon",
             Self::Kick { .. } => "kick",
             Self::Op(_) => "op",
@@ -104,7 +106,7 @@ impl Command {
 
 /// Every command name with its required permission level and usage, in the
 /// order `help` lists them. Levels follow the vanilla command pages.
-pub const COMMANDS: [(&str, u8, &str); 14] = [
+pub const COMMANDS: [(&str, u8, &str); 15] = [
     ("help", 0, "/help"),
     ("version", 0, "/version"),
     ("list", 0, "/list"),
@@ -118,6 +120,7 @@ pub const COMMANDS: [(&str, u8, &str); 14] = [
         2,
         "/time set|add <time> | /time query daytime|gametime|day",
     ),
+    ("difficulty", 2, "/difficulty [peaceful|easy|normal|hard]"),
     ("summon", 2, "/summon <entity> [<x> <y> <z>]"),
     ("kick", 3, "/kick <target> [<reason>]"),
     ("op", 3, "/op <player>"),
@@ -201,6 +204,10 @@ pub fn parse(input: &str) -> Result<Command, String> {
             "day" => TimeQuery::Day,
             _ => return Err(usage()),
         })),
+        ("difficulty", []) => Command::Difficulty(None),
+        ("difficulty", [level]) => Command::Difficulty(Some(
+            super::combat::Difficulty::parse(level).ok_or_else(usage)?,
+        )),
         ("summon", [entity]) => Command::Summon {
             entity: normalize_id(entity),
             position: None,

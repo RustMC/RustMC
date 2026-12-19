@@ -91,6 +91,13 @@ impl Game {
                 count,
             } => self.give(sender, &targets, &item, count),
             Command::Time(action) => Ok(self.time(action)),
+            Command::Difficulty(level) => Ok(match level {
+                None => format!("The difficulty is {}", self.difficulty.name()),
+                Some(d) => {
+                    self.set_difficulty(d);
+                    format!("The difficulty has been set to {}", d.name())
+                }
+            }),
             Command::Summon { entity, position } => self.summon(sender, &entity, position.as_ref()),
             Command::Kick { target, reason } => {
                 let targets = self.resolve_targets(sender, &target)?;
@@ -387,9 +394,6 @@ impl Game {
         entity: &str,
         coords: Option<&crate::commands::Coordinates3>,
     ) -> Outcome {
-        let Some(kind) = super::animals::AnimalKind::parse(entity) else {
-            return Err(format!("Unsupported entity type '{entity}'"));
-        };
         let origin = match sender {
             Sender::Player(id) => self.players.get(&id).map(|p| p.position),
             Sender::Console => None,
@@ -408,9 +412,20 @@ impl Game {
         if !in_world(pos) {
             return Err("Cannot summon outside the world".to_owned());
         }
-        self.spawn_animal(kind, pos, false, None)
-            .ok_or_else(|| format!("{} entity type is not registered", kind.display_name()))?;
-        Ok(format!("Summoned new {}", kind.display_name()))
+        if let Some(kind) = super::animals::AnimalKind::parse(entity) {
+            self.spawn_animal(kind, pos, false, None)
+                .ok_or_else(|| format!("{} entity type is not registered", kind.display_name()))?;
+            return Ok(format!("Summoned new {}", kind.display_name()));
+        }
+        if let Some(kind) = super::monsters::MonsterKind::parse(entity) {
+            if self.difficulty == super::combat::Difficulty::Peaceful {
+                return Err("Cannot summon hostile mobs in Peaceful difficulty".to_owned());
+            }
+            self.spawn_monster(kind, pos)
+                .ok_or_else(|| format!("{} entity type is not registered", kind.display_name()))?;
+            return Ok(format!("Summoned new {}", kind.display_name()));
+        }
+        Err(format!("Unsupported entity type '{entity}'"))
     }
 
     fn op(&mut self, name: &str, grant: bool) -> Outcome {

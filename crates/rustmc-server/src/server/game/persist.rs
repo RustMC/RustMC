@@ -364,6 +364,9 @@ impl Game {
             health: player.health.health.max(0.0),
             food: player.health.food,
             saturation: player.health.saturation,
+            xp_level: player.xp.level,
+            xp_progress: player.xp.progress,
+            xp_total: player.xp.total,
             inventory: player.inventory.clone(),
             kept: player.kept.clone(),
         }

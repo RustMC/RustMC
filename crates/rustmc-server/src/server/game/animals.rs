@@ -36,7 +36,8 @@ use packets::{
     animal_metadata_packet, animal_movement_packets, animal_spawn_packets, decode_attack,
     decode_interact, remove_entity,
 };
-use physics::{is_passable_block, step_animal};
+use physics::step_animal;
+pub(super) use physics::{box_clear, is_passable_block};
 pub(super) use species::{Animal, AnimalTypeIds};
 pub use species::{AnimalKind, dye_color_of, weapon_damage, wool_item_of};
 
@@ -383,6 +384,9 @@ impl Game {
         let damage = weapon_damage(player.inventory.held_item().map(ItemStack::item));
 
         let Some(animal) = self.animals.get_mut(&entity_id) else {
+            if !self.try_attack_monster(id, entity_id) {
+                let _ = self.try_attack_player(id, entity_id);
+            }
             return Ok(());
         };
         if !animal.is_alive()
@@ -428,6 +432,8 @@ impl Game {
             self.broadcast_animal_event(entity_id, ENTITY_EVENT_DEATH);
             if !was_baby {
                 self.drop_animal_loot(kind, wool_color, sheared, pos);
+                let xp = 1 + (self.random.next_int() % 3);
+                self.spawn_xp_orbs([pos[0], pos[1] + 0.5, pos[2]], xp);
             }
         } else {
             self.play_animal_sound(pos, kind.hurt_sound(), ANIMAL_SOUND_VOLUME, 1.0);
@@ -635,6 +641,8 @@ impl Game {
                 self.broadcast_animal_event(parent, ENTITY_EVENT_LOVE_HEARTS);
             }
             let _ = self.spawn_animal(kind, mid, true, Some(color));
+            let xp = 1 + (self.random.next_int() % 7);
+            self.spawn_xp_orbs([mid[0], mid[1] + 0.5, mid[2]], xp);
         }
 
         for (eid, gx, gy, gz) in grazes {
