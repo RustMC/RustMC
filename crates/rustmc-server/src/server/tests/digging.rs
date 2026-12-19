@@ -262,7 +262,7 @@ fn survival_digging_validates_time_broadcasts_cracks_gates_drops_and_breaks_tool
     // 2. Bedrock cannot be broken even after waiting.
     send_dig(&mut miner, 0, pos_bed, 12);
     let _ = receive_until(&mut miner, play::clientbound::BLOCK_CHANGED_ACK);
-    std::thread::sleep(Duration::from_millis(200));
+    std::thread::sleep(Duration::from_millis(200).mul_f64(time_scale()));
     send_dig(&mut miner, 3, pos_bed, 13);
     let mut bed_restored = false;
     for _ in 0..30 {
@@ -278,7 +278,7 @@ fn survival_digging_validates_time_broadcasts_cracks_gates_drops_and_breaks_tool
     // Watcher sees Block Destruction cracks and clear; stone breaks into cobblestone drop; pick wears to damage=1!
     send_dig(&mut miner, 0, pos1, 14);
     let _ = receive_until(&mut miner, play::clientbound::BLOCK_CHANGED_ACK);
-    std::thread::sleep(Duration::from_millis(1050));
+    std::thread::sleep(Duration::from_millis(1050).mul_f64(time_scale()));
     send_dig(&mut miner, 3, pos1, 15);
 
     let mut broke_pos1 = false;
@@ -328,7 +328,7 @@ fn survival_digging_validates_time_broadcasts_cracks_gates_drops_and_breaks_tool
     // 4. Dig pos2 with the same wooden_pickaxe (1 use left -> breaks and sends Entity Event 47!).
     send_dig(&mut miner, 0, pos2, 16);
     let _ = receive_until(&mut miner, play::clientbound::BLOCK_CHANGED_ACK);
-    std::thread::sleep(Duration::from_millis(1050));
+    std::thread::sleep(Duration::from_millis(1050).mul_f64(time_scale()));
     send_dig(&mut miner, 3, pos2, 17);
 
     let mut miner_ev47 = false;
