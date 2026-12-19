@@ -231,12 +231,8 @@ pub struct Rules {
 #[cfg(not(test))]
 fn first_spawn(_source: &ColumnSource) -> [f64; 3] {
     let [x, z] = SPAWN_XZ;
-    [x, SEA_LEVEL, z]
+    [x, f64::from(super::join::SEA_LEVEL), z]
 }
-
-/// Sea level of the Overworld.
-#[cfg(not(test))]
-const SEA_LEVEL: f64 = 63.0;
 
 /// The spawn point on the simple terrain (tests), whose height is a formula.
 #[cfg(test)]
