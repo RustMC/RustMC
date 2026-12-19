@@ -9,19 +9,28 @@
 //! inbox. Not done: nothing known.
 
 use std::path::Path;
-use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
+use std::sync::mpsc::SyncSender;
+#[cfg(test)]
+use std::sync::mpsc::{Receiver, TrySendError, sync_channel};
+#[cfg(test)]
+use std::sync::{Mutex, PoisonError};
+#[cfg(test)]
 use std::thread;
 
 use super::column::Column;
 use super::store::ReadyChunk;
+#[cfg(test)]
 use super::terrain::{TerrainPalette, generate};
 use crate::chunk_adapter::{RegistryTables, encode_chunk_body};
 use crate::java_packets::play::clientbound::LEVEL_CHUNK_WITH_LIGHT;
 use crate::net::framing::Packet;
 use crate::server::connection::Event;
 use crate::server::log;
-use crate::storage::world_files::{StorageError, WorldFiles};
+#[cfg(test)]
+use crate::storage::world_files::StorageError;
+use crate::storage::world_files::WorldFiles;
+#[cfg(test)]
 use crate::world::Generator;
 use crate::worldgen::BlockTable;
 use crate::worldgen::engine::{Engine, Lookup, Made, Saved, Settings};
@@ -33,11 +42,15 @@ pub const REQUEST_QUEUE: usize = 1_024;
 /// Where columns come from: the world's saved chunks, else the generator.
 pub struct ColumnSource {
     pub files: WorldFiles,
+    /// The simple generator, used by tests only.
+    #[cfg(test)]
     pub generator: Generator,
+    #[cfg(test)]
     pub palette: TerrainPalette,
     pub tables: Arc<RegistryTables>,
 }
 
+#[cfg(test)]
 impl ColumnSource {
     /// The saved column, or a freshly generated one if it was never saved.
     pub fn column(&self, x: i32, z: i32) -> Result<Column, StorageError> {
@@ -53,15 +66,18 @@ impl ColumnSource {
     }
 }
 
-/// Handle to whatever makes columns: the simple generator's worker pool or
-/// the vanilla chunk engine.
+/// Handle to whatever makes columns: the vanilla chunk engine, or in tests
+/// the simple generator's worker pool.
 pub enum ChunkWorkers {
+    #[cfg(test)]
     Simple(SyncSender<(i32, i32)>),
     Vanilla(Engine),
 }
 
 impl ChunkWorkers {
-    /// Starts `count` workers that send finished columns to `results`.
+    /// Starts `count` simple-generator workers (tests only) that send
+    /// finished columns to `results`.
+    #[cfg(test)]
     pub fn spawn(
         count: usize,
         source: Arc<ColumnSource>,
@@ -83,6 +99,7 @@ impl ChunkWorkers {
     /// Queues a column; `false` when the queue is full.
     pub fn request(&self, position: (i32, i32)) -> bool {
         match self {
+            #[cfg(test)]
             Self::Simple(requests) => !matches!(
                 requests.try_send(position),
                 Err(TrySendError::Full(_) | TrySendError::Disconnected(_))
@@ -149,6 +166,7 @@ impl ChunkWorkers {
     /// The block table of the vanilla engine, if that is what runs.
     pub fn vanilla_blocks(&self) -> Option<&Arc<BlockTable>> {
         match self {
+            #[cfg(test)]
             Self::Simple(_) => None,
             Self::Vanilla(engine) => Some(engine.blocks()),
         }
@@ -158,6 +176,7 @@ impl ChunkWorkers {
     /// looked at to know.
     pub fn spawn_chunk(&self) -> Option<(i32, i32)> {
         match self {
+            #[cfg(test)]
             Self::Simple(_) => None,
             Self::Vanilla(engine) => Some(engine.spawn_chunk()),
         }
@@ -165,8 +184,10 @@ impl ChunkWorkers {
 
     /// Passes on that an edited column was saved.
     pub fn saved(&self, column: &Column) {
-        if let Self::Vanilla(engine) = self {
-            engine.saved((column.x, column.z), || saved(column));
+        match self {
+            #[cfg(test)]
+            Self::Simple(_) => {}
+            Self::Vanilla(engine) => engine.saved((column.x, column.z), || saved(column)),
         }
     }
 
@@ -174,6 +195,7 @@ impl ChunkWorkers {
     /// queue is short instead.
     pub fn cancel(&self, positions: &[(i32, i32)]) -> bool {
         match self {
+            #[cfg(test)]
             Self::Simple(_) => false,
             Self::Vanilla(engine) => {
                 engine.cancel(positions);
@@ -197,6 +219,7 @@ fn saved(column: &Column) -> Saved {
     }
 }
 
+#[cfg(test)]
 fn work(queue: &Mutex<Receiver<(i32, i32)>>, source: &ColumnSource, results: &SyncSender<Event>) {
     loop {
         // The receiver holds no invariant a panicking holder could break.
