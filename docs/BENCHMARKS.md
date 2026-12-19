@@ -302,7 +302,7 @@ Release build with fat LTO and `-C target-cpu=x86-64-v3`, Rust 1.98.1, Linux
 7.3.6, 13th Gen Intel Core i7-13650HX (6 performance and 8 efficiency cores,
 20 threads), 23 GiB RAM. The machine ran in its `low-power` platform profile
 with turbo off (at most 2.6 GHz), so these are not the processor's best
-numbers. Seed 2026, `terrain = "vanilla"`, nothing generated beforehand.
+numbers. Seed 2026, the vanilla generator, nothing generated beforehand.
 
 **Engine alone** (ignored test `engine_speed`): from the request to the last
 encoded packet, including terrain, decoration, light and encoding, and the
