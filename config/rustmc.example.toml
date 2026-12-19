@@ -25,7 +25,6 @@ max_connection_lifetime_ms = 10000
 # registry_manifest = "/path/to/registries.toml"
 # registry_table = "/path/to/chunk-registry-26.3.json"
 # registries_report = "/path/to/reports/registries.json"
-# terrain = "simple"                    # or "vanilla", see docs/SERVER.md
 # seed = 0                              # world seed
 # generation_workers = 7                # default: one per core, minus one
 # world_dir = "world"                   # saved world: regions, players, level.dat

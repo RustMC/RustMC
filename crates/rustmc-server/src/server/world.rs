@@ -6,6 +6,8 @@
 
 pub mod column;
 pub mod store;
+/// The simple hill generator; a test fixture, never in the server binary.
+#[cfg(test)]
 pub mod terrain;
 pub mod view;
 pub mod workers;

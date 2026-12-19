@@ -69,18 +69,6 @@ impl Game {
                     names.join(", ")
                 ))
             }
-            Command::Speed { speed, target } => {
-                let targets = match target {
-                    Some(selector) => self.resolve_targets(sender, &selector)?,
-                    None => vec![self.sender_player(sender)?],
-                };
-                let mut names = Vec::new();
-                for id in targets {
-                    self.set_speed(id, speed);
-                    names.push(self.name_of(Sender::Player(id)));
-                }
-                Ok(format!("Set speed to {speed}x for {}", names.join(", ")))
-            }
             Command::Teleport {
                 targets,
                 destination,
@@ -232,11 +220,9 @@ impl Game {
             id: clientbound::GAME_EVENT,
             body: event,
         }));
-        player.handle.send(Outgoing::Packet(abilities(
-            mode,
-            player.flying,
-            player.speed,
-        )));
+        player
+            .handle
+            .send(Outgoing::Packet(abilities(mode, player.flying)));
         self.announce_game_mode(id);
     }
 

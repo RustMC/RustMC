@@ -101,3 +101,14 @@ fn invalid_values_are_rejected_with_the_key_name() {
         assert!(error.contains(key), "{error}");
     }
 }
+
+#[test]
+fn the_removed_terrain_setting_is_refused_with_a_clear_message() {
+    for value in ["simple", "vanilla"] {
+        let error = parse(&format!(
+            "registry_manifest = \"m\"\nregistry_table = \"t\"\nregistries_report = \"r\"\nterrain = \"{value}\""
+        ))
+        .unwrap_err();
+        assert!(error.contains("`server.terrain` was removed"), "{error}");
+    }
+}
