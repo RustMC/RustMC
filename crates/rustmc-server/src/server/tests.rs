@@ -2,6 +2,7 @@
 //! a minimal client written from the same protocol facts.
 
 mod animals;
+mod appearance;
 mod chests;
 mod crafting_table;
 mod digging;

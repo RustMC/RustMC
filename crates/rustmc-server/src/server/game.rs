@@ -11,6 +11,7 @@
 
 mod about;
 mod animals;
+mod appearance;
 mod blocks;
 mod chat;
 mod chests;
@@ -126,6 +127,12 @@ struct Player {
     flying: bool,
     /// Sneaking now, as the client last reported via `Player Input`.
     sneaking: bool,
+    /// Displayed skin customization layers (`0x00..=0x7f`).
+    skin_parts: u8,
+    /// Dominant arm (`0` = Left, `1` = Right).
+    main_hand: u8,
+    /// Last broadcast visible equipment `[main, off, feet, legs, chest, head]`.
+    last_equipment: [Option<crate::item::ItemStack>; appearance::EQUIPMENT_SLOTS],
     /// Sprinting now, as reported via `Player Command` (cleared at food <= 6).
     sprinting: bool,
     /// Walking and flying speed, as a multiple of the normal one.
@@ -473,6 +480,26 @@ impl Game {
                 game_mode: data.game_mode,
                 flying: data.flying,
                 sneaking: false,
+                skin_parts: join.settings.skin_parts,
+                main_hand: join.settings.main_hand,
+                last_equipment: [
+                    data.inventory.held_item().cloned(),
+                    data.inventory
+                        .get_slot(crate::world::inventory::OFF_HAND_SLOT)
+                        .cloned(),
+                    data.inventory
+                        .get_slot(crate::world::inventory::FEET_SLOT)
+                        .cloned(),
+                    data.inventory
+                        .get_slot(crate::world::inventory::LEGS_SLOT)
+                        .cloned(),
+                    data.inventory
+                        .get_slot(crate::world::inventory::CHEST_SLOT)
+                        .cloned(),
+                    data.inventory
+                        .get_slot(crate::world::inventory::HEAD_SLOT)
+                        .cloned(),
+                ],
                 sprinting: false,
                 speed: NORMAL_SPEED,
                 health: health::Health::restored(&data, position[1]),
@@ -513,6 +540,8 @@ impl Game {
             serverbound::PLAYER_ACTION => Some(self.player_action(id, body)),
             serverbound::PLAYER_COMMAND => Some(self.player_command(id, body)),
             serverbound::PLAYER_INPUT => Some(self.player_input(id, body)),
+            serverbound::PUNCH => Some(self.punch(id, body)),
+            serverbound::CLIENT_INFORMATION => Some(self.client_information(id, body)),
             serverbound::USE_ITEM_ON => Some(self.use_item_on(id, body)),
             serverbound::MOVE_PLAYER_POS
             | serverbound::MOVE_PLAYER_POS_ROT
@@ -627,6 +656,7 @@ impl Game {
             self.remove_player(id, text);
         }
         self.track_players();
+        self.sync_equipment();
         self.tick_digging();
         self.tick_consuming();
         self.tick_scheduled();

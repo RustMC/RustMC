@@ -224,6 +224,7 @@ impl Game {
             return Err(MALFORMED);
         };
         if self.try_use_block(id, &action) {
+            self.broadcast_swing(id, action.hand as u8);
             return Ok(());
         }
         let Some(player) = self.players.get(&id) else {
@@ -350,7 +351,12 @@ impl Game {
         } else {
             None
         };
-        if self.resolve_edits(id, fallback, edits.as_deref(), action.sequence)
+        let placed = self.resolve_edits(id, fallback, edits.as_deref(), action.sequence);
+        if placed {
+            // Others see the placing arm swing, as on the official server.
+            self.broadcast_swing(id, action.hand as u8);
+        }
+        if placed
             && let Some(player) = self.players.get_mut(&id)
             && player.game_mode == GameMode::Survival
         {

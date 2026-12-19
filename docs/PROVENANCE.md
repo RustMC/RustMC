@@ -1730,6 +1730,31 @@ and 60 clicks, a third of them on the result. After every click both servers
 sent the whole window. All 47 slots were equal after each of 1,870 clicks
 (seed 7). Creative players may also put items straight into the grid.
 
+## Visible players: sneak, swing, equipment and skin layers (17 December 2026)
+
+Onlooker packets for remote player appearance were captured live on the official
+26.3 server:
+
+- **Wire formats measured on official 26.3.**
+  - `Set Entity Data` (clientbound `101`): index `0` Byte (`0x02` crouching),
+    index `6` Pose serializer `20` (`0x14`: `0` Standing, `5` Crouching),
+    index `15` (`0x0f`) HumanoidArm serializer `42` (`0x2a`: `0` Left, `1`
+    Right, omitted on spawn when default Right), and index `16` (`0x10`) Byte
+    (`displayed_skin_parts` bitmask `0x00..=0x7f`).
+  - `Swing Animation` (clientbound `123`): `entity_id: VarInt`,
+    `hand: VarInt` (`0` main hand, `1` offhand), `type: VarInt` (`1`),
+    `duration: VarInt` (`6`). Sent to viewers on `serverbound::PUNCH` (`46`,
+    0-byte payload) and `Use Item On` block use/placement.
+  - `Set Equipment` (clientbound `104`): `entity_id: VarInt`, followed by
+    `(slot_id | 0x80_if_more, Slot)` for slots `0` (main hand), `1` (offhand),
+    `2` (feet), `3` (legs), `4` (chest), and `5` (head). On spawn only
+    non-empty slots are sent; on `SwapItemInHand`, `Entity Event 55` (`0x37`)
+    swaps hands visually on viewers without resending `Set Equipment`.
+- **Live comparison against official 26.3.**
+  - 10 live checks (two `Client Information` skin/hand updates, sneak on/off,
+    `PUNCH` arm swing, equipping all 6 slots, hotbar switch to empty, hand
+    swap `Entity Event 55`, late-joining viewer spawn metadata and equipment):
+    **10 / 10 matched (0 differences)**.
 ## Survival digging, tools and harvest drops (17 December 2026)
 
 All 1,280 non-air, non-fluid blocks of Minecraft Java 26.3 were measured live
