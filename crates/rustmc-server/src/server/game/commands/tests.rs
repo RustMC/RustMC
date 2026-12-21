@@ -20,6 +20,37 @@ fn simple_commands_parse_with_or_without_a_slash() {
     assert!(parse("list extra").unwrap_err().starts_with("Usage: /list"));
 }
 
+/// A command that is not in the table can be run by nobody.
+#[test]
+fn every_usage_line_parses_to_a_command_of_that_table_row() {
+    let examples = [
+        "help",
+        "version",
+        "list",
+        "say hi",
+        "gamemode creative",
+        "tp 1 2 3",
+        "give Steve stone",
+        "time set day",
+        "difficulty",
+        "summon cow",
+        "kick Steve",
+        "ban Steve",
+        "pardon Steve",
+        "banlist",
+        "whitelist on",
+        "op Steve",
+        "deop Steve",
+        "stop",
+    ];
+    assert_eq!(examples.len(), COMMANDS.len());
+    for (example, (name, level, _)) in examples.iter().zip(COMMANDS) {
+        let command = parse(example).unwrap_or_else(|text| panic!("{example}: {text}"));
+        assert_eq!(command.name(), name);
+        assert_eq!(required_level(command.name()), Some(level));
+    }
+}
+
 #[test]
 fn gamemode_accepts_names_and_ids_and_an_optional_target() {
     assert_eq!(
@@ -132,6 +163,10 @@ fn every_command_has_the_level_listed_for_its_name() {
         "difficulty hard",
         "summon cow 1 64 2",
         "kick Alex",
+        "ban Alex griefing",
+        "pardon Alex",
+        "banlist players",
+        "whitelist add Alex",
         "op Alex",
         "deop Alex",
         "stop",

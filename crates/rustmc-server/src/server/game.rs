@@ -46,6 +46,7 @@ mod use_block;
 mod windows;
 mod xp;
 
+pub use chat::Sender;
 pub use hunger::Difficulty;
 pub use players::PLAYER_ENTITY_TYPE;
 mod persist;
@@ -56,6 +57,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
+use super::access::SharedAccess;
 use super::config::ServerConfig;
 use super::connection::{ConnectionHandle, ConnectionId, Event, Outgoing};
 use super::items::ItemTable;
@@ -63,6 +65,7 @@ use super::join::GameMode;
 use super::join::{Spawn, ability, join_packets};
 use super::log;
 use super::ops::Ops;
+use super::profiles::{Account, Profiles};
 use super::world::store::ChunkStore;
 #[cfg(test)]
 use super::world::terrain::surface_y;
@@ -70,7 +73,7 @@ use super::world::view::{View, chunk_of};
 use super::world::workers::ColumnSource;
 use crate::discovery_java::keepalive::KeepAliveTracker;
 use crate::java_packets::play::{clientbound, serverbound};
-use crate::java_wire::{put_nbt_text, read_f32_be};
+use crate::java_wire::{put_nbt_text, put_nbt_translate, read_f32_be};
 use crate::loot::LootTables;
 use crate::net::crypto::random_bytes;
 use crate::net::framing::Packet;
@@ -188,6 +191,8 @@ pub struct Game {
     dynamic_ids: DynamicRegistryIds,
     player_entity_type: Option<u32>,
     ops: Ops,
+    access: SharedAccess,
+    profiles: Profiles,
     items: ItemTable,
     block_tags: crate::vanilla::feature::BlockTags,
     /// Set by `/stop`; the loop then shuts the server down.
@@ -235,6 +240,8 @@ pub struct World {
 /// Who may do what, and the item, block-tag, loot and recipe facts play needs.
 pub struct Rules {
     pub ops: Ops,
+    pub access: SharedAccess,
+    pub profiles: Profiles,
     pub items: ItemTable,
     pub loot: Option<LootTables>,
     pub block_tags: BlockTags,
@@ -289,6 +296,8 @@ impl Game {
         let mut game = Self {
             player_entity_type,
             ops: rules.ops,
+            access: rules.access,
+            profiles: rules.profiles,
             items: rules.items,
             block_tags: rules.block_tags,
             stop_requested: false,
@@ -403,6 +412,7 @@ impl Game {
             Event::Joined { handle, join } => self.join(handle, *join),
             Event::Packet { id, packet } => self.packet(id, packet),
             Event::Console(line) => self.run_command(chat::Sender::Console, &line),
+            Event::ProfileLookedUp(answer) => self.profile_looked_up(*answer),
             Event::Left { id, reason } => {
                 if let Some(player) = self.take_leaving_player(id) {
                     log::event(
@@ -416,6 +426,18 @@ impl Game {
 
     fn join(&mut self, handle: ConnectionHandle, join: JoinRequest) {
         let profile = join.profile;
+        // Checked again here: a ban or whitelist change can land while the
+        // player is still configuring, after the check at login.
+        if let Some(refusal) = self.access.read(|access| access.check(&profile)) {
+            log::event("player_refused", &[("name", &profile.name)]);
+            disconnect_refused(&handle, &refusal);
+            return;
+        }
+        // Commands about this player then work after they have left, too.
+        self.profiles.remember(Account {
+            uuid: profile.uuid,
+            name: profile.name.clone(),
+        });
         let duplicates: Vec<ConnectionId> = self
             .players
             .iter()
@@ -706,6 +728,13 @@ impl Game {
         }
     }
 
+    /// Disconnects a player with a translated message, saving their state first.
+    fn remove_player_translated(&mut self, id: ConnectionId, key: &str) {
+        if let Some(player) = self.take_leaving_player(id) {
+            disconnect_translated(&player.handle, key);
+        }
+    }
+
     /// Takes a leaving player out of the game: returns what they held to
     /// their inventory, journals and then writes their file, and tells the
     /// others. Every way of leaving goes through here.
@@ -733,6 +762,34 @@ impl Game {
 pub fn disconnect(handle: &ConnectionHandle, text: &str) {
     let mut body = Vec::new();
     if put_nbt_text(text, &mut body).is_ok() {
+        let _ = handle.send(Outgoing::Packet(Packet {
+            id: clientbound::DISCONNECT,
+            body,
+        }));
+    }
+    handle.close();
+}
+
+/// Disconnects a player who may not join, with vanilla's ban or whitelist
+/// message; a ban reason too long for the packet falls back to the reason key.
+fn disconnect_refused(handle: &ConnectionHandle, refusal: &super::access::Refusal) {
+    match refusal.to_network_nbt() {
+        Ok(body) => {
+            let _ = handle.send(Outgoing::Packet(Packet {
+                id: clientbound::DISCONNECT,
+                body,
+            }));
+            handle.close();
+        }
+        Err(_) => disconnect_translated(handle, "multiplayer.disconnect.banned"),
+    }
+}
+
+/// Like [`disconnect`], with a translation key the client shows in its own
+/// language, as the official server does for bans and the whitelist.
+pub fn disconnect_translated(handle: &ConnectionHandle, key: &str) {
+    let mut body = Vec::new();
+    if put_nbt_translate(key, &mut body).is_ok() {
         let _ = handle.send(Outgoing::Packet(Packet {
             id: clientbound::DISCONNECT,
             body,

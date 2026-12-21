@@ -20,13 +20,27 @@ on minecraft.wiki.
 | `tp`, `teleport` | 2 | a location or a player, optionally targets first | Teleports; `~` is relative to the sender, `^` is refused, the console needs absolute coordinates |
 | `give` | 2 | targets, an item and optionally a count (1 to 6,400) | Adds stacks of the item's vanilla stack size; what does not fit is reported, not dropped |
 | `time` | 2 | `set` (ticks, `d`/`s`/`t` units, or `day`, `noon`, `night`, `midnight`), `add`, `query daytime`/`gametime`/`day` | Changes or reports the day clock; every client is updated |
-| `difficulty` | 2 | optionally `peaceful`, `easy`, `normal` or `hard` | Changes or reports the difficulty |
-| `summon` | 2 | an entity and optionally a position | Creates an animal or a monster of a kind RustMC has |
+| `difficulty` | 2 | optionally `peaceful`, `easy`, `normal` or `hard` | Reports or changes the world difficulty |
+| `summon` | 2 | an entity (cow, pig, sheep, chicken, zombie, skeleton, spider, creeper) and optionally a position | Spawns the entity |
 | `kick` | 3 | a target and optionally a reason | Disconnects the player |
+| `ban` | 3 | a player name and optionally a reason | Adds the player to `banned-players.json` and disconnects them if online |
+| `pardon` | 3 | a player name | Removes the player's ban |
+| `banlist` | 3 | optionally `players` | Lists the bans |
+| `whitelist` | 3 | `on`, `off`, `list`, `reload`, or `add`/`remove` with a player name | Manages `whitelist.json`; with `enforce-whitelist`, turning it on or reloading disconnects players not on it (operators stay) |
 | `op`, `deop` | 3 | a player name | Grants or removes operator level 4 and saves `ops.json` |
 | `stop` | 4 | none | Saves and shuts the server down |
 
 Selectors: `@a`, `@s`, `@p`, `@r` and player names; selector arguments such
-as `@a[distance=..5]` are not supported yet. The client is told which commands the player
-may use, so it suggests and colours them while they are typed.
+as `@a[distance=..5]` are not supported yet. The client is told which commands
+the player may use, so it suggests and colours them while they are typed.
+
+`ban`, `pardon`, `whitelist add`, `whitelist remove`, `op` and `deop` also work
+for players who are not online. In online mode the server then asks Mojang whose
+name it is, unless the player has joined since the start or is on the list; the
+reply comes when Mojang answers, and the game goes on meanwhile. If Mojang
+cannot be reached, nothing changes and the reply says so.
+
+`whitelist on` and `off` are saved in `server.properties`. A server started with
+a TOML file keeps them only until it stops, and the reply names the setting to
+change. IP bans (`ban-ip`, `pardon-ip`) are not done yet.
 

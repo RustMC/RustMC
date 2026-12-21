@@ -1,4 +1,5 @@
-//! Online-mode verification against Mojang's session server.
+//! Mojang's account services: verifying a join in online mode, and finding the
+//! account behind a player name.
 //!
 //! Why: in online mode the server must confirm that the connecting client
 //! owns the account it names before it trusts the name and UUID.
@@ -12,6 +13,9 @@
 //! `https://sessionserver.mojang.com/session/minecraft/hasJoined?username=_username_&serverId=_hash_`";
 //! success is JSON `{"id", "name", "properties": [{"name", "value",
 //! "signature"}]}` with an undashed id; otherwise "204 No Content".
+//! `Mojang API`, "Query player's UUID": `GET
+//! /minecraft/profile/lookup/name/<name>` answers `{"id", "name"}`, or 404 for
+//! a name nobody has (both checked against the live service, 22 December 2026).
 
 use std::fmt;
 use std::time::Duration;
@@ -25,6 +29,8 @@ use super::identity::{
 
 /// Mojang's session server, the default `server.session_server`.
 pub const MOJANG_SESSION_SERVER: &str = "https://sessionserver.mojang.com";
+/// Mojang's account names, the default `server.profile_server`.
+pub const MOJANG_PROFILE_SERVER: &str = "https://api.minecraftservices.com";
 /// Longest wait for the session server; a login that cannot be verified in
 /// this time is refused rather than holding its connection open.
 pub const SESSION_TIMEOUT: Duration = Duration::from_secs(10);
@@ -58,24 +64,30 @@ pub trait SessionVerifier: Send + Sync {
     /// the join (wrong account, stale hash, or a cracked client).
     fn has_joined(&self, name: &str, server_hash: &str)
     -> Result<Option<GameProfile>, VerifyError>;
+
+    /// The account called `name`, or `None` when there is none.
+    fn account_named(&self, name: &str) -> Result<Option<GameProfile>, VerifyError>;
 }
 
 /// The HTTPS session server client.
 pub struct HttpSessionServer {
-    base_url: String,
+    session_url: String,
+    profile_url: String,
     agent: ureq::Agent,
 }
 
 impl HttpSessionServer {
-    /// A client for the session server at `base_url` (no trailing slash).
-    pub fn new(base_url: &str) -> Self {
+    /// A client for the session server and the profile server at these base
+    /// URLs.
+    pub fn new(session_url: &str, profile_url: &str) -> Self {
         let agent = ureq::Agent::config_builder()
             .timeout_global(Some(SESSION_TIMEOUT))
             .http_status_as_error(false)
             .build()
             .into();
         Self {
-            base_url: base_url.trim_end_matches('/').to_owned(),
+            session_url: session_url.trim_end_matches('/').to_owned(),
+            profile_url: profile_url.trim_end_matches('/').to_owned(),
             agent,
         }
     }
@@ -87,7 +99,7 @@ impl SessionVerifier for HttpSessionServer {
         name: &str,
         server_hash: &str,
     ) -> Result<Option<GameProfile>, VerifyError> {
-        let url = format!("{}/session/minecraft/hasJoined", self.base_url);
+        let url = format!("{}/session/minecraft/hasJoined", self.session_url);
         let mut response = self
             .agent
             .get(&url)
@@ -96,22 +108,41 @@ impl SessionVerifier for HttpSessionServer {
             .call()
             .map_err(|error| VerifyError::Unavailable(error.to_string()))?;
         match response.status().as_u16() {
-            200 => {
-                let body = response
-                    .body_mut()
-                    .with_config()
-                    .limit(MAX_RESPONSE_BYTES)
-                    .read_to_string()
-                    .map_err(|_| VerifyError::BadResponse)?;
-                parse_profile(&body, name).map(Some)
-            }
+            200 => parse_profile(&read_body(&mut response)?, name).map(Some),
             204 => Ok(None),
+            status => Err(VerifyError::Unavailable(format!("HTTP status {status}"))),
+        }
+    }
+
+    fn account_named(&self, name: &str) -> Result<Option<GameProfile>, VerifyError> {
+        // Callers check it too, but the name goes into the path of the URL.
+        if !is_valid_name(name) {
+            return Ok(None);
+        }
+        let url = format!("{}/minecraft/profile/lookup/name/{name}", self.profile_url);
+        let mut response = self
+            .agent
+            .get(&url)
+            .call()
+            .map_err(|error| VerifyError::Unavailable(error.to_string()))?;
+        match response.status().as_u16() {
+            200 => parse_profile(&read_body(&mut response)?, name).map(Some),
+            204 | 404 => Ok(None),
             status => Err(VerifyError::Unavailable(format!("HTTP status {status}"))),
         }
     }
 }
 
-/// Parses a `hasJoined` profile and checks it names the expected player
+fn read_body(response: &mut ureq::http::Response<ureq::Body>) -> Result<String, VerifyError> {
+    response
+        .body_mut()
+        .with_config()
+        .limit(MAX_RESPONSE_BYTES)
+        .read_to_string()
+        .map_err(|_| VerifyError::BadResponse)
+}
+
+/// Parses a profile and checks it names the expected player
 /// (the wiki: the username "is case insensitive").
 pub fn parse_profile(body: &str, expected_name: &str) -> Result<GameProfile, VerifyError> {
     let value: Value = serde_json::from_str(body).map_err(|_| VerifyError::BadResponse)?;

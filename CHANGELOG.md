@@ -3,6 +3,9 @@
 ## Unreleased
 
 - Other players sneak, swing their arm, hold their items, wear their armor and show their skin layers and main hand, with the packets of the official server.
+- Added the whitelist and player bans: `whitelist.json`, `banned-players.json`, `white-list` and `enforce-whitelist`, and the commands `whitelist`, `ban`, `pardon` and `banlist`, in the formats of the official server.
+- `ban`, `whitelist add` and `op` work in online mode for players who are not online: their account is looked up at Mojang without holding up the game. `op` used to accept only players who were online.
+- Changing one setting in `server.properties` keeps every other byte, and values may go on in the next line as in Java.
 - Removed `/speed`: it was a tool for local testing, not a vanilla command.
 - Removed the `terrain` setting and the simple hill generator: new worlds are always the vanilla Overworld. A `server.toml` that still sets `terrain` gets a clear error asking to delete the line.
 - Removed the `load_test` bots from `rustmc-tools`; they were a local benchmarking tool.

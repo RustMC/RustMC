@@ -4,6 +4,7 @@
 //! Why: this is the server players share.
 //! Done: see submodules. Not done: see `docs/STAGE.md`.
 
+pub mod access;
 pub mod config;
 pub mod connection;
 pub mod console;
@@ -15,6 +16,7 @@ pub mod listener;
 pub mod log;
 pub mod ops;
 pub mod placement;
+pub mod profiles;
 pub mod world;
 
 use std::fmt;
@@ -61,6 +63,7 @@ pub enum ServerError {
     Storage(StorageError),
     /// The operator list could not be read.
     Ops(String),
+    /// The encryption key for online mode could not be made.
     Key(crate::net::crypto::CryptoError),
     /// The game port could not be opened, usually because another program
     /// (often another server) already uses it.
@@ -205,14 +208,25 @@ pub fn run(
     }
     let ops =
         ops::Ops::load(&config.ops_file).map_err(|error| ServerError::Ops(error.to_string()))?;
+    let access = access::SharedAccess::new(access::AccessControl::load(
+        &config.whitelist_file,
+        &config.banned_players_file,
+        config.whitelist,
+        config.enforce_whitelist,
+        ops.uuids(),
+    ));
     let tags_root = config.loot_data.parent().unwrap_or(&config.worldgen_data);
     let block_tags = match crate::vanilla::feature::BlockTags::load(tags_root) {
         Ok(tags) if !tags.is_empty() => tags,
         _ => crate::vanilla::feature::BlockTags::load(&config.worldgen_data).unwrap_or_default(),
     };
     let key = Arc::new(ServerKey::generate().map_err(ServerError::Key)?);
-    let verifier =
-        verifier.unwrap_or_else(|| Arc::new(HttpSessionServer::new(&config.session_server)));
+    let verifier = verifier.unwrap_or_else(|| {
+        Arc::new(HttpSessionServer::new(
+            &config.session_server,
+            &config.profile_server,
+        ))
+    });
     let online = Arc::new(AtomicUsize::new(0));
     let config = Arc::new(config);
     let context = Arc::new(LoginContext {
@@ -223,10 +237,13 @@ pub fn run(
         online_players: Arc::clone(&online),
         manifest: Arc::clone(&manifest),
         key,
-        verifier,
+        verifier: Arc::clone(&verifier),
+        access: Arc::new(access.clone()),
     });
     let (events, queue) = sync_channel(config.max_players * EVENTS_PER_PLAYER);
     let results = events.clone();
+    let profiles =
+        profiles::Profiles::spawn(verifier, events.clone()).map_err(ServerError::Bind)?;
     // Loaded before the port opens: nobody can connect to a server that then
     // fails to start, and an error leaves no thread behind that listens.
     #[cfg(test)]
@@ -278,6 +295,8 @@ pub fn run(
         },
         game::Rules {
             ops,
+            access,
+            profiles,
             items,
             loot,
             block_tags,

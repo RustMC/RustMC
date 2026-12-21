@@ -65,9 +65,14 @@ underscores (`online-mode` becomes `online_mode`).
 | `seed` | `0` | Seed of a new world; a saved world keeps its own. |
 | `world_dir` | `world` | Directory of the saved world, in the 26.3 Anvil layout. |
 | `ops_file` | `ops.json` | Operator list in vanilla's `ops.json` format. |
+| `whitelist` | `false` | Only players in `whitelist_file`, and operators, may join. |
+| `enforce_whitelist` | `false` | Turning the whitelist on or reloading it disconnects players who are not on it. |
+| `whitelist_file` | `whitelist.json` | Whitelist in vanilla's format. |
+| `banned_players_file` | `banned-players.json` | Player bans in vanilla's format. |
 | `autosave_interval_seconds` | `300` | Seconds between saves, 10 to 3,600; edits in between are kept by the journal. |
 | `generation_workers` | cores minus one | Chunk generation threads, 1 to 64. |
 | `session_server` | Mojang's | Session server base URL for online mode. |
+| `profile_server` | Mojang's | Where online mode looks up the names of players who are away. |
 | `max_packet_bytes` | protocol maximum | Largest serverbound packet after decompression, from 1,024. |
 | `read_bytes_per_second` | `1048576` | Read rate allowed per connection, 4,096 to 16,777,216. |
 | `login_timeout_ms` | `30000` | Time from first byte to joining, 1,000 to 120,000. |

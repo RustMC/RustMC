@@ -23,7 +23,7 @@ use super::inventory::{WINDOW_STATES, put_slot};
 use super::{Game, Player};
 use crate::item::ItemStack;
 use crate::java_packets::play::clientbound;
-use crate::java_wire::{WireError, put_nbt_string_payload, put_varint};
+use crate::java_wire::{WireError, put_nbt_translate, put_varint};
 use crate::net::framing::Packet;
 use crate::protocol::ids::{DynamicRegistryIds, ProtocolIds};
 use crate::server::connection::{ConnectionId, Outgoing};
@@ -72,19 +72,6 @@ pub(super) fn can_stay_open(
     let reach = super::reach::interaction_range(mode) + STAY_OPEN_EXTRA_REACH;
     super::reach::distance_sq_to_block(super::reach::eye_position(position, sneaking), pos)
         <= reach * reach
-}
-
-/// Encodes an anonymous network NBT text component `{"translate": key}`.
-fn put_nbt_translate(key: &str, out: &mut Vec<u8>) -> Result<(), WireError> {
-    const TAG_COMPOUND: u8 = 10;
-    const TAG_STRING: u8 = 8;
-    const TAG_END: u8 = 0;
-    out.push(TAG_COMPOUND);
-    out.push(TAG_STRING);
-    put_nbt_string_payload("translate", out)?;
-    put_nbt_string_payload(key, out)?;
-    out.push(TAG_END);
-    Ok(())
 }
 
 /// Clientbound `Open Screen` packet.

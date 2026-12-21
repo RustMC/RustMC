@@ -123,6 +123,8 @@ pub enum Event {
     },
     /// A line typed at the server console.
     Console(String),
+    /// Mojang answered who a player name belongs to.
+    ProfileLookedUp(Box<super::profiles::Answer>),
 }
 
 /// Starts the reader and writer threads for an accepted socket. `guard` is
