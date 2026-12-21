@@ -1744,14 +1744,23 @@ packets:
   (e.g., `bottom` slab beside `top` slab seals horizontally while two `bottom`
   slabs stay open; complementary stairs and `farmland`/`dirt_path` beside `top`
   slabs seal horizontally).
-- **Snow layers.** Measured live on official 26.3 across `snow[layers=1..=8]`:
-  layers `1..=7` occlude only the full downward face and remain open sideways
-  even beside a `top` slab; `snow[layers=8]` is full opaque.
-- **Comparison.** Compared `796` sky/block probe cells across `71` cases (`53`
-  single blocks covering all 40 `oak_stairs` `half x facing x shape` states,
-  5 `stone_slab` states including waterlogged, and `snow[layers=1..=8]`, plus
-  `18` horizontal/vertical adjacent pairs including `farmland` and `dirt_path`
-  with air above): **796 / 796 matched (0 differences)**.
+- **Snow layers** (corrected 19 December 2026). Every layer covers the full
+  bottom face. Beside a `top` slab, layers `4..=7` seal the shared side and
+  `1..=3` let light through; the first version of this note said all of them
+  did. Two snow blocks side by side stay open. `snow[layers=8]` absorbs all
+  light.
+- **Comparison.** `814` sky and block light values in `77` cases: `53` single
+  blocks (all 40 `oak_stairs` states, 5 `stone_slab` states including
+  waterlogged, `snow[layers=1..=8]`) and `24` adjacent pairs, including
+  `farmland`, `dirt_path` and every snow layer beside a `top` slab: **814 / 814
+  matched (0 differences)**. The official values are in
+  `worldgen/light/testdata/official_26_3_partial_light.json`, and the comparison
+  runs with the normal tests.
+- **Speed** (22 December 2026, i7-13650HX, one thread, release build). Lighting a
+  chunk whose surroundings hold 16 full 48x48 rows of partial blocks takes
+  0.57 ms; searching the neighbours in a list, as the first version did, took
+  60.7 ms. `cargo test --release -p rustmc-server --lib shaped_rows_cost --
+  --ignored --nocapture` repeats it.
 
 ## Block reach distance (17 December 2026)
 
