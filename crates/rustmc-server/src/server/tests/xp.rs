@@ -68,8 +68,8 @@ fn start_xp_server(dir: &std::path::Path, base_y: i32) -> TestServer {
 
     let world_dir = dir.join("world");
     std::fs::create_dir_all(&world_dir).expect("world");
-    let air = crate::world::Block::Air as u32;
-    let stone = crate::world::Block::Stone as u32;
+    let air = crate::server::world::flat::Block::Air as u32;
+    let stone = crate::server::world::flat::Block::Stone as u32;
     {
         let (mut journal, _) =
             Journal::open(&crate::storage::world_files::WorldFiles::new(&world_dir).journal_path())
@@ -158,7 +158,7 @@ fn parse_set_experience(body: &[u8]) -> (f32, u32, u32) {
 fn killing_animals_spawns_xp_orbs_collected_and_persisted_across_restart() {
     let dir = temp_dir();
     std::fs::create_dir_all(&dir).expect("dir");
-    let base_y = crate::server::world::terrain::surface_y(crate::world::Generator::new(0), 0, 0);
+    let base_y = crate::server::world::flat::SURFACE_Y;
     let server = start_xp_server(&dir, base_y);
     let mut client = join_playing(server.address, "Leveler");
     receive_until(&mut client, play::clientbound::CHUNK_BATCH_FINISHED);

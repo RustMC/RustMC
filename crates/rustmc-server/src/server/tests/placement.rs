@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::chunk_adapter::RegistryTables;
-use crate::world::{Biome, Block};
+use crate::server::world::flat::Block;
 
 const PLACEMENT_REGISTRIES_REPORT: &str = r#"{
     "minecraft:item": { "entries": {
@@ -83,11 +83,7 @@ fn placement_registry_table() -> (String, RegistryTables) {
     add("minecraft:short_grass", None);
     add("minecraft:water[level=0]", Some("minecraft:water"));
 
-    let biomes: serde_json::Map<String, serde_json::Value> = Biome::ALL
-        .iter()
-        .enumerate()
-        .map(|(id, b)| (b.identifier().to_owned(), serde_json::json!(id)))
-        .collect();
+    let biomes = crate::server::world::flat::biome_ids();
     let json = serde_json::json!({
         "version": crate::chunk_adapter::SUPPORTED_VERSION,
         "protocol": crate::chunk_adapter::SUPPORTED_PROTOCOL,
@@ -228,8 +224,7 @@ fn placed_blocks_get_oriented_states_slabs_wall_torches_and_replace_grass() {
     receive_until(&mut builder, play::clientbound::CHUNK_BATCH_FINISHED);
     receive_until(&mut watcher, play::clientbound::CHUNK_BATCH_FINISHED);
 
-    let generator = crate::world::Generator::new(0);
-    let top = crate::server::world::terrain::surface_y(generator, 2, 0);
+    let top = crate::server::world::flat::SURFACE_Y;
     let ground = (2, top - 1, 0);
 
     // 1. Place oak_log on top, then a second oak_log on its east face -> axis=x.

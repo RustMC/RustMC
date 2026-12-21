@@ -5,7 +5,6 @@
 
 use rustmc_server::vanilla::aquifer::Substance;
 use rustmc_server::vanilla::generator::VanillaGenerator;
-use rustmc_server::world::Generator;
 
 use crate::nbt::Tag;
 use crate::region::RegionStore;
@@ -108,15 +107,6 @@ pub trait ColumnSource {
 /// id while saved palettes may carry properties.
 pub fn base_block_name(name: &str) -> &str {
     name.split_once('[').map_or(name, |(base, _)| base)
-}
-
-impl ColumnSource for Generator {
-    fn column_height(&self, x: i64, z: i64) -> i64 {
-        self.height(x, z)
-    }
-    fn column_biome(&self, x: i64, z: i64) -> String {
-        self.biome(x, z).identifier().to_string()
-    }
 }
 
 impl ColumnSource for VanillaGenerator {

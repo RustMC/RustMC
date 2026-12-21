@@ -5,9 +5,9 @@
 //!
 //! ```text
 //! vanilla_oracle inspect <world-dir> [X Z ...]
-//! vanilla_oracle worksheet <world-dir> <seed> [preview|experimental|vanilla[:settings-id] [data-root]]
-//! vanilla_oracle compare <world-dir> <seed> <min> <max> <stride> [preview|experimental|vanilla[:settings-id] [data-root] [mismatch-cap]]
-//! vanilla_oracle substance <world-dir> <seed> <min> <max> <stride> [preview|experimental|vanilla[:settings-id] [data-root] [fail-cap]]
+//! vanilla_oracle worksheet <world-dir> <seed> [vanilla[:settings-id] [data-root]]
+//! vanilla_oracle compare <world-dir> <seed> <min> <max> <stride> [vanilla[:settings-id] [data-root] [mismatch-cap]]
+//! vanilla_oracle substance <world-dir> <seed> <min> <max> <stride> [vanilla[:settings-id] [data-root] [fail-cap]]
 //! vanilla_oracle block_compare <world-dir> <seed> <min> <max> <stride> [data-root [fail-cap]]
 //! vanilla_oracle biome_volume <world-dir> <seed> <min-chunk> <max-chunk> [data-root]
 //! vanilla_oracle census <world-dir> <min> <max>
@@ -40,11 +40,7 @@
 //! units the save could not supply (absent chunks, ungenerated columns,
 //! declined or out-of-domain columns), `unaccounted` anything else unexplained,
 //! and `source` names the generator that produced the RustMC-side answers:
-//! `vanilla`, `preview-not-vanilla-generator`,
-//! `experimental-not-vanilla-generator`, or `save-only` when nothing is scored
-//! against us. The `preview` and `experimental` terrain tokens legitimately
-//! answer no per-position substance at all, so their zero is labelled instead
-//! of being comparable; their exit status is unchanged.
+//! `vanilla`, or `save-only` when nothing is scored against us.
 //!
 //! `--allow-partial` downgrades only the non-zero exit: the coverage line is
 //! printed identically, followed by a `warning:` line, both on stderr. It exists
@@ -67,7 +63,6 @@ use std::path::{Path, PathBuf};
 
 use rustmc_server::vanilla::aquifer::Substance;
 use rustmc_server::vanilla::generator::VanillaGenerator;
-use rustmc_server::world::{Generator, Terrain};
 use rustmc_tools::oracle::{self, ColumnSource, Coverage, CoverageOutcome, ScoredSource};
 use rustmc_tools::region::RegionStore;
 use rustmc_tools::save;
@@ -172,31 +167,34 @@ fn run(raw_args: &[String]) -> Result<(), String> {
             println!(
                 "x,z,vanilla_surface_y,vanilla_top_block,vanilla_biome,rustmc_height,rustmc_biome,rustmc_top_block"
             );
-            let (source, origin) = build_source(seed, args.get(3), args.get(4))?;
-            let mut scored = 0;
-            let mut missing = 0;
+            let mut columns = Vec::new();
             for (x, z, result) in oracle::read_columns(&mut store, &points)? {
-                let (sy, tb, bi) = match result? {
-                    None => {
-                        missing += 1;
-                        continue;
-                    }
-                    Some(c) => (
-                        c.surface_y,
-                        c.top_block.unwrap_or_else(|| "<unreadable>".into()),
-                        c.biome.unwrap_or_else(|| "<unreadable>".into()),
-                    ),
-                };
-                scored += 1;
+                columns.extend(result?.map(|column| (x, z, column)));
+            }
+            let (scored, missing) = (columns.len(), points.len() - columns.len());
+            // The generator needs the official data: load it only for a save
+            // that has something to compare.
+            if scored == 0 {
+                return report_coverage(
+                    Coverage::new(0, points.len(), missing, ScoredSource::Vanilla),
+                    allow_partial,
+                );
+            }
+            let source = build_source(seed, args.get(3), args.get(4))?;
+            for (x, z, column) in columns {
+                let unreadable = || "<unreadable>".to_owned();
                 println!(
-                    "{x},{z},{sy},{tb},{bi},{},{},{}",
+                    "{x},{z},{},{},{},{},{},{}",
+                    column.surface_y,
+                    column.top_block.unwrap_or_else(unreadable),
+                    column.biome.unwrap_or_else(unreadable),
                     source.column_height(x, z),
                     source.column_biome(x, z),
                     source.column_top_block(x, z)
                 );
             }
             report_coverage(
-                Coverage::new(scored, points.len(), missing, origin),
+                Coverage::new(scored, points.len(), missing, ScoredSource::Vanilla),
                 allow_partial,
             )?;
         }
@@ -209,7 +207,7 @@ fn run(raw_args: &[String]) -> Result<(), String> {
                 return Err("min must not exceed max".to_string());
             }
             let (columns, gaps) = oracle::sample_columns(&mut store, min, max, min, max, stride)?;
-            let (source, origin) = build_source(seed, args.get(6), args.get(7))?;
+            let source = build_source(seed, args.get(6), args.get(7))?;
             let cap = args
                 .get(8)
                 .map(|v| parse_i64(v).map(|n| n.max(0) as usize))
@@ -225,7 +223,7 @@ fn run(raw_args: &[String]) -> Result<(), String> {
                     report.columns,
                     grid_square(min, max, stride)?,
                     gaps.total(),
-                    origin,
+                    ScoredSource::Vanilla,
                 ),
                 allow_partial,
             )?;
@@ -271,7 +269,7 @@ fn run(raw_args: &[String]) -> Result<(), String> {
                 return Err("min must not exceed max".to_string());
             }
             let (profiles, gaps) = oracle::sample_profiles(&mut store, min, max, min, max, stride)?;
-            let (source, origin) = build_source(seed, args.get(6), args.get(7))?;
+            let source = build_source(seed, args.get(6), args.get(7))?;
             let cap = args
                 .get(8)
                 .map(|v| parse_i64(v).map(|n| n.max(0) as usize))
@@ -287,7 +285,7 @@ fn run(raw_args: &[String]) -> Result<(), String> {
                     report.columns,
                     grid_square(min, max, stride)?,
                     gaps.total(),
-                    origin,
+                    ScoredSource::Vanilla,
                 ),
                 allow_partial,
             )?;
@@ -809,40 +807,27 @@ fn chunk_square_of(min: i32, max: i32) -> Result<usize, String> {
     usize::try_from(side * side).map_err(|_| "chunk square too large".to_string())
 }
 
-/// Builds the RustMC-side column source and reports which terrain model it
-/// actually is, so the coverage line can label the number. `vanilla` mode takes
-/// an optional `:settings-id` suffix (default the overworld) and reads the
+/// Builds the RustMC-side column source.
+/// The terrain is `vanilla`, also when it is not given, with an optional
+/// `:settings-id` suffix (default the overworld). It reads the
 /// datapack root from the trailing argument, `$RUSTMC_VANILLA_DATA`, or the
 /// project-local default.
 fn build_source(
     seed: i64,
     terrain: Option<&String>,
     data_root: Option<&String>,
-) -> Result<(Box<dyn ColumnSource>, ScoredSource), String> {
-    let value = terrain.map(String::as_str);
-    match value {
-        None | Some("preview") => Ok((
-            Box::new(Generator::with_terrain(seed as u64, Terrain::Preview)),
-            ScoredSource::Preview,
-        )),
-        Some("experimental") => Ok((
-            Box::new(Generator::with_terrain(seed as u64, Terrain::Experimental)),
-            ScoredSource::Experimental,
-        )),
-        Some(t) if t == "vanilla" || t.starts_with("vanilla:") => {
+) -> Result<Box<dyn ColumnSource>, String> {
+    match terrain.map_or("vanilla", String::as_str) {
+        t if t == "vanilla" || t.starts_with("vanilla:") => {
             let settings = t
                 .split_once(':')
                 .map_or("minecraft:overworld", |(_, id)| id);
-            Ok((
-                Box::new(
-                    VanillaGenerator::new(&resolve_data_root(data_root), seed, settings)
-                        .map_err(|error| error.to_string())?,
-                ),
-                ScoredSource::Vanilla,
-            ))
+            let generator = VanillaGenerator::new(&resolve_data_root(data_root), seed, settings)
+                .map_err(|error| error.to_string())?;
+            Ok(Box::new(generator))
         }
-        Some(other) => Err(format!(
-            "unknown terrain {other:?}; use preview, experimental, or vanilla[:settings-id]"
+        other => Err(format!(
+            "unknown terrain {other:?}; use vanilla[:settings-id]"
         )),
     }
 }

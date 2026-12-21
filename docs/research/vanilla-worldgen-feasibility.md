@@ -112,6 +112,8 @@ decision.
 
 ## T1 groundwork (30 September 2026, black-box only per accepted ADR-0014)
 
+*Historical: this terrain and its setting were removed in December 2026.*
+
 `preview_terrain = "experimental"` is an opt-in configuration for the local
 preview. It switches column heights to an independently designed octave
 noise stack (smoothstep-interpolated lattice fields for continents, hills,

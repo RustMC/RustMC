@@ -67,8 +67,6 @@ use super::log;
 use super::ops::Ops;
 use super::profiles::{Account, Profiles};
 use super::world::store::ChunkStore;
-#[cfg(test)]
-use super::world::terrain::surface_y;
 use super::world::view::{View, chunk_of};
 use super::world::workers::ColumnSource;
 use crate::discovery_java::keepalive::KeepAliveTracker;
@@ -250,25 +248,9 @@ pub struct Rules {
 
 /// First guess of the spawn point, before the spawn chunk is loaded and
 /// the spawn is moved onto its ground (`persist::ground_in`): sea level.
-#[cfg(not(test))]
-fn first_spawn(_source: &ColumnSource, sea_level: i32) -> [f64; 3] {
+fn first_spawn(sea_level: i32) -> [f64; 3] {
     let [x, z] = SPAWN_XZ;
     [x, f64::from(sea_level), z]
-}
-
-/// The spawn point on the simple terrain (tests), whose height is a formula.
-#[cfg(test)]
-fn first_spawn(source: &ColumnSource, _sea_level: i32) -> [f64; 3] {
-    let [x, z] = SPAWN_XZ;
-    [
-        x,
-        f64::from(surface_y(
-            source.generator,
-            x.floor() as i64,
-            z.floor() as i64,
-        )),
-        z,
-    ]
 }
 
 impl Game {
@@ -287,7 +269,7 @@ impl Game {
             container_journal,
             level,
         } = world;
-        let spawn = first_spawn(&source, store.sea_level());
+        let spawn = first_spawn(store.sea_level());
         let dynamic_ids = DynamicRegistryIds::from_manifest(&manifest);
         let player_entity_type = ids.entity_type_id(players::PLAYER_ENTITY_TYPE);
         let difficulty = config.difficulty;

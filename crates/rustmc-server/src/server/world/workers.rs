@@ -19,9 +19,9 @@ use std::sync::{Mutex, PoisonError};
 use std::thread;
 
 use super::column::Column;
-use super::store::ReadyChunk;
 #[cfg(test)]
-use super::terrain::{TerrainPalette, generate};
+use super::flat::{self, Flat};
+use super::store::ReadyChunk;
 use crate::chunk_adapter::{RegistryTables, encode_chunk_body};
 use crate::java_packets::play::clientbound::LEVEL_CHUNK_WITH_LIGHT;
 use crate::net::framing::Packet;
@@ -30,8 +30,6 @@ use crate::server::log;
 #[cfg(test)]
 use crate::storage::world_files::StorageError;
 use crate::storage::world_files::WorldFiles;
-#[cfg(test)]
-use crate::world::Generator;
 use crate::worldgen::BlockTable;
 use crate::worldgen::engine::{Engine, Lookup, Made, Saved, Settings};
 
@@ -42,11 +40,9 @@ pub const REQUEST_QUEUE: usize = 1_024;
 /// Where columns come from: the world's saved chunks, else the generator.
 pub struct ColumnSource {
     pub files: WorldFiles,
-    /// The simple generator, used by tests only.
+    /// The ground of the tests.
     #[cfg(test)]
-    pub generator: Generator,
-    #[cfg(test)]
-    pub palette: TerrainPalette,
+    pub flat: Flat,
     pub tables: Arc<RegistryTables>,
 }
 
@@ -62,25 +58,21 @@ impl ColumnSource {
 
     /// The generated column, ignoring any saved copy.
     pub fn generated(&self, x: i32, z: i32) -> Column {
-        generate(self.generator, &self.palette, x, z)
+        self.flat.column(x, z)
     }
 }
 
-/// Sea level of the simple test terrain, which has no noise settings.
-#[cfg(test)]
-pub const TEST_SEA_LEVEL: i32 = 63;
-
 /// Handle to whatever makes columns: the vanilla chunk engine, or in tests
-/// the simple generator's worker pool.
+/// a worker pool that hands out flat ground.
 pub enum ChunkWorkers {
     #[cfg(test)]
-    Simple(SyncSender<(i32, i32)>),
+    Flat(SyncSender<(i32, i32)>),
     Vanilla(Engine),
 }
 
 impl ChunkWorkers {
-    /// Starts `count` simple-generator workers (tests only) that send
-    /// finished columns to `results`.
+    /// Starts `count` workers (tests only) that send flat columns to
+    /// `results`.
     #[cfg(test)]
     pub fn spawn(
         count: usize,
@@ -97,14 +89,14 @@ impl ChunkWorkers {
                 .name(format!("chunk-worker-{index}"))
                 .spawn(move || work(&queue, &source, &results))?;
         }
-        Ok(Self::Simple(requests))
+        Ok(Self::Flat(requests))
     }
 
     /// Queues a column; `false` when the queue is full.
     pub fn request(&self, position: (i32, i32)) -> bool {
         match self {
             #[cfg(test)]
-            Self::Simple(requests) => !matches!(
+            Self::Flat(requests) => !matches!(
                 requests.try_send(position),
                 Err(TrySendError::Full(_) | TrySendError::Disconnected(_))
             ),
@@ -171,7 +163,7 @@ impl ChunkWorkers {
     pub fn vanilla_blocks(&self) -> Option<&Arc<BlockTable>> {
         match self {
             #[cfg(test)]
-            Self::Simple(_) => None,
+            Self::Flat(_) => None,
             Self::Vanilla(engine) => Some(engine.blocks()),
         }
     }
@@ -181,7 +173,7 @@ impl ChunkWorkers {
     pub fn spawn_chunk(&self) -> Option<(i32, i32)> {
         match self {
             #[cfg(test)]
-            Self::Simple(_) => None,
+            Self::Flat(_) => None,
             Self::Vanilla(engine) => Some(engine.spawn_chunk()),
         }
     }
@@ -190,7 +182,7 @@ impl ChunkWorkers {
     pub fn sea_level(&self) -> i32 {
         match self {
             #[cfg(test)]
-            Self::Simple(_) => TEST_SEA_LEVEL,
+            Self::Flat(_) => flat::SEA_LEVEL,
             Self::Vanilla(engine) => engine.sea_level(),
         }
     }
@@ -199,7 +191,7 @@ impl ChunkWorkers {
     pub fn saved(&self, column: &Column) {
         match self {
             #[cfg(test)]
-            Self::Simple(_) => {}
+            Self::Flat(_) => {}
             Self::Vanilla(engine) => engine.saved((column.x, column.z), || saved(column)),
         }
     }
@@ -209,7 +201,7 @@ impl ChunkWorkers {
     pub fn cancel(&self, positions: &[(i32, i32)]) -> bool {
         match self {
             #[cfg(test)]
-            Self::Simple(_) => false,
+            Self::Flat(_) => false,
             Self::Vanilla(engine) => {
                 engine.cancel(positions);
                 true

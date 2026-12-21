@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Removed the last code of the early terrain that was not vanilla, with the old item and physics code nothing used. Tests stand on a small flat world.
 - Falling blocks come to rest on every block at the height of the official server, measured for all 35,723 block states. Before, flower pots, heads, lanterns, cactus and others were wrong.
 - The server does not start when the official block tags are missing, instead of guessing which blocks water washes away.
 - Other players sneak, swing their arm, hold their items, wear their armor and show their skin layers and main hand, with the packets of the official server.

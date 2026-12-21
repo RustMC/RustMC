@@ -73,18 +73,6 @@ pub const GENERATION_WORKERS: RangeInclusive<usize> = 1..=64;
 /// Longest MOTD accepted, in bytes.
 pub const MAX_MOTD_BYTES: usize = 256;
 
-/// Which generator makes new chunks, in tests. The server always generates
-/// the vanilla Overworld; the simple hills exist only as a test fixture.
-#[cfg(test)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum TerrainKind {
-    /// Built-in hills that need no data files.
-    #[default]
-    Simple,
-    /// The official Overworld from the operator's own data files.
-    Vanilla,
-}
-
 /// Settings of the playable server.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServerConfig {
@@ -125,9 +113,6 @@ pub struct ServerConfig {
     pub console: bool,
     /// World seed.
     pub seed: i64,
-    /// The generator, in tests only; the server always runs vanilla.
-    #[cfg(test)]
-    pub terrain: TerrainKind,
     /// The official data-generator output used by vanilla terrain: holds
     /// `data`, `reports` and the biome placement table.
     pub worldgen_data: PathBuf,
@@ -174,8 +159,6 @@ impl ServerConfig {
             worldgen_data: registries_report
                 .parent()
                 .map_or_else(PathBuf::new, |reports| reports.join("..")),
-            #[cfg(test)]
-            terrain: TerrainKind::default(),
             registries_report,
             ops_file: PathBuf::from(DEFAULT_OPS_FILE),
             whitelist: false,

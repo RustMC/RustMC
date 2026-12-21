@@ -127,8 +127,7 @@ fn eating_and_drinking_timers_metadata_values_remainders_and_cancel() {
 
     // Seed a hungry player file for Eater (food=10, saturation=0.0).
     let files = crate::storage::world_files::WorldFiles::new(&dir.join("world"));
-    let generator = crate::world::Generator::new(0);
-    let spawn_y = f64::from(crate::server::world::terrain::surface_y(generator, 0, 0));
+    let spawn_y = f64::from(crate::server::world::flat::SURFACE_Y);
     let mut pdata = crate::storage::players::PlayerData::new(
         [0.5, spawn_y, 0.5],
         crate::server::join::GameMode::Creative,

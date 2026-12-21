@@ -13,7 +13,7 @@ const REACTION_MS: u64 = 300;
 const WAIT_LIMIT: Duration = Duration::from_secs(10);
 
 fn switch_registry_table() -> (String, std::collections::HashMap<String, u32>) {
-    use crate::world::{Biome, Block};
+    use crate::server::world::flat::Block;
     let mut states = serde_json::Map::new();
     let mut ids = std::collections::HashMap::new();
     let mut next_id: u32 = 0;
@@ -43,11 +43,7 @@ fn switch_registry_table() -> (String, std::collections::HashMap<String, u32>) {
         ids.insert(name.to_owned(), next_id);
         next_id += 1;
     }
-    let biomes: serde_json::Map<String, serde_json::Value> = Biome::ALL
-        .iter()
-        .enumerate()
-        .map(|(id, b)| (b.identifier().to_owned(), serde_json::json!(id)))
-        .collect();
+    let biomes = crate::server::world::flat::biome_ids();
     let json = serde_json::json!({
         "version": crate::chunk_adapter::SUPPORTED_VERSION,
         "protocol": crate::chunk_adapter::SUPPORTED_PROTOCOL,
@@ -232,7 +228,7 @@ fn doors_gates_levers_buttons_and_sneak_match_official_packets() {
     let dir = temp_dir();
     std::fs::create_dir_all(&dir).expect("dir");
     let (_, ids) = switch_registry_table();
-    let base_y = crate::server::world::terrain::surface_y(crate::world::Generator::new(0), 0, 0);
+    let base_y = crate::server::world::flat::SURFACE_Y;
     let door_pos = (0, base_y, 2);
     let door_top = (0, base_y + 1, 2);
     let iron_pos = (1, base_y, 2);
