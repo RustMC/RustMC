@@ -2326,3 +2326,5 @@ after 1,500 sprinted ticks. The heights are in
 - RustMC gives the same height for all 35,723 states:
   `RUSTMC_VANILLA_DATA=... cargo test -p rustmc-server --lib every_state_rests
   -- --ignored`.
+- The 214 falling-block scenes and 38 fluid scenes of 17 December were recorded
+  again and replayed with these heights: 252 of 252 match.

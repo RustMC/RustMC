@@ -373,7 +373,7 @@ impl Game {
 
         let old_y = entity.y;
         entity.vy -= GRAVITY;
-        let mut new_y = old_y + entity.vy;
+        let new_y = old_y + entity.vy;
         entity.age = entity.age.saturating_add(1);
 
         // Fell out of the bottom of the world: remove cleanly.
@@ -393,27 +393,20 @@ impl Game {
         let top_cell = old_y.floor() as i32;
         // Fences and walls reach into the cell above them.
         let bot_cell = ((new_y - heights::HIGHEST_TOP).ceil() as i32).max(OVERWORLD_MIN_Y);
-        let mut landed_y: Option<f64> = None;
-        for cy in (bot_cell..=top_cell).rev() {
-            if !(OVERWORLD_MIN_Y..=MAX_Y).contains(&cy) {
-                continue;
-            }
-            let Some(cell_id) = self.store.block(entity.origin_x, cy, entity.origin_z) else {
-                continue;
-            };
-            let Some(cell_name) = self.source.tables.state_name(cell_id) else {
-                continue;
-            };
-            if let Some(top_offset) = heights::resting_height(cell_name, &self.block_tags) {
-                let surface_y = f64::from(cy) + top_offset;
-                if old_y + 1e-6 >= surface_y && new_y <= surface_y {
-                    landed_y = Some(surface_y);
-                    new_y = surface_y;
-                    break;
+        let air = self.source.tables.air_state();
+        let landed_y = (bot_cell..=top_cell.min(MAX_Y))
+            .filter_map(|cy| {
+                let cell = self.store.block(entity.origin_x, cy, entity.origin_z)?;
+                if cell == air {
+                    return None;
                 }
-            }
-        }
-
+                let name = self.source.tables.state_name(cell)?;
+                let height = heights::resting_height(name, &self.block_tags)?;
+                Some(f64::from(cy) + height)
+            })
+            .filter(|&surface_y| old_y + 1e-6 >= surface_y && new_y <= surface_y)
+            // A carpet on a fence is lower than the fence.
+            .reduce(f64::max);
         if let Some(surface_y) = landed_y {
             let land_pos = (entity.origin_x, surface_y.floor() as i32, entity.origin_z);
             self.finish_falling_landing(entity_id, &entity, land_pos, powder_concrete.as_deref());

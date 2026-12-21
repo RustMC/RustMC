@@ -56,6 +56,7 @@ fn test_tables() -> Arc<RegistryTables> {
         Some("minecraft:oak_slab"),
     );
     add("minecraft:oak_slab[type=top,waterlogged=false]", None);
+    add("minecraft:oak_fence", None);
     for l in 0..=8 {
         add(
             &format!("minecraft:water[level={l}]"),
@@ -361,6 +362,39 @@ fn concrete_powder_hardens_in_water_and_occupied_blocks_drop_items() {
         .filter(|d| d.stack.item() == "minecraft:gravel")
         .count();
     assert_eq!(gravel_drops, 3);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn what_a_falling_block_lands_on_decides_block_or_item() {
+    let tables = test_tables();
+    let (mut game, dir) = empty_game(Arc::clone(&tables), BlockTags::for_tests(), &[(0, 0)]);
+    let state = |name: &str| tables.state(name).expect(name).id;
+    let gravel = state("minecraft:gravel");
+    // On the fence alone it becomes a block. The carpet and the full pile of
+    // snow, 14/16 high, are in the way of one.
+    let ground = [
+        (2, "minecraft:oak_fence", None),
+        (5, "minecraft:oak_fence", Some("minecraft:white_carpet")),
+        (8, "minecraft:stone", Some("minecraft:snow[layers=8]")),
+    ];
+    for (x, below, above) in ground {
+        game.set_block((x, 10, 2), state(below));
+        if let Some(above) = above {
+            game.set_block((x, 11, 2), state(above));
+        }
+        game.set_block((x, 14, 2), gravel);
+    }
+    step_ticks(&mut game, 30);
+    assert!(game.falling.is_empty());
+    assert_eq!(block_name(&game, (2, 11, 2)), "minecraft:gravel");
+    assert_eq!(block_name(&game, (5, 11, 2)), "minecraft:white_carpet");
+    assert_eq!(block_name(&game, (8, 11, 2)), "minecraft:snow[layers=8]");
+    let items = game
+        .drops
+        .values()
+        .filter(|drop| drop.stack.item() == "minecraft:gravel");
+    assert_eq!(items.count(), 2);
     let _ = std::fs::remove_dir_all(dir);
 }
 

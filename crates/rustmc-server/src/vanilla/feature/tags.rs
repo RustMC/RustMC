@@ -218,7 +218,7 @@ impl BlockTags {
     /// run the rules of a real server without its data.
     #[cfg(test)]
     pub fn for_tests() -> Self {
-        const SOLID: [&str; 14] = [
+        const SOLID: [&str; 15] = [
             "minecraft:stone",
             "minecraft:cobblestone",
             "minecraft:dirt",
@@ -233,6 +233,7 @@ impl BlockTags {
             "minecraft:dragon_egg",
             "minecraft:oak_slab",
             "minecraft:oak_stairs",
+            "minecraft:oak_fence",
         ];
         const AIR: [&str; 3] = ["minecraft:air", "minecraft:cave_air", "minecraft:void_air"];
         Self::from_pairs(&[
@@ -253,6 +254,7 @@ impl BlockTags {
                 ],
             ),
             ("minecraft:slabs", &["minecraft:oak_slab"]),
+            ("minecraft:fences", &["minecraft:oak_fence"]),
             ("minecraft:wool_carpets", &["minecraft:white_carpet"]),
         ])
     }
