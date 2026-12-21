@@ -82,39 +82,28 @@ fn valid_and_invalid_configurations() {
     let server = "\n[server]\nregistry_manifest = 'm.toml'\nregistry_table = 't.tsv'\nregistries_report = 'r.json'";
     let with_server = |head: &str| format!("{head}{server}");
     let cases = [
+        (with_server("schema_version = 1"), 0, "valid"),
         (
             with_server("schema_version = 1\nlog_level = 'info'"),
             0,
-            "valid",
+            "configuration notice: `log_level`",
         ),
+        ("schema_version =".to_owned(), 3, "malformed TOML"),
+        (with_server("schema_version = 1\nextra = 4"), 3, "unknown"),
+        (with_server("schema_version = 9"), 3, "unsupported"),
         (
-            "schema_version = 1\nlog_level =".to_owned(),
+            with_server("schema_version = 'private-token'"),
             3,
-            "malformed TOML",
+            "must be the integer 1",
         ),
+        (with_server(""), 3, "missing"),
         (
-            with_server("schema_version = 1\nlog_level = 'info'\nextra = 4"),
-            3,
-            "unknown",
-        ),
-        (
-            with_server("schema_version = 9\nlog_level = 'info'"),
-            3,
-            "unsupported",
-        ),
-        (
-            with_server("schema_version = 1\nlog_level = 'private-token'"),
-            3,
-            "invalid",
-        ),
-        (with_server("log_level = 'info'"), 3, "missing"),
-        (
-            "schema_version = 1\nlog_level = 'info'".to_owned(),
+            "schema_version = 1".to_owned(),
             3,
             "missing required table `server`",
         ),
         (
-            with_server("schema_version = 1\nlog_level = 'info'\n[listener]\nport = 25565"),
+            with_server("schema_version = 1\n[listener]\nport = 25565"),
             3,
             "removed terrain preview",
         ),
@@ -166,7 +155,7 @@ fn messages(output: &std::process::Output) -> String {
 #[test]
 fn run_needs_a_server_table() {
     let dir = TempDir::new();
-    let path = dir.file("schema_version = 1\nlog_level = 'info'\n");
+    let path = dir.file("schema_version = 1\n");
     let output = run(&["--run", path.to_str().unwrap()]);
     assert_eq!(output.status.code(), Some(3));
     let message = messages(&output);
@@ -181,7 +170,7 @@ fn run_needs_a_server_table() {
 fn run_refuses_the_removed_listener_table() {
     let dir = TempDir::new();
     let path = dir.file(&format!(
-        "schema_version = 1\nlog_level = 'info'\n[listener]\nport = 25565\n{MISSING_SERVER_FILES}"
+        "schema_version = 1\n[listener]\nport = 25565\n{MISSING_SERVER_FILES}"
     ));
     let output = run(&["--run", path.to_str().unwrap()]);
     assert_eq!(output.status.code(), Some(3));
@@ -192,9 +181,7 @@ fn run_refuses_the_removed_listener_table() {
 #[test]
 fn a_server_without_its_data_stops_with_a_startup_error() {
     let dir = TempDir::new();
-    let path = dir.file(&format!(
-        "schema_version = 1\nlog_level = 'info'\n{MISSING_SERVER_FILES}"
-    ));
+    let path = dir.file(&format!("schema_version = 1\n{MISSING_SERVER_FILES}"));
     let output = run(&["--run", path.to_str().unwrap()]);
     let message = messages(&output);
     assert_eq!(output.status.code(), Some(4), "{message}");
@@ -246,7 +233,18 @@ mod real_server {
         folder
     }
 
-    fn start(folder: &std::path::Path) -> (Child, Receiver<String>) {
+    /// Stops the server when a test ends early, so a failed assertion leaves
+    /// no process behind that holds the port and the folder.
+    struct Server(Child);
+    impl Drop for Server {
+        fn drop(&mut self) {
+            // Both fail once the process has already exited; that is fine.
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    fn start(folder: &std::path::Path) -> (Server, Receiver<String>) {
         let mut child = Command::new(env!("CARGO_BIN_EXE_rustmc-server"))
             .arg("nogui")
             .current_dir(folder)
@@ -270,7 +268,7 @@ mod real_server {
                 }
             });
         }
-        (child, lines)
+        (Server(child), lines)
     }
 
     fn wait_for(lines: &Receiver<String>, text: &str) -> String {
@@ -289,17 +287,17 @@ mod real_server {
     fn ctrl_c_stops_the_server_and_saves_the_world() {
         let dir = TempDir::new();
         let folder = server_folder(&dir, "127.0.0.1", 0);
-        let (mut child, lines) = start(&folder);
+        let (mut server, lines) = start(&folder);
         wait_for(&lines, "Done (");
         let status = Command::new("kill")
-            .args(["-INT", &child.id().to_string()])
+            .args(["-INT", &server.0.id().to_string()])
             .status()
             .unwrap();
         assert!(status.success());
         let saved = wait_for(&lines, "event=world_saved");
         assert!(saved.contains("complete=true"), "{saved}");
         wait_for(&lines, "event=server_stopped");
-        assert_eq!(child.wait().unwrap().code(), Some(0));
+        assert_eq!(server.0.wait().unwrap().code(), Some(0));
         // RustMC's own level data, beside the vanilla layout (see
         // `storage::world_files`).
         assert!(folder.join("world/rustmc/level.dat").is_file());
@@ -312,13 +310,13 @@ mod real_server {
         let taken = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = taken.local_addr().unwrap().port();
         let folder = server_folder(&dir, "127.0.0.1", port);
-        let (mut child, lines) = start(&folder);
+        let (mut server, lines) = start(&folder);
         let error = wait_for(&lines, "startup error");
         assert!(
             error.contains(&format!("cannot listen on 127.0.0.1:{port}")),
             "{error}"
         );
-        assert_eq!(child.wait().unwrap().code(), Some(4));
+        assert_eq!(server.0.wait().unwrap().code(), Some(4));
         drop(taken);
     }
 }

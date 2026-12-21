@@ -13,9 +13,9 @@ pub mod java_packets;
 pub mod java_wire;
 pub mod loot;
 pub mod net;
-pub mod preview_data;
 pub mod protocol;
 pub mod recipes;
+pub mod registry_manifest;
 pub mod runtime;
 pub mod server;
 pub mod storage;
@@ -25,23 +25,14 @@ pub mod worldgen;
 
 use std::path::Path;
 
-/// Configuration schema supported by the bootstrap and development CLI.
+/// A checked TOML configuration (`--run`, `--check-config`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
     pub schema_version: u32,
-    pub log_level: LogLevel,
+    /// Things worth telling the operator that do not stop the server.
+    pub notices: Vec<String>,
     /// The server that `--run` starts.
     pub server: server::config::ServerConfig,
-}
-
-/// Diagnostic verbosity. Lifecycle control events are always emitted.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LogLevel {
-    Error,
-    Warn,
-    Info,
-    Debug,
-    Trace,
 }
 
 /// This server's version and the commit it was built from.
@@ -61,9 +52,15 @@ pub fn parse_config(input: &str) -> Result<Config, String> {
     let table = value
         .as_table()
         .ok_or_else(|| "configuration must be a TOML table".to_owned())?;
+    let mut notices = Vec::new();
     for key in table.keys() {
         match key.as_str() {
-            "schema_version" | "log_level" | "server" => {}
+            "schema_version" | "server" => {}
+            // Required up to 0.2.1, although nothing read it; configurations
+            // written for those versions still start.
+            "log_level" => notices.push(
+                "`log_level` never had an effect and was removed; delete this line".to_owned(),
+            ),
             "listener" => {
                 return Err(
                     "`listener` belonged to the removed terrain preview; configure `[server]` instead"
@@ -81,23 +78,6 @@ pub fn parse_config(input: &str) -> Result<Config, String> {
     if version != 1 {
         return Err("unsupported `schema_version`; supported version is 1".to_owned());
     }
-    let level = table
-        .get("log_level")
-        .ok_or_else(|| "missing required field `log_level`".to_owned())?
-        .as_str()
-        .ok_or_else(|| "`log_level` must be a string".to_owned())?;
-    let log_level = match level {
-        "error" => LogLevel::Error,
-        "warn" => LogLevel::Warn,
-        "info" => LogLevel::Info,
-        "debug" => LogLevel::Debug,
-        "trace" => LogLevel::Trace,
-        _ => {
-            return Err(
-                "invalid `log_level`; choose error, warn, info, debug, or trace".to_owned(),
-            );
-        }
-    };
     let server = server::config::parse_server(
         table
             .get("server")
@@ -105,7 +85,7 @@ pub fn parse_config(input: &str) -> Result<Config, String> {
     )?;
     Ok(Config {
         schema_version: 1,
-        log_level,
+        notices,
         server,
     })
 }

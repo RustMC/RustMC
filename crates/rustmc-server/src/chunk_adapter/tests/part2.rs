@@ -148,7 +148,7 @@ fn worst_case_direct_palette_column_fits_one_batch() {
     );
     assert!(
         packet.len() <= MAX_CHUNK_PACKET_BYTES,
-        "one chunk must fit the preview's batch budget of {MAX_CHUNK_PACKET_BYTES} bytes, got {}",
+        "one chunk must fit the encoder's limit of {MAX_CHUNK_PACKET_BYTES} bytes, got {}",
         packet.len()
     );
     assert!(

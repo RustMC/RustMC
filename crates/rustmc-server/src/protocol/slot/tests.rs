@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use super::*;
-use crate::preview_data::RegistryManifest;
+use crate::registry_manifest::RegistryManifest;
 
 const SYNTHETIC_REGISTRIES: &str = r#"{
     "minecraft:item": {

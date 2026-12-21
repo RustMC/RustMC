@@ -32,13 +32,13 @@
 //! is the eviction-is-recomputation check). This binary measures the
 //! bounded state only.
 //!
-//! `--mode throughput` measures the preview server's shape instead of one
+//! `--mode throughput` measures a joining player's load instead of one
 //! generator: `--workers` threads (default 16), each with its own generator,
-//! pull chunk positions from one shared queue in the order the preview
+//! pull chunk positions from one shared queue in the order the server
 //! requests a fresh view at spawn (`server::world::view::ordered_view` with no
 //! travel direction), around the chunk holding `--origin-x`/`--origin-z`,
 //! for the radius-`--radius` square (default 8: 289 chunks). Each chunk is
-//! built and encoded exactly as a preview worker does it, cold, with no
+//! built and encoded by one worker, cold, with no
 //! packet cache, so `--registry` (default `RUSTMC_CHUNK_REGISTRY`) must name
 //! the provisioned chunk registry table. Generators are built before the
 //! clock starts; the mode reports chunks per second over the whole square
@@ -267,7 +267,7 @@ fn run(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-/// The preview server's streaming shape, cold: every worker owns a generator
+/// A joining player's view, cold: every worker owns a generator
 /// and takes the next chunk of the spawn view from one shared queue, then
 /// builds and encodes it as the server's chunk workers do. Prints the load
 /// time, the square's chunks per second, and per-chunk percentiles.

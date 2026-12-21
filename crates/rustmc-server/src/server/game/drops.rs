@@ -623,7 +623,7 @@ mod tests {
              \"minecraft:enchantment\" = [{}]\n",
             names.join(", ")
         );
-        let manifest = crate::preview_data::parse(&manifest_toml).unwrap();
+        let manifest = crate::registry_manifest::parse(&manifest_toml).unwrap();
         let dynamic = DynamicRegistryIds::from_manifest(&manifest);
 
         let components = ItemComponents::new()

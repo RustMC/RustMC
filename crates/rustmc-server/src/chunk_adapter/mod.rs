@@ -26,8 +26,8 @@
 //! # Deferred
 //!
 //! * Client observation: the tests below decode the encoded bytes back off the
-//!   wire, so they pin self-consistency and the preview's accepted shape. A
-//!   26.3 client has not yet been shown an adapter-built real column.
+//!   wire, so they pin self-consistency only. The server sends the chunks
+//!   `worldgen::encode` builds; this adapter feeds the measuring tools.
 //! * Block entities: the list is always empty (VarInt 0). The vanilla
 //!   generator's decorations are not yet entities.
 //! * Border blocks: section containers hold only this chunk's 16x16 columns;
@@ -89,8 +89,7 @@ pub const BLOCK_PALETTE_MAX_BITS: usize = 8;
 pub const BIOME_PALETTE_MIN_BITS: usize = 1;
 /// Beyond this the biome container switches to the global (direct) palette.
 pub const BIOME_PALETTE_MAX_BITS: usize = 3;
-/// Per-batch chunk budget inherited from the accepted preview path; one chunk
-/// packet must fit inside it on its own.
+/// Largest chunk packet the encoder accepts.
 pub const MAX_CHUNK_PACKET_BYTES: usize = 768 * 1024;
 
 /// Everything that can stop a column from becoming a packet.
@@ -689,8 +688,7 @@ fn write_light(
 
 /// Vertical skylight only: the column above a cell decides its level, leaves
 /// and fluid cost one level, anything else closes the column. Boundary layers
-/// above and below the buildable range are treated as air, matching the
-/// preview's accepted output.
+/// above and below the buildable range are treated as air.
 fn sky_layers(
     chunk: &VanillaChunk,
     tables: &RegistryTables,

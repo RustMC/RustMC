@@ -1,23 +1,47 @@
-# RustMC architecture v0.2 — proposed
+# RustMC architecture
 
-M0 implemented bootstrap argument and configuration validation. M1 added a bounded loopback-only TCP development listener with lifecycle events and graceful shutdown. M2 adds separate Java status and Bedrock UDP discovery paths inside that bounded supervisor. Discovery readiness does not establish login or world readiness. Every gameplay boundary below remains a proposed contract, subject to owner review and test results. The initial deployment proposal is one process on one machine.
+One process runs one shared world. The first two sections describe the server as
+it is. From "Correctness contract" on, the page is a **proposal** for running the
+game on several threads; none of that part is built.
 
-## Ownership and flow
-A future Java gateway and a separate Bedrock gateway own edition-specific transport, sessions, authentication, and packet validation. They cannot mutate authoritative state. After authentication, an intent boundary will attach identity and per-session sequence, validate ownership and permissions, and admit input through bounded queues. The gameplay core will own authoritative rules, state, and tick ordering without packet IDs or socket types. An executor will apply the same transitions in reference or experimental mode. Only committed immutable effects flow to per-player output/interest and persistence. Administration and future plugins enter through validated, permission-controlled intents; they receive no unrestricted mutable world reference. Logging and metrics observe, without determining gameplay.
+## How the server works now
 
 ```
-Java gateway ─┐
-              ├─> authenticated intent boundary ─> gameplay core/executor ─> committed effects ─> output gateways
-Bedrock gateway ┘                                                       └─> persistence
+client ─ TCP ─ connection thread ─ intents ─> game loop (one thread, 20 ticks a second)
+                      ^                           │        │
+                      └──────── packets ──────────┘        ├─> chunk workers (generate, light, encode)
+                                                           └─> storage (region files, players, journals)
 ```
 
-Failures must be explicit: invalid packets/intents are rejected; bounded admission defines overload responses; storage cannot acknowledge durable state before its durability condition holds. The local supervisor retains configuring, starting, bound, stopping, stopped, and failed states. `listener_bound` reports protocol/world readiness as false; `discovery_bound` announces only Java status and Bedrock UDP discovery. No login, recovery, or gameplay lifecycle exists.
+- **Connections** (`net`, `server/connection.rs`) log players in, decode and
+  check packets, and pass on what the player wants. They never change the world.
+- **The game loop** (`server/game.rs`) is the only owner of the world and the
+  players, so changes happen in one defined order and need no locks.
+- **Chunk workers** (`worldgen`, `server/world`) build chunks from the official
+  data without holding up a tick.
+- **Storage** (`storage`) reads and writes Minecraft's own file formats. Block
+  edits and containers go through a journal first, so a crash does not undo
+  them.
+- **Rules from data** (`recipes`, `loot`, `item`): what the official data files
+  define is read from them instead of being written into the code.
+
+## Ownership and flow, as proposed
+
+A separate Bedrock gateway would own that edition's transport, sessions and
+packet checks, and hand the same kind of intents to the game. Plugins and
+administration would also enter through checked intents; they would not get
+direct access to the world. Logging and metrics observe and never decide
+gameplay.
+
+Failures must be explicit: invalid packets and intents are refused, queues have
+a limit and a defined answer when they are full, and storage does not report
+something as saved before it is.
 
 ## Correctness contract
-Start future simulation with a single-authoritative-writer reference executor. It is an oracle for parallel equivalence, not proof of vanilla correctness; vanilla behavior needs separate versioned observations. Replay records initial state, rules/data versions, seed and random state, tick admission, ordered player/admin intents, and recorded external results. Wall-clock reads, unordered iteration, worker scheduling, and asynchronous completion cannot decide authoritative outcomes. Independent network, compression, and disk work may run outside the serial critical path when safe.
+Start parallel simulation with a single-authoritative-writer reference executor. It is an oracle for parallel equivalence, not proof of vanilla correctness; vanilla behavior needs separate versioned observations. Replay records initial state, rules/data versions, seed and random state, tick admission, ordered player/admin intents, and recorded external results. Wall-clock reads, unordered iteration, worker scheduling, and asynchronous completion cannot decide authoritative outcomes. Independent network, compression, and disk work may run outside the serial critical path when safe.
 
 ## Pulse–Parcel hypothesis
-A **Pulse** is a numbered logical tick with a proposed 50 ms budget when not overloaded. A **Cell** is a candidate ownership unit of undecided size. A **Parcel** temporarily groups cells under one mutable owner. A **Transfer** crosses owners with ordering and visibility that must preserve gameplay semantics. None is implemented in M0 or an established speed claim.
+A **Pulse** is a numbered logical tick with a proposed 50 ms budget when not overloaded. A **Cell** is a candidate ownership unit of undecided size. A **Parcel** temporarily groups cells under one mutable owner. A **Transfer** crosses owners with ordering and visibility that must preserve gameplay semantics. None of this is implemented, and no speed is claimed for it.
 
 - Stale prior-pulse boundary snapshots may delay same-tick mechanics. Prove permitted reads per subsystem; coordinate dependent actions in phase or group them.
 - Ordering by source parcel changes with repartition. Define stable semantic order independent of parcel and worker; test against reference execution.

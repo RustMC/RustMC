@@ -7,7 +7,7 @@ use crate::protocol::slot::{decode_slot, encode_slot};
 
 fn ids() -> (ProtocolIds, DynamicRegistryIds) {
     let path = std::path::Path::new("r.json");
-    let manifest = crate::preview_data::parse(MANIFEST).expect("manifest");
+    let manifest = crate::registry_manifest::parse(MANIFEST).expect("manifest");
     (
         ProtocolIds::from_json_str(path, REGISTRIES_REPORT).expect("ids"),
         DynamicRegistryIds::from_manifest(&manifest),

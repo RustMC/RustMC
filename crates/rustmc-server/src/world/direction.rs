@@ -1,8 +1,4 @@
-//! Block face directions shared by world events and features.
-//!
-//! The block interaction rules themselves (reach, digging, placement) live in
-//! the server's game module; reach is measured as on the official server in
-//! `server/game/reach.rs`.
+//! Block face directions used by world generation features.
 
 /// 3D cardinal and vertical directions for block faces and neighbor offsets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

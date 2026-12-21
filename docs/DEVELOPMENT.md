@@ -1,6 +1,6 @@
 # Development
 
-Linux/Fedora is the initially tested environment. Install Git and rustup from trusted sources; `rust-toolchain.toml` pins Rust 1.98.1 with rustfmt and clippy. Other platforms are unverified. Direct libraries include `toml` for configuration parsing, `signal-hook` for Unix shutdown signals, `uuid` for a random, connection-scoped preview session ID, and `rustc-hash` for bounded generator coordinate caches; see [provenance](PROVENANCE.md) for locked licenses and review scope. Do not update dependencies or toolchain merely to hide a failing check.
+Linux/Fedora is the initially tested environment. Install Git and rustup from trusted sources; `rust-toolchain.toml` pins Rust 1.98.1 with rustfmt and clippy. Other platforms are unverified. Direct libraries include `toml` for configuration parsing, `signal-hook` for Unix shutdown signals, `uuid` for player and entity ids, and `rustc-hash` for bounded generator coordinate caches; see [provenance](PROVENANCE.md) for locked licenses and review scope. Do not update dependencies or toolchain merely to hide a failing check.
 
 From the repository root:
 
@@ -46,20 +46,20 @@ reports, and manifest stay outside the repository and are not RustMC source
 or redistributed assets.
 
 ```sh
-rustmc_preview_dir="$HOME/.cache/rustmc-preview"
-mkdir -p "$rustmc_preview_dir/reports"
-curl --fail --location --output "$rustmc_preview_dir/server-26.3.jar"   https://piston-data.mojang.com/v1/objects/33680f5f2ac32864d6d7cf5e56a705fdb3e05f4c/server.jar
-(cd "$rustmc_preview_dir/reports" &&   java -DbundlerMainClass=net.minecraft.data.Main -jar "$rustmc_preview_dir/server-26.3.jar" --reports)
-cargo run -p rustmc-tools --bin prepare_preview_registry --locked --   "$rustmc_preview_dir/server-26.3.jar"   "$rustmc_preview_dir/preview-registries.toml"   "$rustmc_preview_dir/reports/generated/reports/registries.json"
+rustmc_data_dir="$HOME/.cache/rustmc-data"
+mkdir -p "$rustmc_data_dir/reports"
+curl --fail --location --output "$rustmc_data_dir/server-26.3.jar"   https://piston-data.mojang.com/v1/objects/33680f5f2ac32864d6d7cf5e56a705fdb3e05f4c/server.jar
+(cd "$rustmc_data_dir/reports" &&   java -DbundlerMainClass=net.minecraft.data.Main -jar "$rustmc_data_dir/server-26.3.jar" --reports)
+cargo run -p rustmc-tools --bin prepare_registry_manifest --locked --   "$rustmc_data_dir/server-26.3.jar"   "$rustmc_data_dir/registries.toml"   "$rustmc_data_dir/reports/generated/reports/registries.json"
 ```
 
 Then prepare the block-state and biome id table from the same reports and manifest:
 
 ```sh
 cargo run -p rustmc-tools --bin prepare_chunk_registry --locked -- \
-  "$rustmc_preview_dir/reports/generated/reports/blocks.json" \
-  "$rustmc_preview_dir/preview-registries.toml" \
-  "$rustmc_preview_dir/chunk-registry-26.3.json"
+  "$rustmc_data_dir/reports/generated/reports/blocks.json" \
+  "$rustmc_data_dir/registries.toml" \
+  "$rustmc_data_dir/chunk-registry-26.3.json"
 ```
 
 Keep the generated files outside Git. These three are the `registry_manifest`,
@@ -77,26 +77,16 @@ and prints only comparison metadata. A world with a nondefault preset or
 generation-changing packs needs its own reference data and cannot be scored as
 the default preset merely because its client version matches.
 
-Join `127.0.0.1:25565`. The server announces a maximum 32-chunk view; set the
-client's render distance separately if desired. The client enters Creative for
-terrain inspection, with a fly-speed value ten times the first preview value.
-The landscape contains eight original, labelled surface regions. Creative
-inventory, block changes, commands, entities, and saves have no server effect.
-A single connection is bounded by one pending chunk batch, a 1 MiB inbound
-budget during play, and a 10-minute lifetime. The bound listener does not
-announce a persistent playable world. See [compatibility](COMPATIBILITY.md)
-and [ADR-0013](decisions/ADR-0013.md).
-
 ## Vanilla 26.3 rule data root
 
 The recipe (crafting, cooking, stonecutting, transmute, item repair, brewing,
 and smithing), fuel, anvil, enchanting table, grindstone, enchantment, item
 default component, tool rule, loot table (block, entity, chest, gameplay, and
 archaeology), and static protocol ID loaders read Java 26.3 data and reports at
-runtime from an operator-provisioned directory. These files are library logic
-and are not wired into live play yet (aside from the opt-in local preview's
-server-side creative inventory when configured with vanilla data, which is not
-yet verified with a real client).
+runtime from an operator-provisioned directory. The server uses the recipe,
+smelting, fuel, block loot, item component and id loaders. The enchanting,
+anvil, grindstone, brewing, smithing and stonecutting rules are library code
+that the server does not use yet.
 
 In addition to recipes, tags, loot tables, and enchantments, the data root
 needs `data/minecraft/instrument`, `data/minecraft/tags/instrument`, and
@@ -127,7 +117,7 @@ mv "$tmp_dir/generated/reports" "$data_root/reports"
 rm -rf "$tmp_dir"
 ```
 
-The data root feeds the opt-in vanilla generator. Its ignored tests read it
+The data root also feeds the world generator. Its ignored tests read it
 from `RUSTMC_VANILLA_DATA`:
 
 ```sh

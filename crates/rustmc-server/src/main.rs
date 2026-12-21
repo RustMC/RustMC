@@ -116,6 +116,12 @@ fn launch(args: &[String], started: Instant) -> i32 {
     }
 }
 
+fn print_notices(config: &rustmc_server::Config) {
+    for notice in &config.notices {
+        eprintln!("configuration notice: {notice}");
+    }
+}
+
 fn run(path: &Path, started: Instant) -> i32 {
     let shutdown = match shutdown_flag(started) {
         Ok(shutdown) => shutdown,
@@ -130,6 +136,7 @@ fn run(path: &Path, started: Instant) -> i32 {
             return 3;
         }
     };
+    print_notices(&config);
     control_event("config_validated", LifecycleState::Configuring, started);
     let mut server = config.server;
     server.console = true;
@@ -150,7 +157,8 @@ fn main() {
         }
         [flag, path] if flag == "--check-config" => {
             match rustmc_server::check_config(Path::new(path)) {
-                Ok(_) => {
+                Ok(config) => {
+                    print_notices(&config);
                     println!("RustMC configuration is valid (schema version 1).");
                     0
                 }

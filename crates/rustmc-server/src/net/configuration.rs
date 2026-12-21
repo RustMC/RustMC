@@ -14,7 +14,7 @@ use super::framing::Packet;
 use crate::discovery_java::VERSION;
 use crate::java_packets::configuration::clientbound;
 use crate::java_wire::{WireError, put_string, put_varint, read_string, read_varint};
-use crate::preview_data::RegistryManifest;
+use crate::registry_manifest::RegistryManifest;
 
 /// Most known packs a client may list; the vanilla client lists one.
 pub const MAX_KNOWN_PACKS: u32 = 16;

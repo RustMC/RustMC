@@ -96,7 +96,7 @@ pub fn run(
     on_bound: impl FnOnce(SocketAddr),
 ) -> Result<(), ServerError> {
     let manifest = Arc::new(
-        crate::preview_data::load(&config.registry_manifest).map_err(ServerError::Manifest)?,
+        crate::registry_manifest::load(&config.registry_manifest).map_err(ServerError::Manifest)?,
     );
     let table = std::fs::read_to_string(&config.registry_table)
         .map_err(|error| ServerError::Registry(error.to_string()))?;

@@ -1,4 +1,10 @@
-//! Original coordinate-derived preview terrain; no vanilla generation parity.
+//! Containers, inventories, physics and other world rules, and the prototype
+//! terrain generator.
+//!
+//! Why: these rules work on plain data, without packets or sockets.
+//! TODO: remove the prototype terrain (`Generator`, `Terrain`, `Block`). It is
+//! not vanilla and a released server never uses it; only tests and measuring
+//! tools still do (issue #226).
 
 pub mod container;
 
@@ -6,50 +12,24 @@ pub mod container;
 mod tests_container;
 
 pub mod physics;
-pub mod time_weather;
 
 pub mod block_entity;
-pub mod interaction;
+pub mod direction;
 
 pub use block_entity::*;
 
-pub mod entity_tracker;
-
-pub use entity_tracker::{
-    EntityId, EntityType, SpatialEntityTracker, TrackedEntity, TrackingError, TrackingEvent,
-    try_chunk_coords,
-};
-
-#[cfg(test)]
-mod tests_entity_tracker;
-
-pub mod journal;
-pub use journal::{MAX_MUTATIONS_PER_TICK, WorldJournal};
 #[cfg(test)]
 mod tests_interaction;
 #[cfg(test)]
 mod tests_inventory;
-#[cfg(test)]
-mod tests_persistence;
-#[cfg(test)]
-mod tests_time_weather;
 
-pub use interaction::*;
+pub use direction::Direction;
 
 pub use physics::{
     Aabb, PhysicsBody, SimpleVoxelWorld, StepResult, WorldCollisionView, compute_fall_damage,
     compute_fall_damage_f32,
 };
 
-pub mod events;
-pub use events::{
-    AcknowledgeBlockChangePacket, BlockBreakEvent, BlockBreakOutcome, BlockPlaceEvent,
-    BlockPlaceOutcome, BlockPlaceRequest, BlockUpdatePacket, BreakRollback, Cancellable,
-    ContainerSetSlotPacket, DispatchError, Event, EventBus, EventPriority, InteractAction,
-    InteractionHand, PlaceRollback, PlayerInteractEvent, UnresolvedItemId, apply_block_break,
-    apply_block_place, rollback_break, rollback_break_explicit, rollback_break_with_ack,
-    rollback_place, rollback_place_explicit, rollback_place_with_ack,
-};
 pub mod enchantment;
 
 pub mod inventory;
@@ -214,41 +194,6 @@ impl Block {
             SupportRequirement::DoublePlantUpper => matches!(below, Some(Self::TallGrassLower)),
         }
     }
-}
-
-/// Default block state of each prototype block in the official 26.3 block
-/// report, in `Block` discriminant order (checked by a unit test).
-pub(crate) const BLOCK_STATES: [(Block, u32); 25] = [
-    (Block::Air, 0),                // minecraft:air
-    (Block::Bedrock, 88),           // minecraft:bedrock
-    (Block::Stone, 1),              // minecraft:stone
-    (Block::Dirt, 10),              // minecraft:dirt
-    (Block::Grass, 9),              // minecraft:grass_block[snowy=false]
-    (Block::Log, 140),              // minecraft:oak_log[axis=y]
-    (Block::Leaves, 294),           // minecraft:oak_leaves (default state)
-    (Block::Sand, 121),             // minecraft:sand
-    (Block::Sandstone, 677),        // minecraft:sandstone
-    (Block::Snow, 8598),            // minecraft:snow_block
-    (Block::SpruceLog, 143),        // minecraft:spruce_log[axis=y]
-    (Block::SpruceLeaves, 322),     // minecraft:spruce_leaves (default state)
-    (Block::AcaciaLog, 152),        // minecraft:acacia_log[axis=y]
-    (Block::AcaciaLeaves, 406),     // minecraft:acacia_leaves (default state)
-    (Block::JungleLog, 149),        // minecraft:jungle_log[axis=y]
-    (Block::JungleLeaves, 378),     // minecraft:jungle_leaves (default state)
-    (Block::RedSand, 126),          // minecraft:red_sand
-    (Block::RedSandstone, 15094),   // minecraft:red_sandstone
-    (Block::Terracotta, 14759),     // minecraft:terracotta
-    (Block::ShortGrass, 2363),      // minecraft:short_grass
-    (Block::SnowLayer, 8589),       // minecraft:snow[layers=1]
-    (Block::Carpet, 14743),         // minecraft:white_carpet
-    (Block::TallGrassLower, 14771), // minecraft:tall_grass[half=lower]
-    (Block::TallGrassUpper, 14770), // minecraft:tall_grass[half=upper]
-    (Block::Obsidian, 4925),        // minecraft:obsidian
-];
-
-/// Returns the Java 26.3 protocol-777 default block state ID for a [`Block`].
-pub(crate) fn block_default_state_id(block: Block) -> u32 {
-    BLOCK_STATES[block as usize].1
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -764,9 +709,6 @@ impl Generator {
         chunk
     }
 }
-
-mod state;
-pub use state::*;
 
 #[cfg(test)]
 mod tests;

@@ -9,9 +9,10 @@
 //! for address encoding and the `ID_OPEN_CONNECTION_REQUEST_1` handler in
 //! `RakPeer.cpp` for MTU derivation. No Bedrock client has exercised this path.
 //!
-//! Not wired into the server yet: kept as groundwork for native Bedrock
-//! support (Bedrock players joining without a proxy or plugin). Its only
-//! caller was the removed terrain preview listener; its own tests cover it.
+//! TODO: wire this into the server, then add the connected RakNet session, login
+//! and play translation. Until then it is kept as groundwork for native Bedrock
+//! support (Bedrock players joining without a proxy or plugin). Only its
+//! own tests call it.
 
 use std::net::SocketAddr;
 

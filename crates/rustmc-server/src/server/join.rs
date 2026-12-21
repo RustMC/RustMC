@@ -14,7 +14,7 @@
 use super::super::net::framing::Packet;
 use crate::java_packets::play::clientbound;
 use crate::java_wire::put_varint;
-use crate::preview_data::RegistryManifest;
+use crate::registry_manifest::RegistryManifest;
 
 /// The only dimension the playable server runs.
 pub const OVERWORLD: &str = "minecraft:overworld";

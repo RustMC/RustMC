@@ -188,10 +188,3 @@ fn obsidian_round_trips_and_has_expected_blast_resistance() {
     assert_eq!(Block::Obsidian.blast_resistance(), 1200.0);
     assert_eq!(Block::Bedrock.blast_resistance(), 3_600_000.0);
 }
-
-#[test]
-fn block_state_table_follows_block_discriminants() {
-    for (index, (block, _)) in BLOCK_STATES.iter().enumerate() {
-        assert_eq!(*block as usize, index, "{block:?} is out of order");
-    }
-}

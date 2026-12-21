@@ -41,6 +41,8 @@ These numbers measure **generation only** for the independent `Generator` protot
 
 ## Java 26.3 local Creative preview observations (29 September 2026)
 
+*Historical: the terrain preview measured here was removed in December 2026.*
+
 A real Java 26.3 client joined the opt-in loopback preview with seed 2026 and
 server view radius 32. The development build was used; the client was also
 rendering and other desktop work was running. RustMC logged separate monotonic
@@ -218,7 +220,7 @@ for 4.89 %, `BiomePlacement::find_column` accounts for 4.04 %,
 
 ### Shared cross-worker chunk products (19 November 2026)
 
-Throughput method: release build of `bench_vanilla_chunks --mode throughput --workers 16 --radius 8`, seed 2026, `minecraft:overworld`, operator-provisioned 26.3 data root and chunk registry table. Sixteen worker threads—each owning a `VanillaGenerator` and `RegistryTables` compiled before the timer starts—pull chunk positions from one shared queue in `java_preview::ordered_view` order around `(0, 0)` with direction `(0, 0)` over the radius-8 square (`17 × 17 = 289` chunks) and run `chunk_from_generator` plus `encode_chunk` cold with no packet cache. Single-thread `columns` mode (`--repeat 1`) was also measured back to back at `(500, 500)` (`1 × 1`) and `(0, 0)` (`4 × 4`).
+Throughput method: release build of `bench_vanilla_chunks --mode throughput --workers 16 --radius 8`, seed 2026, `minecraft:overworld`, operator-provisioned 26.3 data root and chunk registry table. Sixteen worker threads—each owning a `VanillaGenerator` and `RegistryTables` compiled before the timer starts—pull chunk positions from one shared queue in the server's chunk order (`ordered_view`) around `(0, 0)` with direction `(0, 0)` over the radius-8 square (`17 × 17 = 289` chunks) and run `chunk_from_generator` plus `encode_chunk` cold with no packet cache. Single-thread `columns` mode (`--repeat 1`) was also measured back to back at `(500, 500)` (`1 × 1`) and `(0, 0)` (`4 × 4`).
 
 | Workload | Before | After | Speedup |
 | --- | ---: | ---: | ---: |
@@ -238,9 +240,12 @@ What changed:
 - Each generator keeps its lock-free thread-local L1 `BoundedCache`s and `Rc`-based density trees while consulting `SharedChunkCaches` on L1 misses before computing.
 - `ChunkBiomes` stores the `4 × (height/4) × 4` `u16` quart palette slots alongside the sorted `region` slice (`Arc<[Arc<str>]>`) so `VanillaGenerator::biome` serves in-range chunk queries in `O(1)`, and `build_decorated_chunk` populates `chunk_biomes` before `base_column_ids_with_heights` and publishes completed `256`-column `surface_height_maps` and `ocean_floor_maps` once the base columns finish.
 
-Evidence and remaining profile: `81/81` chunk packets around spawn (`prepare_preview_cache`, seed `2026`, radius `4`) are byte-identical to the `upstream/main` golden set; the ignored `shared_worker_caches_encode_identically_to_private_generator` test confirms `8` shared-cache workers produce byte-identical packets across a `5 × 5` square (`25` chunks) compared with a private `VanillaGenerator::new`; all `978` non-ignored workspace tests pass (`65` ignored), and all `64` ignored data-root tests pass in release mode (the one remaining ignored test requires the operator's local 26.3 save). Before this change, a CPU profile of the 16-worker throughput run (`218B` cycles) showed `44.78 %` in `chunk_density` (driven by neighbour `ocean_floor_height` -> `surface` lookups at `53.67 %` inclusive), `19.16 %` in `BiomePlacement::search`, `14.23 %` in `BiomePlacement::find_column`, `7.32 %` in `NoiseBasedAquifer::substance`, and `3.62 %` in `VanillaGenerator::carved`. After sharing (`52.5B` cycles), the remaining time is spread across `chunk_density` (`31.16 %`, mainly outer halo chunks and startup races on `ocean_floor_height`), `FeatureData::run_chain` (`20.76 %`), `base_column_ids_with_heights` (`16.38 %`, split across `eval_rule` `9.53 %` and `NoiseBasedAquifer::substance` `7.82 %`), `chunk_biomes` (`8.48 %`), and `chunk_adapter` state lookup and packet encoding (`RegistryTables::state` `6.61 %`, `encode_chunk` `6.12 %`).
+Evidence and remaining profile: `81/81` chunk packets around spawn (written by the since removed `prepare_preview_cache` tool, seed `2026`, radius `4`) are byte-identical to the `upstream/main` golden set; the ignored `shared_worker_caches_encode_identically_to_private_generator` test confirms `8` shared-cache workers produce byte-identical packets across a `5 × 5` square (`25` chunks) compared with a private `VanillaGenerator::new`; all `978` non-ignored workspace tests pass (`65` ignored), and all `64` ignored data-root tests pass in release mode (the one remaining ignored test requires the operator's local 26.3 save). Before this change, a CPU profile of the 16-worker throughput run (`218B` cycles) showed `44.78 %` in `chunk_density` (driven by neighbour `ocean_floor_height` -> `surface` lookups at `53.67 %` inclusive), `19.16 %` in `BiomePlacement::search`, `14.23 %` in `BiomePlacement::find_column`, `7.32 %` in `NoiseBasedAquifer::substance`, and `3.62 %` in `VanillaGenerator::carved`. After sharing (`52.5B` cycles), the remaining time is spread across `chunk_density` (`31.16 %`, mainly outer halo chunks and startup races on `ocean_floor_height`), `FeatureData::run_chain` (`20.76 %`), `base_column_ids_with_heights` (`16.38 %`, split across `eval_rule` `9.53 %` and `NoiseBasedAquifer::substance` `7.82 %`), `chunk_biomes` (`8.48 %`), and `chunk_adapter` state lookup and packet encoding (`RegistryTables::state` `6.61 %`, `encode_chunk` `6.12 %`).
 
 ## Java preview packet compression (19 November 2026)
+
+*Historical: measured on the terrain preview, which was removed in December
+2026. The server compresses its packets the same way.*
 
 Method: release build encoding 81 pre-cached data-driven Java 26.3 Overworld
 chunk packets (`seed 2026`, radius `4` around `(0, 0)`, operator-provisioned

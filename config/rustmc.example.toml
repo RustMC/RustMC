@@ -1,12 +1,11 @@
 # RustMC started with a TOML configuration: rustmc-server --run <this file>.
 # Most servers use server.properties instead (see docs/QUICK_START.md).
 schema_version = 1
-log_level = "info"
 
 # The server. Keys follow vanilla
 # server.properties (online-mode becomes online_mode). Three local files are
 # required: the identifier manifest of the official 26.3
-# registries (prepare_preview_registry), the 26.3 block-state and biome id
+# registries (prepare_registry_manifest), the 26.3 block-state and biome id
 # table (prepare_chunk_registry) and the official registries.json report.
 [server]
 registry_manifest = "/path/to/registries.toml"
