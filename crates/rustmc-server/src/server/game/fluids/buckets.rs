@@ -22,7 +22,6 @@ use super::{
 };
 use crate::item::ItemStack;
 use crate::server::connection::ConnectionId;
-use crate::server::game::blocks::{CREATIVE_REACH, EYE_HEIGHT, SURVIVAL_REACH};
 use crate::server::join::GameMode;
 
 /// Maximum DDA voxel steps during one bucket raycast.
@@ -55,16 +54,8 @@ impl Game {
             return true;
         }
         let creative = player.game_mode == GameMode::Creative;
-        let reach = if creative {
-            CREATIVE_REACH
-        } else {
-            SURVIVAL_REACH
-        };
-        let eye = [
-            player.position[0],
-            player.position[1] + EYE_HEIGHT,
-            player.position[2],
-        ];
+        let reach = crate::server::game::reach::interaction_range(player.game_mode);
+        let eye = crate::server::game::reach::eye_position(player.position, player.sneaking);
         let dir = look_direction(yaw, pitch);
         match item {
             "minecraft:bucket" => self.fill_bucket(id, slot, stack, creative, eye, dir, reach),

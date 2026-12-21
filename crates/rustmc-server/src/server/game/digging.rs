@@ -54,7 +54,7 @@ mod hardness;
 use std::sync::Arc;
 
 use super::Game;
-use super::blocks::{EYE_HEIGHT, within_reach};
+use super::reach::eye_height;
 use crate::chunk_adapter::StateKind;
 use crate::discovery_java::actions::{PlayerAction, PlayerActionStatus};
 use crate::item::ItemStack;
@@ -237,11 +237,22 @@ fn is_water_state(state_name: &str) -> bool {
     base == "minecraft:water" || props.split(',').any(|p| p == "waterlogged=true")
 }
 
+/// What one tick of digging needs to know about a digging player.
+struct DigTick {
+    id: ConnectionId,
+    entity_id: i32,
+    dig: ActiveDig,
+    position: [f64; 3],
+    sneaking: bool,
+    on_ground: bool,
+    mode: GameMode,
+}
+
 impl Game {
     /// Whether the player's eyes are currently submerged in water.
-    fn player_eyes_in_water(&self, position: [f64; 3]) -> bool {
+    fn player_eyes_in_water(&self, position: [f64; 3], sneaking: bool) -> bool {
         let eye_x = position[0].floor() as i32;
-        let eye_y = (position[1] + EYE_HEIGHT - WATER_EYE_INSET).floor() as i32;
+        let eye_y = (position[1] + eye_height(sneaking) - WATER_EYE_INSET).floor() as i32;
         let eye_z = position[2].floor() as i32;
         self.store
             .block(eye_x, eye_y, eye_z)
@@ -304,20 +315,39 @@ impl Game {
     /// Advances active Survival digs every game tick to keep onlookers' block
     /// cracks (`Block Destruction`) in sync with official 26.3.
     pub(super) fn tick_digging(&mut self) {
-        let active: Vec<(ConnectionId, i32, ActiveDig, [f64; 3], bool, GameMode)> = self
+        let active: Vec<DigTick> = self
             .players
             .iter()
             .filter_map(|(&id, p)| {
-                let dig = p.digging?;
-                Some((id, p.entity_id, dig, p.position, p.on_ground, p.game_mode))
+                Some(DigTick {
+                    id,
+                    entity_id: p.entity_id,
+                    dig: p.digging?,
+                    position: p.position,
+                    sneaking: p.sneaking,
+                    on_ground: p.on_ground,
+                    mode: p.game_mode,
+                })
             })
             .collect();
 
-        for (id, entity_id, dig, position, on_ground, mode) in active {
-            if mode != GameMode::Survival || !within_reach(position, mode, dig.pos) {
+        for DigTick {
+            id,
+            entity_id,
+            dig,
+            position,
+            sneaking,
+            on_ground,
+            mode,
+        } in active
+        {
+            if mode != GameMode::Survival {
                 self.cancel_dig(id);
                 continue;
             }
+            // The official server decides reach on the Start and Finish
+            // packets only; a player who drifts out of reach mid-dig keeps the
+            // dig and its cracks.
             let Some(state_id) = self.store.block(dig.pos.0, dig.pos.1, dig.pos.2) else {
                 self.cancel_dig(id);
                 continue;
@@ -331,7 +361,7 @@ impl Game {
                 continue;
             };
             let base = base_block_name(state_name);
-            let eyes_in_water = self.player_eyes_in_water(position);
+            let eyes_in_water = self.player_eyes_in_water(position, sneaking);
             let aqua_affinity = self.player_has_aqua_affinity(id);
             let held = self.players.get(&id).and_then(|p| p.inventory.held_item());
             let delta = destroy_progress_per_tick(
@@ -363,10 +393,16 @@ impl Game {
     /// Handles digging statuses of `Player Action` (Started / Stopped /
     /// Cancelled / Finished).
     pub(super) fn handle_dig_action(&mut self, id: ConnectionId, action: &PlayerAction) {
-        let Some((mode, position, on_ground, entity_id)) = self
-            .players
-            .get(&id)
-            .map(|p| (p.game_mode, p.position, p.on_ground, p.entity_id))
+        let Some((mode, position, sneaking, on_ground, entity_id)) =
+            self.players.get(&id).map(|p| {
+                (
+                    p.game_mode,
+                    p.position,
+                    p.sneaking,
+                    p.on_ground,
+                    p.entity_id,
+                )
+            })
         else {
             return;
         };
@@ -383,7 +419,7 @@ impl Game {
                 let current = self.store.block(action.pos.0, action.pos.1, action.pos.2);
                 let non_air =
                     current.is_some_and(|st| self.source.tables.kind(st) != Some(StateKind::Air));
-                let in_reach = within_reach(position, mode, action.pos);
+                let in_reach = self.player_reaches(id, action.pos);
 
                 if mode == GameMode::Creative {
                     let tool_allows_creative = self
@@ -424,7 +460,7 @@ impl Game {
                 else {
                     return;
                 };
-                let eyes_in_water = self.player_eyes_in_water(position);
+                let eyes_in_water = self.player_eyes_in_water(position, sneaking);
                 let aqua_affinity = self.player_has_aqua_affinity(id);
                 let held = self.players.get(&id).and_then(|p| p.inventory.held_item());
                 let delta = destroy_progress_per_tick(
@@ -472,7 +508,7 @@ impl Game {
                 let current = self.store.block(action.pos.0, action.pos.1, action.pos.2);
                 let non_air =
                     current.is_some_and(|st| self.source.tables.kind(st) != Some(StateKind::Air));
-                let in_reach = within_reach(position, mode, action.pos);
+                let in_reach = self.player_reaches(id, action.pos);
                 let Some(state_id) = current.filter(|_| in_reach && non_air) else {
                     let _ = self.resolve(id, action.pos, None, action.sequence);
                     return;
@@ -486,7 +522,7 @@ impl Game {
                     let _ = self.resolve(id, action.pos, None, action.sequence);
                     return;
                 };
-                let eyes_in_water = self.player_eyes_in_water(position);
+                let eyes_in_water = self.player_eyes_in_water(position, sneaking);
                 let aqua_affinity = self.player_has_aqua_affinity(id);
                 let held = self.players.get(&id).and_then(|p| p.inventory.held_item());
                 let delta = destroy_progress_per_tick(

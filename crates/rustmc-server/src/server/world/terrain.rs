@@ -1,9 +1,10 @@
-//! Default terrain for the playable server: the fast, deterministic
+//! Test fixture: simple hills from the fast, deterministic
 //! coordinate-derived generator (`crate::world::Generator`), resolved to
 //! 26.3 block states and laid over a solid base down to the world floor.
 //!
-//! Why: players need ground immediately; vanilla-accurate terrain is a later
-//! phase and stays in the opt-in `vanilla` module.
+//! Why: end-to-end tests need ground without the official data files. It is
+//! compiled only into tests; the server always generates the vanilla
+//! Overworld.
 //! Done: hills, biomes, surface layers and trees from the generator; stone
 //! below y 0 with a bedrock floor. Not done: caves, water, ores.
 

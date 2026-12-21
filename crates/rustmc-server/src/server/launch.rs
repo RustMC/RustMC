@@ -13,7 +13,9 @@
 use std::fs;
 use std::path::Path;
 
-use super::config::{ServerConfig, TerrainKind};
+use super::config::ServerConfig;
+#[cfg(test)]
+use super::config::TerrainKind;
 
 mod official;
 mod properties;
@@ -108,6 +110,7 @@ pub fn prepare(folder: &Path, options: &Options) -> Result<ServerConfig, Stop> {
         item_components: paths.item_components,
         loot_data: paths.loot_data,
         worldgen_data: paths.worldgen_data,
+        #[cfg(test)]
         terrain: TerrainKind::Vanilla,
         console: true,
         ..config
