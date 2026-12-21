@@ -186,6 +186,9 @@ pub struct Facts<'a> {
     /// Where an item is worn, if it is wearable.
     pub worn: &'a dyn Fn(&str) -> Option<EquipmentSlot>,
     pub creative: bool,
+    /// Slots that look empty but hold a stack RustMC cannot read. Nothing
+    /// can be put there.
+    pub reserved: &'a [usize],
     /// Fuel and smelting predicates when `layout == Layout::Furnace`.
     pub furnace: Option<FurnaceFacts<'a>>,
 }
@@ -249,6 +252,9 @@ impl Window<'_> {
     }
 
     fn accepts(&self, slot: usize, stack: &ItemStack) -> bool {
+        if self.facts.reserved.contains(&slot) {
+            return false;
+        }
         match self.layout.rule(slot) {
             Rule::Output => false,
             Rule::Fuel => {
