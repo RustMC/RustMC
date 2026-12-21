@@ -171,11 +171,11 @@ fn writing_a_setting_keeps_bytes_that_are_not_utf_8() {
     let folder = Folder::new();
     let path = folder.0.join(PROPERTIES_FILE);
     // A MOTD saved as Latin-1, as Java servers did before 1.20.
-    fs::write(&path, b"motd=Caf\xe9 \xa7a!\nwhite-list=false\nlast=\xff").expect("write");
+    fs::write(&path, b"motd=\xe9 \xa7a!\nwhite-list=false\nlast=\xff").expect("write");
     properties::set_value(&path, "white-list", "true").expect("set");
     assert_eq!(
         fs::read(&path).expect("read"),
-        b"motd=Caf\xe9 \xa7a!\nwhite-list=true\nlast=\xff"
+        b"motd=\xe9 \xa7a!\nwhite-list=true\nlast=\xff"
     );
 }
 
