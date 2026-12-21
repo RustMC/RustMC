@@ -83,6 +83,11 @@ fn test_tables() -> Arc<RegistryTables> {
     Arc::new(RegistryTables::from_provisioned(&json).expect("falling tables"))
 }
 
+/// A game without players or terrain, for tests of other parts of it.
+pub(in crate::server::game) fn test_game(chunks: &[(i32, i32)]) -> (Game, PathBuf) {
+    empty_game(test_tables(), BlockTags::default(), chunks)
+}
+
 fn empty_game(
     tables: Arc<RegistryTables>,
     block_tags: BlockTags,
@@ -183,6 +188,16 @@ fn empty_game(
             loot: None,
             block_tags,
             recipes: None,
+            profiles: crate::server::profiles::Profiles::unanswered(),
+            access: crate::server::access::SharedAccess::new(
+                crate::server::access::AccessControl::load(
+                    &dir.join("whitelist.json"),
+                    &dir.join("banned-players.json"),
+                    false,
+                    false,
+                    [],
+                ),
+            ),
         },
         ids,
     );

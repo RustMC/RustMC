@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
-use crate::net::identity::uuid_text;
+use crate::net::identity::{parse_uuid, uuid_text};
 use crate::storage::region_file::replace_atomically;
 
 /// Level given to a new operator: vanilla's default `op-permission-level`.
@@ -80,6 +80,19 @@ impl Ops {
             .iter()
             .find(|op| op.uuid == *uuid)
             .map_or(0, |op| op.level)
+    }
+
+    /// UUIDs of every currently listed operator.
+    pub fn uuids(&self) -> Vec<[u8; 16]> {
+        self.operators.iter().map(|op| op.uuid).collect()
+    }
+
+    /// The UUID of the operator listed as `name`, in any case.
+    pub fn uuid_of(&self, name: &str) -> Option<[u8; 16]> {
+        self.operators
+            .iter()
+            .find(|op| op.name.eq_ignore_ascii_case(name))
+            .map(|op| op.uuid)
     }
 
     /// Makes `uuid` an operator at the default level; `false` if it already
@@ -173,19 +186,6 @@ fn parse(text: &str) -> Result<Vec<Operator>, String> {
             })
         })
         .collect()
-}
-
-/// Parses the hyphenated UUID form `uuid_text` writes.
-fn parse_uuid(text: &str) -> Option<[u8; 16]> {
-    let hex: String = text.chars().filter(|c| *c != '-').collect();
-    if hex.len() != 32 || text.len() != 36 {
-        return None;
-    }
-    let mut uuid = [0u8; 16];
-    for (index, byte) in uuid.iter_mut().enumerate() {
-        *byte = u8::from_str_radix(hex.get(index * 2..index * 2 + 2)?, 16).ok()?;
-    }
-    Some(uuid)
 }
 
 #[cfg(test)]
