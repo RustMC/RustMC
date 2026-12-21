@@ -38,10 +38,11 @@
 //! Creative `can_destroy_blocks_in_creative` check, and all 1,280 blocks'
 //! measured hardness and tool-requirement rules.
 //!
-//! Not done: Haste / Mining Fatigue status-effect modifiers (no status effects
-//! system yet), `minecraft:block_break_speed` / `minecraft:submerged_mining_speed`
-//! attribute overrides, `minecraft:dragon_egg` Survival left-click teleport,
-//! and delayed-destroy queuing when `FinishedDigging` arrives below `0.7`.
+//! TODO: Haste / Mining Fatigue status-effect modifiers (no status effects
+//! system yet), `minecraft:block_break_speed` /
+//! `minecraft:submerged_mining_speed` attribute overrides,
+//! `minecraft:dragon_egg` Survival left-click teleport, and delayed-destroy
+//! queuing when `FinishedDigging` arrives below `0.7`.
 //!
 //! Sources: official 26.3 item component reports (`minecraft:tool`,
 //! `minecraft:max_damage`) and block tags (`mineable/*`, `incorrect_for_*_tool`,

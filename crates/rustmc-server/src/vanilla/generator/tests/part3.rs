@@ -1,4 +1,7 @@
 //! Unit tests, part 3 of 3.
+//!
+//! Why: heights are remembered for neighbouring chunks too, where positions are
+//! easy to mix up.
 
 use super::*;
 

@@ -1,4 +1,7 @@
 //! Unit tests for `net::identity`.
+//!
+//! Why: the UUID finds a player's saved file, so it has to be the one the
+//! official server uses.
 
 use super::*;
 

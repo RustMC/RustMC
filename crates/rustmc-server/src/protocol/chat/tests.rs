@@ -1,4 +1,6 @@
 //! Unit tests for `protocol::chat`.
+//!
+//! Why: chat text comes from players and is shown to others.
 
 use super::*;
 

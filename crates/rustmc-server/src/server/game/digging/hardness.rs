@@ -7,7 +7,6 @@
 //! Done: all 1,280 non-air/non-fluid 26.3 blocks covered via family rules
 //! plus exact per-block buckets, verified 1,280/1,280 against live
 //! measurements on the official 26.3 server.
-//! Not done: nothing known for 26.3 blocks.
 //!
 //! Sources: measured directly on the official Java 26.3 server
 //! (docs/PROVENANCE.md).

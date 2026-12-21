@@ -36,8 +36,8 @@
 //! `PLAYER_COMMAND` sprinting, `CHANGE_DIFFICULTY` (packet 10), `/difficulty`,
 //! `server.properties` `difficulty`, and `player.dat` persistence.
 //!
-//! Not done: combat attack/damage exhaustion (no melee combat yet),
-//! `natural_health_regeneration` gamerule toggle, and Hunger/Saturation status
+//! TODO: exhaustion from attacking and from being hurt, the
+//! `natural_health_regeneration` game rule, and the Hunger and Saturation
 //! effects.
 //!
 //! Sources: direct measurements on the official Java 26.3 server

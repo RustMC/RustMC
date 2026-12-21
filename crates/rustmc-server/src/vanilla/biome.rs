@@ -1,5 +1,7 @@
 //! Data-driven biome placement (T2 slice F).
 //!
+//! Why: the biome decides the surface, the plants and the caves of a place.
+//!
 //! Vanilla 26.3 places overworld biomes by sampling six `noise_router`
 //! densities on a 4-block grid, quantizing each `f32` coordinate to a
 //! fixed-point integer (`value × 10 000` truncated toward zero), and

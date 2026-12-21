@@ -8,8 +8,8 @@
 //! spawning with vanilla chunk splitting, gravity, player attraction within 8
 //! blocks, pickup within 1.5 blocks with pickup/level-up sounds, 5-minute
 //! despawn, and chunk-scoped viewer tracking.
-//! Not done: merging nearby orbs of the same value, `/xp` / `/experience`
-//! commands, enchanting/anvil XP spending, and ore-mining XP drops.
+//! TODO: merging nearby orbs of the same value, `/xp` / `/experience` commands,
+//! enchanting/anvil XP spending, and ore-mining XP drops.
 //!
 //! Sources: `minecraft:experience_orb` entity type ID (`50`), `Set Entity Data`
 //! index `8` (VarInt value, `08 01 <val> ff`), `Set Experience` (packet `105`,

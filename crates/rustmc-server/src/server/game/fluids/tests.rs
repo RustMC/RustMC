@@ -1,4 +1,6 @@
 //! Unit tests and official-server oracle comparison for fluid simulation.
+//!
+//! Why: how far water runs decides farms and floods.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;

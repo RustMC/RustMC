@@ -1,5 +1,7 @@
 //! Unit tests for settling surface rules ahead of time. Whole chunks are
 //! compared with the reference generator in `terrain::tests`.
+//!
+//! Why: skipping rules is fast only as long as none was needed.
 
 use super::*;
 

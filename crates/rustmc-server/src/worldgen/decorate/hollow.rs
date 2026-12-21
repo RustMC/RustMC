@@ -3,8 +3,8 @@
 //! Why: each checks the whole volume before it changes a block, so a lake
 //! never leaks and a room always has a floor.
 //! Done: `lake`, `geode` and the walls, chests and spawner of
-//! `monster_room`. Not done: chest loot and the mob of the spawner, which are
-//! block entity data.
+//! `monster_room`.
+//! TODO: chest loot and the mob of the spawner, which are block entity data.
 //!
 //! Sources: minecraft.wiki `Lake`, `Amethyst Geode`, `Monster Room`,
 //! `Configured feature` (geode defaults).

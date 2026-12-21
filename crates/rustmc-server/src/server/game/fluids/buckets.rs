@@ -9,8 +9,8 @@
 //! blocks; emptying water and lava buckets into air, fluids or washed-away
 //! blocks (dropping loot for water) and waterlogging `waterlogged=false`
 //! blocks; Survival stack splitting/replacement and Creative bucket keeping.
-//! Not done: powder snow buckets, axolotl/fish/tadpole buckets, cauldrons,
-//! and bucket sound packets to other nearby players.
+//! TODO: powder snow buckets, axolotl/fish/tadpole buckets, cauldrons, and
+//! bucket sound packets to other nearby players.
 //!
 //! Sources: minecraft.wiki `Bucket`, `Attribute` (`block_interaction_range`),
 //! `Player` (eye height 1.62); verified against the official 26.3 server with

@@ -5,7 +5,7 @@
 //! state ids here, so sampling never looks at a string.
 //! Done: the int, float and state providers the Overworld uses, references
 //! into the `block_state_provider` registry, and the [`Loader`] every parser
-//! shares. Not done: nothing known.
+//! shares.
 //!
 //! Sources: the official 26.3 data files; minecraft.wiki `Configured
 //! feature/int provider`, `Block state provider`.

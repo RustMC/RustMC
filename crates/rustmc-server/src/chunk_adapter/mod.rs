@@ -1,5 +1,9 @@
 //! Java 26.3 chunk adapter for complete vanilla Overworld columns.
 //!
+//! Why: the server's own encoder, `worldgen::encode`, is checked against this
+//! one, and `StateKind` and the registry tables here are used all over the
+//! server.
+//!
 //! This is the wire half of vanilla terrain: it turns the generator's column
 //! data (block-state names from the material-rule descent plus biome
 //! identifiers) into the packet body a 26.3 client accepts, using the same

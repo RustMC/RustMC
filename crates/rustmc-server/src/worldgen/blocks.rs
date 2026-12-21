@@ -5,9 +5,9 @@
 //! array read, not a name comparison.
 //! Done: names, properties, defaults and property changes from the official
 //! `reports/blocks.json`; heightmap, fluid, replaceability and light classes;
-//! tag membership as bit sets. Not done: collision and occlusion shapes,
-//! which no official report contains; `opaque` is derived from the motion
-//! tag and a list of non-full blocks.
+//! tag membership as bit sets.
+//! TODO: exact collision shapes, which no official report contains; `opaque` is
+//! derived from the motion tag and a list of non-full blocks.
 //!
 //! Sources: the official 26.3 block report and block tags; minecraft.wiki
 //! `Light` (emission and opacity), `Heightmap`, `Opacity`.

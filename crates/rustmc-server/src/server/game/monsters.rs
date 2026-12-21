@@ -14,8 +14,8 @@
 //! knockback; natural night spawning (`24..48` blocks) & Peaceful despawning;
 //! player melee attacks with knockback, hurt frames, death animation, vanilla
 //! loot, and `5 XP` orb drops.
-//! Not done: charged creepers (lightning), spider jockeys, baby zombies,
-//! mob pathfinding around walls (uses direct steering + ledge jump / wall climb),
+//! TODO: charged creepers (lightning), spider jockeys, baby zombies, mob
+//! pathfinding around walls (uses direct steering + ledge jump / wall climb),
 //! and cave block-light spawning during daytime.
 //!
 //! Sources: entity type IDs (`zombie=154`, `skeleton=118`, `spider=127`,

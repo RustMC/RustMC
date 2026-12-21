@@ -1,4 +1,6 @@
 //! Unit tests for `vanilla::worldgen`.
+//!
+//! Why: operators bring the files, so some may be missing or damaged.
 
 use super::*;
 use std::sync::atomic::{AtomicU32, Ordering};

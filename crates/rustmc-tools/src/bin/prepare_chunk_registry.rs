@@ -1,5 +1,8 @@
 //! Build a local-only Java 26.3 chunk ID table from official data reports.
 //!
+//! Why: the ids are Mojang's data, so every operator makes the table from their
+//! own download.
+//!
 //! Usage: prepare_chunk_registry BLOCKS_REPORT REGISTRY_MANIFEST OUTPUT_JSON
 //! The reports and output are operator-provisioned game data; keep them out of Git.
 

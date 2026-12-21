@@ -1,5 +1,8 @@
 //! Fixed-capacity coordinate memos for the vanilla generator.
 //!
+//! Why: the same places are asked for many times while a world is generated,
+//! and remembering all of them would fill the memory.
+//!
 //! Every cache in this module maps world coordinates to a value that is a
 //! pure function of those coordinates and the world seed: a chunk's carve
 //! mask, a column's surface top, an aquifer cell's center. Dropping an

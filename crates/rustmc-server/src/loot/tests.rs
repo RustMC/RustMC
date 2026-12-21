@@ -1,4 +1,7 @@
 //! Unit tests for block loot tables.
+//!
+//! Why: drops should follow the official tables, also with Silk Touch and
+//! Fortune.
 
 use std::collections::BTreeMap;
 

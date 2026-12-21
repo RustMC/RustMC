@@ -8,8 +8,8 @@
 //! while the viewer has the chunk it stands in and removed otherwise;
 //! position, rotation and head rotation sent once per tick for players that
 //! moved.
-//! Not done: skins' second layer and other entity metadata, sneaking and
-//! other poses, swing animations, latency updates.
+//! TODO: the latency shown in the tab list; sprinting, swimming and gliding
+//! poses. Sneaking, swings, equipment and skin layers are in `appearance`.
 //!
 //! Sources: minecraft.wiki `Java Edition protocol/Packets` for 26.3, protocol
 //! 777 (Player Info Update, Player Info Remove, Spawn Entity, Remove Entities,

@@ -6,8 +6,8 @@
 //! Done: scheduling `(pos, action)` for a future tick with deduplication per
 //! `(pos, action)`, extracting due entries in tick order, and enforcing a hard
 //! capacity limit.
-//! Not done: persisting pending button releases across a server restart; fluid
-//! or redstone tick queues (handled elsewhere).
+//! TODO: keeping pending button releases across a restart. Fluids and falling
+//! blocks have their own queue in `ticks`.
 //!
 //! Sources: RustMC internal design; button durations checked against the
 //! official Java 26.3 server (docs/PROVENANCE.md).

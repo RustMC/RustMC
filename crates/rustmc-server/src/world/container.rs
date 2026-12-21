@@ -7,7 +7,7 @@
 //! number keys and off-hand key, creative copy, drop keys, dragging, double
 //! click), armor slots that hold one wearable item, take-only output slots,
 //! and the curse of binding. Layouts: the player inventory and chests.
-//! Not done: computing outputs (crafting fills its slot from outside).
+//! TODO: computing outputs (crafting fills its slot from outside).
 //!
 //! Sources: minecraft.wiki `Java Edition protocol/Packets` (Click Container),
 //! `Java Edition protocol/Inventory` (slot numbers), `Inventory` (controls).

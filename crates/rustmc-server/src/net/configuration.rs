@@ -5,7 +5,8 @@
 //! one place.
 //! Done: known-pack negotiation against the `minecraft:core` pack, registry
 //! entries by identifier (definitions come from the negotiated core pack),
-//! tags, finish. Not done: custom data packs (only the core pack is offered).
+//! tags, finish.
+//! TODO: custom data packs (only the core pack is offered).
 //!
 //! Source: the official 26.3 packet report for ids; field layouts as recorded
 //! in `docs/PROVENANCE.md` (known-pack and registry-data rows).

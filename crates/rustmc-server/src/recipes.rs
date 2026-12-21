@@ -13,7 +13,7 @@
 //! recipes; crafting remainders (`milk_bucket` -> `bucket`, `honey_bottle` ->
 //! `glass_bottle`, `book_cloning` original book); pure `craft`, `craft_2x2`,
 //! and `craft_3x3` entry points.
-//! Not done: `crafting_special_bannerduplicate`,
+//! TODO: `crafting_special_bannerduplicate`,
 //! `crafting_special_shielddecoration`, `crafting_special_mapextending`,
 //! `crafting_decorated_pot` (their item components and map world state are not
 //! modeled yet), and non-crafting workstation recipes (smelting, blasting,

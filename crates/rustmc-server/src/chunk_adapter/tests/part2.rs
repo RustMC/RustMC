@@ -1,4 +1,7 @@
 //! Unit tests, part 2 of 2.
+//!
+//! Why: the format changes with the number of different blocks, and the
+//! mistakes hide at those limits.
 
 use super::*;
 

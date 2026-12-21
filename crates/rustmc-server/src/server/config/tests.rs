@@ -1,4 +1,7 @@
 //! Unit tests for `server::config`.
+//!
+//! Why: a wrong setting should be named at the start, and the defaults are
+//! promised in the documentation.
 
 use super::*;
 

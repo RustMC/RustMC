@@ -1,5 +1,9 @@
 //! Which entities each player sees: the visual tracker that turns
 //! entity movement into spawn, update and remove packets.
+//!
+//! Why: a client should be told about nearby entities only.
+//! TODO: only tests use this; the game tracks viewers in `server::game`. Remove
+//! one of the two (<https://github.com/RustMC/RustMC/issues/232>).
 
 use super::*;
 

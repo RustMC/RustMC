@@ -1,5 +1,8 @@
 //! Bit-exact reimplementation of the vanilla gradient-noise core.
 //!
+//! Why: all terrain is built from this noise, so one wrong bit changes the
+//! whole world.
+//!
 //! Octave stacking, normalization, and positional seeding follow the
 //! behavior established under the ADR-0014 (as amended) consultation and
 //! are pinned by parity vectors recorded in `docs/PROVENANCE.md`.

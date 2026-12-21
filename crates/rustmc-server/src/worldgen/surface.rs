@@ -6,8 +6,9 @@
 //! height matters, so each height's answer is worked out once and the full
 //! rules run only near the surface.
 //! Done: every rule and condition the Overworld uses, with the answers for
-//! deep rows prepared in advance. Not done: the extra pillars of eroded
-//! badlands and the icebergs of frozen oceans, which are not rules.
+//! deep rows prepared in advance.
+//! TODO: the extra pillars of eroded badlands and the icebergs of frozen
+//! oceans, which are not rules.
 //!
 //! Sources: minecraft.wiki `Surface rule`; the official material rules;
 //! behaviour checked against `crate::vanilla::surface`.

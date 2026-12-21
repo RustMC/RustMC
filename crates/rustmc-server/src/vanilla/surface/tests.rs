@@ -1,4 +1,6 @@
 //! Unit tests for `vanilla::surface`.
+//!
+//! Why: a wrong rule covers a whole biome with the wrong block.
 
 use super::*;
 use std::fs;

@@ -6,8 +6,8 @@
 //! gravity (`0.05`) + drag (`0.99`), player AABB hit detection with armor/shield
 //! damage and `entity.arrow.hit_player` sound, solid-block hit stop +
 //! `entity.arrow.hit` sound, and despawn after 60s.
-//! Not done: player bow charging/shooting, pickup of landed player arrows,
-//! and piercing/flame enchantments.
+//! TODO: player bow charging/shooting, pickup of landed player arrows, and
+//! piercing/flame enchantments.
 //!
 //! Sources: `minecraft:arrow` entity type ID (`6`) and `entity.arrow.*` sound
 //! IDs from Official Java 26.3 `reports/registries.json`; minecraft.wiki `Arrow`.

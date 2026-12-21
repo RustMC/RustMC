@@ -1,5 +1,7 @@
 //! Encoders and decoders for the item data components the slot codec
 //! carries (text, enchantments, potions, trims, stew effects, instruments).
+//!
+//! Why: each component has a layout of its own.
 
 use super::*;
 

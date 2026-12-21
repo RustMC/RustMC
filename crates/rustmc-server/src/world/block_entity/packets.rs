@@ -1,4 +1,6 @@
 //! Block Entity Data and Update Sign packet codecs.
+//!
+//! Why: a client sees and edits the text of a sign with these two packets.
 
 use super::*;
 

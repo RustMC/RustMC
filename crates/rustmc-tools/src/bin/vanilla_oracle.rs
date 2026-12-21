@@ -1,6 +1,8 @@
 //! Vanilla oracle (T0): read ground truth from an owner-provided 26.3 world
 //! save and report how far RustMC's current generator is from it.
 //!
+//! Why: "looks like vanilla" has to be a number that anyone can measure again.
+//!
 //! usage:
 //!
 //! ```text

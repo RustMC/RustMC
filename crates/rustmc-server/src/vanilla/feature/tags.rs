@@ -1,5 +1,8 @@
 //! Block, item and enchantment tag registries loaded from
 //! `data/<namespace>/tags/**`, with nested `#tag` references resolved.
+//!
+//! Why: rules such as "washed away by water" are lists in the official data;
+//! other modules ask this one instead of keeping lists.
 
 use super::*;
 

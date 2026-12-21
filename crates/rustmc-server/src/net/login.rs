@@ -8,8 +8,9 @@
 //! Done: status with MOTD and player counts, offline UUIDs, online-mode
 //! encryption and session-server verification, the compression switch, Login
 //! Success with the 26.3 session id, configuration, refusal of outdated
-//! clients and full servers. Not done: login plugin messages, cookies,
-//! transfers (refused as unknown packets).
+//! clients and full servers.
+//! TODO: login plugin messages, cookies, transfers (refused as unknown
+//! packets).
 //!
 //! Sources: minecraft.wiki `Java Edition protocol/Packets` (Handshaking,
 //! Status, Login, Configuration) and `Java Edition protocol/Encryption`; ids

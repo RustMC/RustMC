@@ -1,4 +1,6 @@
 //! Unit tests for the stage scheduler.
+//!
+//! Why: work done twice is slow, and work that waits for itself never ends.
 
 use std::collections::HashSet;
 

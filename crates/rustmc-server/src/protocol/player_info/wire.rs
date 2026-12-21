@@ -1,5 +1,8 @@
 //! Wire helpers for player info: VarInts, strings, UUIDs, byte arrays
 //! and the bounded NBT reader for display names.
+//!
+//! Why: names and skins come from outside, so their sizes are limited while
+//! reading.
 
 use super::*;
 

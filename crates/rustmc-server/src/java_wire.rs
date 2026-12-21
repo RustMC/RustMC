@@ -1,4 +1,7 @@
 //! Java Edition wire encoders and decoders shared by RustMC packet code.
+//!
+//! Why: every packet is made of the same few number and text formats, and
+//! reading them safely has to be right only once.
 
 use std::io::Write;
 

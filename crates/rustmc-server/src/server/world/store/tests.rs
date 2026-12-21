@@ -1,4 +1,6 @@
 //! Edits next to a chunk's edge, on the operator's data.
+//!
+//! Why: light crosses chunk borders, and an edit there is easily lost.
 
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, sync_channel};

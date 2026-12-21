@@ -8,7 +8,7 @@
 //! creeper swell state), `Set Equipment` (`104`, skeleton bow), `Explode`
 //! (`36`, 82-byte 26.3 layout), `Entity Position Sync`, `Rotate Head`, and
 //! `Remove Entities` with unit tests.
-//! Not done: skeleton bow-drawing hand-active metadata (`index 8`).
+//! TODO: skeleton bow-drawing hand-active metadata (`index 8`).
 //!
 //! Sources: Official Java 26.3 live packet captures (`docs/PROVENANCE.md`).
 

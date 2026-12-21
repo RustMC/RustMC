@@ -2,6 +2,8 @@
 //! its viewers' entity data (sneaking flag, pose, health, main arm, skin
 //! layers), arm swings, and live and late-joiner equipment. Expected bytes
 //! are the official 26.3 server's (docs/PROVENANCE.md).
+//!
+//! Why: what onlookers see can be tested only with a second player.
 
 use super::*;
 use crate::discovery_java::actions::{UseItemOn, encode_use_item_on};

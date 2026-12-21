@@ -4,7 +4,7 @@
 //! Why: permissions must survive restarts and be editable by hand, and
 //! operators moving from a vanilla server should not have to re-grant them.
 //! Done: reading and atomically writing the list; levels 1 to 4.
-//! Not done: `bypassesPlayerLimit` is kept but not acted on.
+//! TODO: `bypassesPlayerLimit` is kept but not acted on.
 //!
 //! Source: minecraft.wiki `Ops.json` (an array of objects with `uuid`,
 //! `name`, `level` and `bypassesPlayerLimit`) and `Permission level` (levels

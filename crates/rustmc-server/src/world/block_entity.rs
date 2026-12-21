@@ -1,5 +1,11 @@
 //! Block entity storage, sign text state, and Java 26.3 network synchronization.
 //!
+//! Why: the text of a sign does not fit in a block state. Chests and furnaces
+//! are in `server::game`.
+//! TODO: the server does not use this yet: signs can be placed, but their text
+//! is neither edited, shown nor saved
+//! (<https://github.com/RustMC/RustMC/issues/232>).
+//!
 //! Provides authoritative block entity state attachments indexed by [`BlockPos`],
 //! full mutable state for signs (front and back [`SignSide`] with lines, color,
 //! and glowing flags), and wire codecs for:

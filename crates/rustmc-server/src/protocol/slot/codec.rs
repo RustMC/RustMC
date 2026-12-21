@@ -1,5 +1,7 @@
 //! The slot encoder and decoder: item id, count and the component
 //! patch.
+//!
+//! Why: the parts around the components are the same for every item.
 
 use super::*;
 

@@ -1,4 +1,6 @@
 //! Unit tests, part 3 of 5.
+//!
+//! Why: the order of the features decides their random numbers.
 
 use super::*;
 

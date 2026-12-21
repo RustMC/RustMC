@@ -9,7 +9,7 @@
 //! shield blocking while sneaking with a shield; 10-tick player hurt immunity,
 //! `Damage Event`, `Hurt Animation`, `Set Entity Motion` knockback, and PvP
 //! `attack_player`.
-//! Not done: attack cooldown sweep scaling, critical-hit jumping multiplier,
+//! TODO: attack cooldown sweep scaling, critical-hit jumping multiplier,
 //! enchantments (Protection, Sharpness, Knockback), and armor durability wear.
 //!
 //! Sources: minecraft.wiki `Armor` (defense points, toughness, and damage

@@ -1,6 +1,8 @@
 //! Real-connection test for Part 1: placing a block that schedules a tick
 //! writes `fluid_ticks` to the saved chunk NBT in the official 26.3 format,
 //! and restarting the server loads and runs the saved tick.
+//!
+//! Why: water that was flowing at a stop should flow on after the start.
 
 use super::*;
 use crate::chunk_adapter::RegistryTables;

@@ -9,9 +9,9 @@
 //! regeneration and difficulty-dependent starving (in `hunger`); death with
 //! the respawn screen, a death message to everyone and the inventory dropped;
 //! respawn at the world spawn with full health; persistence in `player.dat`.
-//! Not done: other damage sources (mobs, lava, drowning, suffocation), armour,
-//! the hurt animation for onlookers, translated death messages (the English
-//! text is sent).
+//! TODO: damage from lava, fire, drowning and suffocation; translated death
+//! messages (the English text is sent). Damage by mobs and players, and armor,
+//! are in `combat`.
 //!
 //! Sources: minecraft.wiki `Health`, `Damage` (fall damage: distance fallen
 //! minus the 3-block safe fall distance), `Void` (4 damage every 10 ticks

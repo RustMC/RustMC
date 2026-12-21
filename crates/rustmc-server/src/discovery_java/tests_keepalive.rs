@@ -1,4 +1,6 @@
 //! Unit tests for `discovery_java::keepalive`: challenge timing, matching and timeout disconnects.
+//!
+//! Why: too strict disconnects slow players, too loose keeps dead ones.
 
 use super::keepalive::*;
 

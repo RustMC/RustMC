@@ -1,5 +1,7 @@
 //! Decoration targets and the placement routines of the modeled feature
 //! families (disk, spring, ore, simple block, block column).
+//!
+//! Why: turns the description of a feature into blocks.
 
 use super::*;
 

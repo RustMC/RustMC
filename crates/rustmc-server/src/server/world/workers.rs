@@ -6,7 +6,7 @@
 //! Done: a fixed pool sized by configuration, a bounded request queue, saved
 //! columns loaded before anything is generated (a damaged one is served as
 //! generated terrain and never saved), results delivered to the game loop's
-//! inbox. Not done: nothing known.
+//! inbox.
 
 use std::path::Path;
 use std::sync::Arc;

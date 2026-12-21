@@ -2,7 +2,7 @@
 //!
 //! Why: glow lichen and sculk veins share one spreading rule: round an inner
 //! corner, along a wall, or round an outer corner; sculk adds conditions.
-//! Done: attaching and spreading for both. Not done: nothing known.
+//! Done: attaching and spreading for both.
 //!
 //! Sources: minecraft.wiki `Glow Lichen`, `Sculk Vein`, `Sculk`.
 

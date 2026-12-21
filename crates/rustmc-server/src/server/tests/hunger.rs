@@ -1,5 +1,7 @@
 //! Real-connection loopback tests for Part 2 hunger, saturation, exhaustion,
 //! difficulty broadcasts, fast healing, and player.dat persistence.
+//!
+//! Why: hunger is spread over movement, healing and saving.
 
 use super::*;
 

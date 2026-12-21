@@ -9,8 +9,8 @@
 //! Done: numbers, references to other providers, `minecraft:div` and
 //! `minecraft:conditional`, and `minecraft:match_block` predicates; the times
 //! and speeds of every fuel item for all three blocks.
-//! Not done: other provider and predicate types, which no fuel of 26.3 uses
-//! and which are refused when the data is loaded.
+//! TODO: other provider and predicate types, which no fuel of 26.3 uses and
+//! which are refused when the data is loaded.
 //!
 //! Sources: the official 26.3 data generator's item reports and
 //! `data/minecraft/{context_int_provider,context_float_provider,predicate}`.

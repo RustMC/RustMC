@@ -1,5 +1,8 @@
 //! Network NBT: the tag model, modified UTF-8 and the bounded reader
 //! and writer used by block entity packets.
+//!
+//! Why: this data comes from clients too, so depth and size are limited while
+//! reading.
 
 use super::*;
 

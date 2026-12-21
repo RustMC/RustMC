@@ -1,4 +1,6 @@
 //! The whole engine on the operator's data.
+//!
+//! Why: workers, cancelling and speed show only in the engine as a whole.
 
 use std::path::PathBuf;
 use std::sync::mpsc::channel;

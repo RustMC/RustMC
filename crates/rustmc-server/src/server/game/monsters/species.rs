@@ -4,7 +4,7 @@
 //! Why: separating species metadata and state from the AI tick loop keeps both
 //! files focused and well under the line-count limit.
 //! Done: `MonsterKind`, `MonsterTypeIds`, and `Monster`.
-//! Not done: mob variants (husk, stray, cave spider) and baby zombies.
+//! TODO: mob variants (husk, stray, cave spider) and baby zombies.
 //!
 //! Sources: entity type IDs (`zombie=154`, `skeleton=118`, `spider=127`,
 //! `creeper=32`, `arrow=6`) and sound names from Official Java 26.3

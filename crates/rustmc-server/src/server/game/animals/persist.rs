@@ -5,7 +5,7 @@
 //! Done: serializing live passive animals (species, UUID, position, angles,
 //! health, age, breeding cooldown, sheep wool color & sheared state) to
 //! `<world_dir>/animals.json` with atomic replacement and reloading on startup.
-//! Not done: vanilla `entities/r.X.Z.mca` region NBT export.
+//! TODO: vanilla `entities/r.X.Z.mca` region NBT export.
 //!
 //! Sources: `crate::storage::region_file::replace_atomically` for crash-safe
 //! writes; UUID formatting via `crate::net::identity::uuid_text`.

@@ -4,8 +4,9 @@
 //! times, somewhere in the square, on the surface". Each step is an enum
 //! variant here and the chain is walked depth first, so nothing is allocated
 //! and every draw happens in the order the game makes it.
-//! Done: every modifier the Overworld biomes use. Not done: the draw order of
-//! `cuboid` sizes (width, height, depth) is an assumption.
+//! Done: every modifier the Overworld biomes use.
+//! TODO: the draw order of `cuboid` sizes (width, height, depth) is an
+//! assumption.
 //!
 //! Sources: the official 26.3 data files; minecraft.wiki `Placed feature`,
 //! `Configured feature/int provider`.

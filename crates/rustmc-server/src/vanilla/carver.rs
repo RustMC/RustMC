@@ -1,6 +1,9 @@
 //! Registry carver runtime: the caves and canyons carved through the
 //! filled terrain by a per-chunk mask replay.
 //!
+//! Why: caves and canyons cross chunk borders, so each chunk has to work out
+//! the ones that start around it.
+//!
 //! The semantics implemented here were established by knowledge-only
 //! consultation under ADR-0014 (as amended) and are recorded as
 //! numeric/structural facts in `docs/PROVENANCE.md` (session 9). Nothing

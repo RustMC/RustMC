@@ -1,4 +1,6 @@
 //! Unit tests for `lib`.
+//!
+//! Why: old and wrong configuration files should get a helpful message.
 
 use super::*;
 

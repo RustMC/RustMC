@@ -1,6 +1,9 @@
 //! Java Edition 26.3 (protocol 777) network `Slot` encoder and decoder with
 //! structured item data component patches.
 //!
+//! Why: every window, drop and held item sends stacks in this form, and one
+//! wrong byte disconnects the player.
+//!
 //! # Wire Format Specification
 //!
 //! All field layouts follow `minecraft.wiki`:

@@ -1,5 +1,8 @@
 //! Release-build measurement of `VanillaGenerator` chunk and column work.
 //!
+//! Why: a change to the reference generator should be measured before and
+//! after, on the same chunks.
+//!
 //! ```text
 //! bench_vanilla_chunks [--mode columns|heights|carve|substance|throughput|all ...]
 //!                      [--data-root PATH] [--seed N] [--settings ID]

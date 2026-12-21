@@ -3,9 +3,10 @@
 //! Why: chunks must survive restarts, in a format vanilla tools can read.
 //! Done: block-state and biome palettes per section with packed long arrays,
 //! the column position, data version, status, and scheduled ticks
-//! (`block_ticks`, `fluid_ticks`). Not done: block entities,
-//! light and heightmaps (left for the game to recompute, as
-//! `isLightOn = 0` tells vanilla); loading by vanilla itself is not verified.
+//! (`block_ticks`, `fluid_ticks`).
+//! TODO: light and heightmaps (left for the game to recompute, as `isLightOn =
+//! 0` tells vanilla). Chests and furnaces are written by `containers`; other
+//! block entities are not made yet.
 //!
 //! Facts observed in a 26.3 vanilla save (recorded in docs/PROVENANCE.md):
 //! chunks carry `DataVersion` 5023, `xPos`, `zPos`, `yPos`, `Status` and a

@@ -1,6 +1,8 @@
 //! Surface material rules: the data-driven block replacement vanilla
 //! applies to the noise-filled column before carvers run (T2 slice G).
 //!
+//! Why: grass, sand, gravel and snow are put on bare stone by these rules.
+//!
 //! The rule/condition document shapes and the evaluation semantics were
 //! established by knowledge-only consultation of deobfuscated vanilla
 //! 26.3 classes (see `docs/PROVENANCE.md`, session 7); this file is an

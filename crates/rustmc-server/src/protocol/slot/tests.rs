@@ -1,4 +1,6 @@
 //! Unit tests for `protocol::slot`.
+//!
+//! Why: the exact bytes are pinned, because a client refuses anything else.
 
 use std::path::Path;
 

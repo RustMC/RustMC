@@ -5,7 +5,7 @@
 //! books, suspicious stews), and persistence without exceeding file-size limits.
 //! Done: `ArmorTrim`, `TextComponent`, `SuspiciousStewEffect`, `FireworkShape`,
 //! `FireworkExplosion`, `Fireworks`, `WrittenBookPage`, and `WrittenBookContent`.
-//! Not done: banner patterns, pot decorations, and other unmodeled components.
+//! TODO: banner patterns, pot decorations, and other unmodeled components.
 //!
 //! Sources: minecraft.wiki `Data component format` (26.3), `Text component
 //! format`, and direct wire measurements on the official 26.3 server

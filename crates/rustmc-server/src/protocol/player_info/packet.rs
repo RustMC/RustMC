@@ -1,4 +1,9 @@
 //! The PlayerInfoUpdate packet codec and the tab-list tracker.
+//!
+//! Why: one packet carries several kinds of news about players, and its fields
+//! depend on which ones.
+//! TODO: only tests use the reading side and `TabListTracker`
+//! (<https://github.com/RustMC/RustMC/issues/232>).
 
 use super::*;
 

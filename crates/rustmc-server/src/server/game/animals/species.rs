@@ -5,7 +5,7 @@
 //! the AI tick loop keeps both files concise and readable.
 //! Done: `AnimalKind`, `AnimalTypeIds`, `Animal`, wool/dye helpers, and
 //! `weapon_damage`.
-//! Not done: variants (cold/temperate/warm) and pig saddling.
+//! TODO: variants (cold/temperate/warm) and pig saddling.
 //!
 //! Sources: entity type IDs (`cow=30`, `pig=101`, `sheep=114`, `chicken=26`)
 //! and sound names from Official Java 26.3 `registries.json`; bounds and food

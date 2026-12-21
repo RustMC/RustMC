@@ -1,6 +1,9 @@
 //! Java Edition 26.3 player movement packet decoders, teleport confirmation tracker,
 //! and movement speed/displacement validation guards.
 //!
+//! Why: position packets are the ones a server gets most and the ones cheats
+//! change, so a bad number must stop here.
+//!
 //! # Protocol Specification
 //!
 //! Under Minecraft Java Edition 26.3 (protocol 777), player movement updates are sent by

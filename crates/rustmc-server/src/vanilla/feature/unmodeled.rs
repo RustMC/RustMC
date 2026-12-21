@@ -1,5 +1,8 @@
 //! Diagnosis of feature pieces this runtime does not model yet, so
 //! unsupported features are skipped visibly instead of approximated.
+//!
+//! Why: a gap that is reported can be closed; one that is guessed is never
+//! found.
 
 use super::*;
 

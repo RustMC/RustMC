@@ -3,7 +3,7 @@
 //! Why: someone has to be able to run commands before any operator exists,
 //! and to stop the server cleanly.
 //! Done: one thread reading lines and handing them to the game loop.
-//! Not done: line editing and tab completion.
+//! TODO: line editing and tab completion.
 
 use std::io::BufRead;
 use std::sync::mpsc::SyncSender;

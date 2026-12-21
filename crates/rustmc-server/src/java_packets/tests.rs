@@ -1,5 +1,7 @@
 //! Checks every packet id in `java_packets` against the official 26.3 packet
 //! report from the operator-provisioned data root.
+//!
+//! Why: one wrong id breaks the game in a way that is hard to trace.
 
 use super::*;
 

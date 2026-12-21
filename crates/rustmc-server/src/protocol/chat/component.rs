@@ -1,5 +1,8 @@
 //! Text components: colors, JSON and NBT encodings, and the chat
 //! broadcast helper.
+//!
+//! Why: Minecraft sends text as a structure with colors, as JSON while logging
+//! in and as NBT afterwards.
 
 use super::*;
 

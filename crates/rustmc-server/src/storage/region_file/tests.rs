@@ -1,4 +1,7 @@
 //! Unit tests for `storage::region_file`.
+//!
+//! Why: thirty-two by thirty-two chunks share a file, and saving one must not
+//! harm the others.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 

@@ -5,8 +5,8 @@
 //! corners of 4x8x4 cells, a bound over the corners settles most cells as
 //! solid or empty at once, and only cells the surface or a cave runs through
 //! are worked out block by block.
-//! Done: the Overworld before decoration. Not done: structures adapting the
-//! terrain; the extra shapes listed in `surface`.
+//! Done: the Overworld before decoration.
+//! TODO: structures adapting the terrain; the extra shapes listed in `surface`.
 //!
 //! Sources: the official world generation data; behaviour checked against
 //! `crate::vanilla::generator` and worlds made by the official server.

@@ -2,8 +2,8 @@
 //!
 //! Why: the server owns every inventory; a client only sees what it is told.
 //! Done: the whole inventory and the selected slot after joining and
-//! respawning, and single slots after a change.
-//! Not done: other windows. Clicks are handled in `clicks`.
+//! respawning, and single slots after a change. Clicks are handled in `clicks`,
+//! other windows in `windows`.
 //!
 //! Sources: minecraft.wiki `Java Edition protocol/Packets` (Set Container
 //! Content, Set Container Slot, Set Held Item) and `Java Edition

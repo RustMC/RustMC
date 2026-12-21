@@ -5,7 +5,7 @@
 //! encoded once and shared; edits invalidate it.
 //! Done: request de-duplication, packet sharing, tracking which columns
 //! changed since they were last saved, unloading of saved columns nobody
-//! views. Not done: nothing known.
+//! views.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;

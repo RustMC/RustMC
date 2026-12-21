@@ -1,5 +1,7 @@
 //! Draws and times the trees of an official data pack.
 //!
+//! Why: whether a tree looks right is judged best by looking at it.
+//!
 //! Run with `RUSTMC_VANILLA_DATA` naming the folder that holds `data` and
 //! `reports`, optionally `RUSTMC_TREE=name` for one feature:
 //! `cargo test --release -p rustmc-server tree::tests::survey -- --ignored --nocapture`.

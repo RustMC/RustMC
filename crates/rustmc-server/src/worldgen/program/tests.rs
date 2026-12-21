@@ -1,5 +1,7 @@
 //! Unit tests for compiled formulas. Formulas of the official data are
 //! compared with the reference generator in `terrain::tests`.
+//!
+//! Why: a formula that is reordered for speed must keep its value.
 
 use std::rc::Rc;
 

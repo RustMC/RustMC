@@ -4,7 +4,7 @@
 //! features. They are compiled once into enums over block state ids and then
 //! run per chunk against a [`Region`] of 3x3 chunks.
 //! Done: the eleven generation steps with the game's feature order and seeds.
-//! Not done: structures; see the submodules for single features.
+//! TODO: structures; see the submodules for single features.
 //!
 //! Sources: the official 26.3 data files; minecraft.wiki `Feature`, `Placed
 //! feature`, `Configured feature`; docs/PROVENANCE.md for seeds and order.

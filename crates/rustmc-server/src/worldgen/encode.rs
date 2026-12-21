@@ -5,8 +5,9 @@
 //! table per thread instead of being sorted or hashed, single-state sections
 //! and rows are recognised first, and nothing is allocated per section.
 //! Done: three heightmaps, section counts, block and biome containers, sky
-//! and block light with masks. Not done: block entities (the list is empty),
-//! which the client shows as missing chest and spawner models.
+//! and block light with masks.
+//! TODO: block entities (the list is empty), which the client shows as missing
+//! chest and spawner models.
 //! Sources: the field layout of RustMC's `crate::chunk_adapter`, which a 26.3
 //! client accepts; minecraft.wiki `Java Edition protocol/Chunk format`
 //! (fetched 2026-12-16) for the section counts: the fluid count includes

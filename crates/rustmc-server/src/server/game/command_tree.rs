@@ -4,8 +4,8 @@
 //! suggestions, although the server would run it.
 //! Done: every command in `commands` with its arguments, only the ones the
 //! player may use, sent on joining and when their level changes.
-//! Not done: suggestions that only the server could give; the client
-//! completes player names, items and game modes itself.
+//! TODO: suggestions that only the server could give; the client completes
+//! player names, items and game modes itself.
 //!
 //! Sources: minecraft.wiki `Java Edition protocol/Command data` (node layout,
 //! parsers and their properties); the Commands packet of the official 26.3

@@ -4,7 +4,6 @@
 //! Why: ids and tags belong to the official game data, which may not be in
 //! this repository, so every operator prepares them from their own copy.
 //! Done: both files, from the generator's `data` and `reports` folders.
-//! Not done: nothing known.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;

@@ -1,5 +1,8 @@
 //! Volume evaluation: filling a whole cell grid at once with results
 //! identical to point evaluation.
+//!
+//! Why: a chunk needs thousands of neighbouring values, and asking one by one
+//! is slow.
 
 use super::*;
 

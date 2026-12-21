@@ -7,7 +7,7 @@
 //! cursor when the window closes, the drop keys, the off-hand key, and putting
 //! armor on by using it; the part of a chest or furnace window click that is
 //! the same for both (running it and applying the player's side).
-//! Not done: equip sounds.
+//! TODO: equip sounds.
 //!
 //! Sources: minecraft.wiki `Java Edition protocol/Packets` (Click Container,
 //! Close Container, Use Item, Player Action) and `Java Edition protocol/Slot

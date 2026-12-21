@@ -1,4 +1,6 @@
 //! Unit tests for `runtime`.
+//!
+//! Why: panels read these lines, so they must not change by accident.
 
 use super::*;
 

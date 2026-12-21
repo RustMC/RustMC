@@ -6,7 +6,6 @@
 //! They are worked out once per chunk and shared.
 //! Done: the flat operations of the terrain program on the chunk's 4x4 grid,
 //! the surface estimate, and the chunk's biomes on first use.
-//! Not done: nothing known.
 
 use std::sync::OnceLock;
 

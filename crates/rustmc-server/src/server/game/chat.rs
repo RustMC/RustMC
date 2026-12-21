@@ -7,8 +7,8 @@
 //! illegal characters kicks; commands from Chat Command and Signed Chat
 //! Command; console lines run at the highest permission level; replies to
 //! the sender (or the console log); each command logged.
-//! Not done: signed chat (the join packet does not enforce secure chat, so
-//! messages are relayed unsigned), chat type registry formatting.
+//! TODO: signed chat (the join packet does not enforce secure chat, so messages
+//! are relayed unsigned), chat type registry formatting.
 //!
 //! Sources: minecraft.wiki `Java Edition protocol/Packets` (Chat Message,
 //! Chat Command, Signed Chat Command, System Chat Message, Entity Event),

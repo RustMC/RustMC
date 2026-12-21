@@ -1,4 +1,6 @@
 //! Unit tests for `world::container`: what each click does.
+//!
+//! Why: every kind of click must keep the number of items the same.
 
 use super::container::*;
 use crate::item::ItemStack;

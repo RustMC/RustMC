@@ -3,8 +3,8 @@
 //! Why: inventories, item entities and containers all store stacks in the
 //! same compound, so one place translates it.
 //! Done: `id`, `count` and every component `item::ItemComponents` models.
-//! Not done: other components. A stack that has one is reported as
-//! [`Unread`], so its owner can keep the original tag instead of losing it.
+//! TODO: other components. A stack that has one is reported as [`Unread`], so
+//! its owner can keep the original tag instead of losing it.
 //!
 //! Sources: player files written by the official 26.3 server for items with
 //! each of these components (docs/PROVENANCE.md, player files); minecraft.wiki

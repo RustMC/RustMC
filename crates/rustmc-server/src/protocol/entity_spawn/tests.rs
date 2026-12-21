@@ -1,4 +1,6 @@
 //! Unit tests for `protocol::entity_spawn`.
+//!
+//! Why: a wrong value makes entities invisible or disconnects the client.
 
 use super::*;
 

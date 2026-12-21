@@ -1,4 +1,6 @@
 //! Integration tests for the vanilla oracle tool's coverage accounting and exit codes.
+//!
+//! Why: a comparison of nothing must not look like a perfect match.
 
 use std::io::Write;
 use std::path::Path;

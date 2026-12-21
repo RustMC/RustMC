@@ -3,7 +3,7 @@
 //! Why: a mangrove's trunk starts above the ground or water; roots carry it
 //! down to solid ground and must all fit before anything is written.
 //! Done: the mangrove root placer with muddy roots, water-filled roots and
-//! moss carpets. Not done: nothing the Overworld uses is missing.
+//! moss carpets.
 //!
 //! Sources: the official 26.3 mangrove features and their block tags;
 //! minecraft.wiki `Tree definition` and `Mangrove`.

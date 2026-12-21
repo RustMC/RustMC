@@ -1,4 +1,6 @@
 //! Unit tests for `vanilla::generator`.
+//!
+//! Why: the shared helpers of the parts below.
 
 use super::*;
 use std::collections::BTreeSet;

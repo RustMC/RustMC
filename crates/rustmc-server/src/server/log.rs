@@ -1,8 +1,8 @@
 //! Structured log lines: `event=<kind> key=value ...` on standard output.
 //!
 //! Why: operators and tests grep one machine-readable line per event.
-//! Done: quoting of values with spaces or quotes. Not done: log levels and
-//! files (server features track).
+//! Done: quoting of values with spaces or quotes.
+//! TODO: log levels and log files.
 
 use std::fmt::Display;
 use std::io::Write;

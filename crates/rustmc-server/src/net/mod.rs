@@ -3,7 +3,8 @@
 //!
 //! Why: players share one world, so connections need shared, authenticated
 //! sessions.
-//! Done: see each submodule. Not done: proxy protocols, transfer packets.
+//! Done: see each submodule.
+//! TODO: proxy protocols, transfer packets.
 
 pub mod configuration;
 pub mod crypto;

@@ -1,6 +1,8 @@
 //! Real-connection loopback tests for Part 3 eating and drinking:
 //! Use Item timers, onlooker animation metadata, food/saturation restoration,
 //! bowl/bottle remainders, hotbar-switch cancel, and Creative non-consumption.
+//!
+//! Why: food must not be used up when eating is interrupted.
 
 use super::*;
 use crate::item::ItemStack;

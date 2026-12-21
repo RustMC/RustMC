@@ -1,4 +1,7 @@
 //! Unit tests for `net::login`: complete status, offline and online flows.
+//!
+//! Why: login is open to anyone on the internet and has to refuse whatever is
+//! out of order.
 
 use std::sync::Mutex;
 

@@ -5,8 +5,8 @@
 //! tick in progress.
 //! Done: fixed-size records with a CRC each, appended and synced once per
 //! tick; replay that stops at the first incomplete or damaged record (the
-//! tail a crash can leave); reset after a successful save. Not done: edits
-//! other than block states (block entities, entities).
+//! tail a crash can leave); reset after a successful save.
+//! TODO: edits other than block states (block entities, entities).
 
 use std::fs::{File, OpenOptions};
 use std::io::{self, BufWriter, Read, Write};

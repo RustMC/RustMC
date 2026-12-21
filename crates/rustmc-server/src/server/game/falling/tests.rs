@@ -1,5 +1,7 @@
 //! Unit tests and official 26.3 oracle comparison for falling blocks and
 //! combined random fluid + falling-block scenes.
+//!
+//! Why: falling blocks are used in machines that count on exact ticks.
 
 use std::collections::HashMap;
 use std::path::PathBuf;

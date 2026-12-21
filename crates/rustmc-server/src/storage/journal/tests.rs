@@ -1,4 +1,7 @@
 //! Unit tests for `storage::journal`.
+//!
+//! Why: the journal is only needed after a crash, so its file is then often cut
+//! off.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 

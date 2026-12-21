@@ -1,5 +1,8 @@
 //! Data-driven vanilla density-function pipeline (point evaluation).
 //!
+//! Why: the official data describes the shape of the land as formulas, and this
+//! evaluates them one place at a time, in the plainest way.
+//!
 //! The node kinds, JSON field names, and numeric semantics follow the
 //! publicly documented datapack density-function format; per-operation
 //! evaluation order was established under the ADR-0014 (as amended)

@@ -1,5 +1,8 @@
 //! Loader for operator-provisioned vanilla world-generation data packs.
 //!
+//! Why: the data may not be redistributed, so it is read from the operator's
+//! own copy, with an error that names the file when something is missing.
+//!
 //! Vanilla terrain is data-driven: noise definitions, density-function
 //! graphs, and per-dimension `noise_settings` documents live in the
 //! game's datapack layout. Mojang's files are never committed to this

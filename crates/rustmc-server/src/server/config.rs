@@ -4,7 +4,7 @@
 //! player limit, MOTD, compression, view distance) and connection limits.
 //! Done: parsing with defaults and named bounds; key names follow vanilla's
 //! `server.properties` (`online-mode` becomes `online_mode`). A literal
-//! `server.properties` is read by `launch`. Not done: nothing known.
+//! `server.properties` is read by `launch`.
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::ops::RangeInclusive;

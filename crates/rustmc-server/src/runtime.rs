@@ -1,5 +1,8 @@
 //! Lifecycle events that `rustmc-server --run` prints before and around the
 //! server, for process supervisors that read stdout.
+//!
+//! Why: a panel or service manager has to see from the output that the server
+//! is up or why it stopped.
 
 use std::fmt;
 

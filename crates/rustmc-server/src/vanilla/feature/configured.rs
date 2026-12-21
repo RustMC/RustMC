@@ -1,5 +1,7 @@
 //! Configured features: the feature families this runtime models and
 //! their parameters, plus the horizontal write bounds each one can reach.
+//!
+//! Why: says what is placed, apart from where.
 
 use super::*;
 

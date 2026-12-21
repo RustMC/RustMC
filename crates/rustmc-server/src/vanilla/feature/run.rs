@@ -1,5 +1,7 @@
 //! The decoration pass: running each generation step's placed features
 //! for one chunk.
+//!
+//! Why: later features grow on what earlier ones placed, so the order matters.
 
 use super::*;
 

@@ -5,7 +5,8 @@
 //! components from the official 26.3 reports rather than hard-coded guesses.
 //! Done: `max_stack_size`, `max_damage`, `equippable`, `tool`, `food`,
 //! `consumable`, and `use_remainder` from every per-item component report.
-//! Not done: fuel burn times, weapon attributes, and non-food potion effects.
+//! TODO: weapon attributes, and the effects of potions and other items that are
+//! not food. Fuel burn times are in `recipes::fuels`.
 //!
 //! Source: the official 26.3 data generator's
 //! `reports/minecraft/components/item/<name>.json`.

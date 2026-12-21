@@ -1,5 +1,7 @@
 //! Unit tests for Part 2 two-part blocks: doors, beds, tall plants, partner
 //! removal on break, and single-drop loot selection.
+//!
+//! Why: half a door left behind, or two doors dropped, are easy mistakes.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};

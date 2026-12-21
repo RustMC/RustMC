@@ -2,6 +2,8 @@
 //! loopback connections: opening, clicking/shift-clicking, lit state,
 //! autonomous smelting while closed, persistence across restart, and break
 //! drops.
+//!
+//! Why: furnaces keep working while nobody looks and across a restart.
 
 use super::*;
 use crate::discovery_java::actions::{

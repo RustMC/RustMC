@@ -1,5 +1,7 @@
 //! Unit tests for the crafting recipe loader and pure matcher, including
 //! measured official 26.3 values for every special recipe.
+//!
+//! Why: a recipe that matches wrongly makes items from nothing.
 
 use std::path::PathBuf;
 

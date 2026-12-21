@@ -1,6 +1,9 @@
 //! Java Edition 26.3 protocol constants, keep-alive tracking and the block
 //! action packets (Player Action, Use Item On, Block Changed Ack) the server
 //! decodes.
+//!
+//! Why: digging and placing arrive in these packets, and a client that stopped
+//! answering has to be noticed.
 
 pub mod keepalive;
 

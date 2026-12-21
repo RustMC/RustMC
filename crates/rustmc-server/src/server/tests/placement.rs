@@ -1,5 +1,7 @@
 //! End-to-end block-placement tests over real loopback connections: what
 //! builders and watchers actually receive in Block Update and Ack packets.
+//!
+//! Why: the player who builds and the one who watches must see the same.
 
 use super::*;
 use crate::chunk_adapter::RegistryTables;

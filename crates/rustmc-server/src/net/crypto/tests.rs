@@ -1,4 +1,7 @@
 //! Unit tests for `net::crypto`.
+//!
+//! Why: a wrong hash refuses every real account; the published examples prove
+//! it right.
 
 use super::*;
 

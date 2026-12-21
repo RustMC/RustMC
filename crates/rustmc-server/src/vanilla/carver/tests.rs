@@ -1,4 +1,6 @@
 //! Unit tests for `vanilla::carver`.
+//!
+//! Why: a cave must continue in the next chunk.
 
 use super::*;
 

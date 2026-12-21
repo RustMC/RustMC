@@ -12,9 +12,9 @@
 //! (measured like the official server, see `reach`) and not inside a player;
 //! survival placement uses up one item; Block Update to every player who has
 //! the chunk and Block Changed Ack to the actor.
-//! Not done: neighbour connections (`placement`). Like the official server,
-//! there is no line-of-sight check: a modified client can act through walls
-//! within reach.
+//! TODO: neighbour connections (`placement`). Like the official server, there
+//! is no line-of-sight check: a modified client can act through walls within
+//! reach.
 //!
 //! Sources: minecraft.wiki `Java Edition protocol/Packets` (Player Action,
 //! Use Item On, Set Creative Mode Slot, Set Held Item, Block Update,

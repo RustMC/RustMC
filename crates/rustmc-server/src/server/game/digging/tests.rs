@@ -1,6 +1,8 @@
 //! Unit tests and official 26.3 oracle checks for server-side digging time,
 //! tool mining speed, harvest gating, Efficiency, underwater/airborne
 //! penalties, and all-block hardness verification.
+//!
+//! Why: mining times are something every player has a feeling for.
 
 use super::*;
 use crate::item::ItemStack;

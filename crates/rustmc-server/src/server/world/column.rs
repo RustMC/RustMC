@@ -4,8 +4,9 @@
 //! rather than a fixed block enum. Sections that hold a single state (open
 //! air, solid rock) keep one value instead of 4,096.
 //! Done: reads, writes with section promotion, conversion to the chunk
-//! adapter's column for encoding. Not done: palette compression of mixed
-//! sections in memory (a full section costs 8 KiB).
+//! adapter's column for encoding.
+//! TODO: palette compression of mixed sections in memory (a full section costs
+//! 8 KiB).
 
 use crate::chunk_adapter::{
     CHUNK_BIOMES, CHUNK_SIDE, EncodeError, OVERWORLD_HEIGHT, OVERWORLD_MIN_Y, SECTION_CELLS,

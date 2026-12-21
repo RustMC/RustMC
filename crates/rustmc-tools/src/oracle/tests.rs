@@ -1,4 +1,6 @@
 //! Unit tests for `oracle`.
+//!
+//! Why: a tool that measures wrongly gives false praise.
 
 use super::*;
 use crate::nbt::compound;

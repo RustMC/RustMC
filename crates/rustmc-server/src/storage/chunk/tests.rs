@@ -1,4 +1,6 @@
 //! Unit tests for `storage::chunk`.
+//!
+//! Why: a mistake here damages a saved world.
 
 use super::*;
 use crate::server::world::flat::{Block, Flat, tables};

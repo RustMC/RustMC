@@ -1,4 +1,6 @@
 //! Unit tests, part 5 of 5.
+//!
+//! Why: the heights at which features are tried come from many kinds of ranges.
 
 use super::*;
 

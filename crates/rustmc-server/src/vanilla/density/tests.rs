@@ -1,4 +1,6 @@
 //! Unit tests for `vanilla::density`.
+//!
+//! Why: the formulas must round as the official game does.
 
 use super::*;
 use serde_json::json;

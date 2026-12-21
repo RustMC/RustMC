@@ -2,6 +2,8 @@
 
 //! RustMC, a Minecraft Java server: configuration, protocol, world and the
 //! server itself.
+//!
+//! Why: the program, its tests and the tools in `rustmc-tools` share this code.
 
 pub mod chunk_adapter;
 pub mod commands;

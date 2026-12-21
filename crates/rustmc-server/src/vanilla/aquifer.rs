@@ -1,5 +1,7 @@
 //! The runtime aquifer adjustment layered over the density router.
 //!
+//! Why: without it caves below sea level would all be dry or all be flooded.
+//!
 //! Vanilla 26.3 does not encode aquifers in the density graphs; the chunk
 //! generator samples `final_density` per block and hands the value together
 //! with the block coordinates to an aquifer runtime built from the

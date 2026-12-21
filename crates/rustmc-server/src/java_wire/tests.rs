@@ -1,4 +1,6 @@
 //! Unit tests for `java_wire`.
+//!
+//! Why: every packet uses this code, with input that anyone can send.
 
 use super::*;
 

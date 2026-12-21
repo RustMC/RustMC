@@ -1,5 +1,7 @@
 //! Unit tests for `net::session_server`, including a local HTTP stand-in for
 //! the session server so no test reaches the internet.
+//!
+//! Why: an answer about another player must never let someone in.
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
