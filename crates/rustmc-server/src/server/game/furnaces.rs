@@ -42,8 +42,8 @@ use crate::recipes::{FurnaceKind, Recipes, crafting_remainder};
 use crate::server::connection::{ConnectionId, Outgoing};
 use crate::server::items::ItemTable;
 use crate::server::world::view::chunk_of_block;
-use crate::storage::container_journal::ContainerEdit;
 use crate::storage::furnaces::{FURNACE_SLOTS, FurnaceData, read_furnace_entity};
+use crate::storage::journal::Edit;
 use crate::storage::world_files::StorageError;
 use crate::world::container::Layout;
 
@@ -295,13 +295,10 @@ impl Game {
         }
     }
 
-    /// Replays recovered furnace edits from the shared container journal.
-    pub(super) fn replay_furnace_edit(
-        &mut self,
-        edit: &ContainerEdit,
-    ) -> Result<bool, StorageError> {
+    /// Replays a recovered furnace edit from the journal.
+    pub(super) fn replay_furnace_edit(&mut self, edit: &Edit) -> Result<bool, StorageError> {
         match edit {
-            ContainerEdit::Set { pos, tag } => {
+            Edit::Set { pos, tag } => {
                 let Some((_, data)) = read_furnace_entity(tag, |item| self.items.max_stack(item))
                 else {
                     return Ok(false);
@@ -311,14 +308,14 @@ impl Game {
                 self.store.mark_dirty(pos.0, pos.2);
                 Ok(true)
             }
-            ContainerEdit::Remove { pos } => {
+            Edit::Remove { pos } => {
                 self.try_ensure_chunk_furnaces(chunk_of_block(*pos))?;
                 if self.furnaces.blocks.remove(pos).is_some() {
                     self.store.mark_dirty(pos.0, pos.2);
                 }
                 Ok(false)
             }
-            ContainerEdit::Player { .. } => Ok(false),
+            Edit::Block(_) | Edit::Player { .. } => Ok(false),
         }
     }
 

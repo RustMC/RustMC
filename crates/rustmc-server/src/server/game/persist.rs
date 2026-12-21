@@ -5,36 +5,47 @@
 //! even after a crash.
 //! Done: startup replay of the journal onto saved or generated columns,
 //! followed by a save; saving changed columns, every player and the level;
-//! the journal is emptied only after a save fully succeeded and while no
-//! damaged column holds edits only it records; per-tick journal sync.
+//! one journal write per tick with the blocks, containers and players that
+//! changed in it, where whatever a player holds in a window counts as put
+//! back; after a complete save the journal keeps only the edits of damaged
+//! columns, which are never saved.
 //! TODO: saving off the game thread (a save of many changed columns pauses the
 //! tick it runs in).
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
+use super::windows::{OpenKind, OpenWindow};
 use super::{Game, Player};
 use crate::chunk_adapter::{OVERWORLD_MIN_Y, StateKind};
+use crate::item::ItemStack;
 use crate::net::identity::{GameProfile, uuid_text};
 use crate::server::connection::ConnectionId;
 use crate::server::connection::Event;
 use crate::server::log;
 use crate::server::world::column::MAX_Y;
 use crate::server::world::view::chunk_of_block;
-use crate::storage::container_journal::ContainerEdit;
 use crate::storage::containers::container_tag;
 use crate::storage::furnaces::furnace_tag;
+use crate::storage::journal::{Edit, Subject};
+use crate::storage::players::{PlayerData, player_file};
+use crate::storage::world_files::{BlockEntitySaveView, LevelData, StorageError};
+use crate::world::inventory::PlayerInventory;
 
 /// A block position.
 type BlockPos = (i32, i32, i32);
 
-/// What changed this tick and goes into the container journal at its end.
+/// What changed this tick and goes into the journal at its end; blocks are
+/// there already.
 #[derive(Debug, Default)]
 pub(super) struct JournalWork {
     containers: BTreeSet<BlockPos>,
     furnaces: BTreeSet<BlockPos>,
     players: BTreeSet<ConnectionId>,
+    /// A record is missing from the journal and no save made up for it yet.
+    unsaved_problem: bool,
     /// Tick of the last save forced by the journal.
     forced_save: Option<u64>,
 }
@@ -42,12 +53,83 @@ pub(super) struct JournalWork {
 /// Ticks between two saves forced by a failing or full journal, so that a
 /// journal that cannot take a record does not save the world every tick.
 const FORCED_SAVE_INTERVAL_TICKS: u64 = 100;
-/// Journal size at which the world is saved so the journal can start over;
-/// bounds disk use between autosaves.
-const MAX_CONTAINER_JOURNAL_BYTES: u64 = 64 * 1024 * 1024;
-use crate::storage::journal::BlockEdit;
-use crate::storage::players::PlayerData;
-use crate::storage::world_files::{BlockEntitySaveView, LevelData, StorageError};
+/// Journal size at which it is compacted to the newest records.
+const COMPACT_JOURNAL_BYTES: u64 = 16 * 1024 * 1024;
+/// Size after compaction from which the world is saved, so that the journal
+/// can start over: compacting soon again would not help.
+const FULL_JOURNAL_BYTES: u64 = COMPACT_JOURNAL_BYTES / 2;
+
+/// The items of a player as the journal or their file has them.
+#[derive(Debug)]
+pub(super) struct Recorded {
+    /// Revision of the inventory at that time; none when it was replaced.
+    revision: Option<u64>,
+    /// What was in an open window or on the cursor then.
+    held: Vec<ItemStack>,
+    /// The inventory with that put back.
+    slots: Vec<Option<ItemStack>>,
+}
+
+impl Recorded {
+    pub fn of(inventory: &PlayerInventory) -> Self {
+        Self {
+            revision: Some(inventory.revision()),
+            held: Vec::new(),
+            slots: inventory.slots().to_vec(),
+        }
+    }
+
+    /// Compares every slot next time, after the whole inventory was replaced.
+    pub fn forget_revision(&mut self) {
+        self.revision = None;
+    }
+}
+
+impl Player {
+    /// Stacks that are in no inventory slot: the cursor and crafting grids.
+    fn held_stacks(&self) -> impl Iterator<Item = &ItemStack> {
+        let table = match &self.open_window {
+            Some(OpenWindow {
+                kind: OpenKind::CraftingTable(table),
+                ..
+            }) => table.grid.as_slice(),
+            _ => &[],
+        };
+        let held = &self.held;
+        held.cursor
+            .iter()
+            .chain(held.grid.iter().chain(table).flatten())
+    }
+
+    /// The inventory as it would be if every window were closed now.
+    /// TODO: a stack that finds no room would be thrown then; here it is
+    /// left out, because items on the ground are not saved yet.
+    fn inventory_to_save(&self) -> PlayerInventory {
+        let mut inventory = self.inventory.clone();
+        for stack in self.held_stacks() {
+            let _ = inventory.return_item(stack.clone());
+        }
+        inventory
+    }
+
+    /// Whether the items differ from those recorded last, which are brought
+    /// up to date.
+    fn items_changed(&mut self) -> bool {
+        let same = self.recorded.revision == Some(self.inventory.revision())
+            && self.held_stacks().eq(&self.recorded.held);
+        if same {
+            return false;
+        }
+        let slots = self.inventory_to_save().slots().to_vec();
+        let changed = slots != self.recorded.slots;
+        self.recorded = Recorded {
+            revision: Some(self.inventory.revision()),
+            held: self.held_stacks().cloned().collect(),
+            slots,
+        };
+        changed
+    }
+}
 
 impl Game {
     /// Applies edits recovered from the journal, then saves them so the
@@ -55,31 +137,24 @@ impl Game {
     /// handled once the world is whole.
     pub fn recover(
         &mut self,
-        edits: &[BlockEdit],
-        container_edits: &[ContainerEdit],
+        edits: &[Edit],
         events: &Receiver<Event>,
     ) -> Result<(), StorageError> {
         let mut later = Vec::new();
-        let mut changed: BTreeSet<(i32, i32)> = edits
+        let changed: BTreeSet<(i32, i32)> = edits
             .iter()
-            .map(|edit| chunk_of_block((edit.x, edit.y, edit.z)))
+            .filter_map(Edit::pos)
+            .map(chunk_of_block)
             .collect();
-        for pos in container_edits.iter().filter_map(ContainerEdit::pos) {
-            changed.insert(chunk_of_block(pos));
-        }
-        self.load(changed.iter().copied(), events, &mut later);
+        self.load(changed, events, &mut later);
         for edit in edits {
-            self.store.set_block(edit.x, edit.y, edit.z, edit.state);
+            if let Edit::Block(edit) = edit {
+                self.store.set_block(edit.x, edit.y, edit.z, edit.state);
+            }
         }
-        self.replay_container_edits(container_edits)?;
-        if !edits.is_empty() || !container_edits.is_empty() {
-            log::event(
-                "journal_recovered",
-                &[
-                    ("edits", &edits.len()),
-                    ("container_edits", &container_edits.len()),
-                ],
-            );
+        self.replay_container_edits(edits)?;
+        if !edits.is_empty() {
+            log::event("journal_recovered", &[("edits", &edits.len())]);
             self.save_all();
         }
         if let Some(chunk) = self.store.spawn_chunk() {
@@ -162,94 +237,89 @@ impl Game {
         self.journal_work.players.extend(actor);
     }
 
-    /// Writes this tick's container changes and the files of the players who
-    /// made them, once each.
-    fn write_container_journal(&mut self) -> Result<(), String> {
-        let work = &self.journal_work;
-        if work.containers.is_empty() && work.furnaces.is_empty() && work.players.is_empty() {
-            return Ok(());
+    /// Adds this tick's container changes and the files of players whose
+    /// items changed to the journal and makes the tick durable.
+    fn flush_journal(&mut self) -> Result<(), String> {
+        if self.journal.is_stalled() {
+            // First the tick that could not be written.
+            self.journal.sync().map_err(|error| error.to_string())?;
         }
-        // The work is cleared only once its records are committed; until
-        // then a forced save still covers it.
+        for (&id, player) in &mut self.players {
+            if player.items_changed() {
+                self.journal_work.players.insert(id);
+            }
+        }
+        let work = &self.journal_work;
         let mut edits = Vec::new();
         for &pos in &work.containers {
             edits.push(match self.containers.blocks.get(&pos) {
-                Some(data) => ContainerEdit::Set {
+                Some(data) => Edit::Set {
                     pos,
                     tag: container_tag(pos, data),
                 },
-                None => ContainerEdit::Remove { pos },
+                None => Edit::Remove { pos },
             });
         }
         for &pos in &work.furnaces {
             edits.push(match self.furnaces.blocks.get(&pos) {
-                Some(data) => ContainerEdit::Set {
+                Some(data) => Edit::Set {
                     pos,
                     tag: furnace_tag(pos, data),
                 },
-                None => ContainerEdit::Remove { pos },
+                None => Edit::Remove { pos },
             });
         }
         for id in &work.players {
             let Some(player) = self.players.get(id) else {
                 continue;
             };
-            let tag = self
-                .source
-                .files
-                .player_file(&player.profile.uuid, &self.player_data(player))
-                .map_err(|error| error.to_string())?;
-            edits.push(ContainerEdit::Player {
-                uuid: player.profile.uuid,
-                tag,
-            });
+            let uuid = player.profile.uuid;
+            let tag = player_file(&self.player_data(player));
+            edits.push(Edit::Player { uuid, tag });
         }
+        // A record that is refused does not hold up the others; the caller
+        // then saves the world.
+        let mut problem = None;
         for edit in &edits {
-            self.container_journal
-                .append(edit)
-                .map_err(|error| error.to_string())?;
+            if let Err(error) = self.journal.append(edit) {
+                problem = Some(error.to_string());
+            }
         }
-        self.container_journal
-            .commit()
-            .map_err(|error| error.to_string())?;
         self.journal_work.containers.clear();
         self.journal_work.furnaces.clear();
         self.journal_work.players.clear();
-        Ok(())
-    }
-
-    /// Writes this tick's container records and makes them durable.
-    fn flush_container_journal(&mut self) -> Result<(), String> {
-        self.write_container_journal()?;
-        self.container_journal
-            .sync()
-            .map_err(|error| error.to_string())
+        // The journal keeps a tick that it cannot write and tries again.
+        self.journal.sync().map_err(|error| error.to_string())?;
+        problem.map_or(Ok(()), Err)
     }
 
     /// Journals the current file of player `id` before it is written, so
     /// that no older record of that player can be replayed over it.
     pub(super) fn journal_player(&mut self, id: ConnectionId) {
         self.journal_work.players.insert(id);
-        if let Err(error) = self.flush_container_journal() {
-            log::event("container_journal_sync_failed", &[("error", &error)]);
+        if let Err(error) = self.flush_journal() {
+            log::event("journal_sync_failed", &[("error", &error)]);
+            self.journal_work.unsaved_problem = true;
         }
     }
 
-    /// Makes this tick's journaled edits durable. Containers and players go
-    /// first, then blocks. A tick's container and player records are kept or
-    /// dropped together. When a journal fails, or grows too large, the world
-    /// is saved, at most once per [`FORCED_SAVE_INTERVAL_TICKS`].
+    /// Makes this tick's changes durable. When the journal fails or stays
+    /// large after compaction, the world is saved, at most once per
+    /// [`FORCED_SAVE_INTERVAL_TICKS`].
     pub(super) fn sync_journal(&mut self) {
-        let containers = self.flush_container_journal();
-        let blocks = self.journal.sync().map_err(|error| error.to_string());
-        let problem = match containers.and(blocks) {
-            Err(error) => Some(error),
-            Ok(()) if self.container_journal.len() > MAX_CONTAINER_JOURNAL_BYTES => {
-                Some("container journal is full".to_owned())
-            }
-            Ok(()) => None,
-        };
-        let Some(problem) = problem else {
+        let mut result = self.flush_journal();
+        if std::mem::take(&mut self.journal_work.unsaved_problem) && result.is_ok() {
+            result = Err("an earlier record could not be written".to_owned());
+        }
+        if result.is_ok() && self.journal.len() > COMPACT_JOURNAL_BYTES {
+            result = match self.journal.retain(|_| true) {
+                Ok(()) if self.journal.len() > FULL_JOURNAL_BYTES => {
+                    Err("the journal is full".to_owned())
+                }
+                compacted => compacted.map_err(|error| error.to_string()),
+            };
+        }
+        let Err(problem) = result else {
             return;
         };
         let due = self
@@ -263,7 +333,23 @@ impl Game {
             );
             self.journal_work.forced_save = Some(self.tick);
             self.save_all();
+        } else {
+            self.journal_work.unsaved_problem = true;
         }
+    }
+
+    /// Starts the journal over after a save. Edits of damaged columns stay,
+    /// because those columns are never saved.
+    fn empty_journal(&mut self) -> bool {
+        let store = &self.store;
+        let emptied = self.journal.retain(|subject| match subject {
+            Subject::Block(pos) => store.is_journal_only(chunk_of_block(pos)),
+            Subject::Container(_) | Subject::Player(_) => false,
+        });
+        if let Err(error) = &emptied {
+            log::event("journal_reset_failed", &[("error", error)]);
+        }
+        emptied.is_ok()
     }
 
     /// Saves changed columns, every player and the level; empties the
@@ -275,12 +361,9 @@ impl Game {
         // player is replayed over the file written below.
         let online: Vec<ConnectionId> = self.players.keys().copied().collect();
         self.journal_work.players.extend(online);
-        let journaled = self.flush_container_journal();
+        let journaled = self.flush_journal();
         if let Err(error) = &journaled {
-            log::event(
-                "save_failed",
-                &[("what", &"container journal"), ("error", error)],
-            );
+            log::event("save_failed", &[("what", &"journal"), ("error", error)]);
         }
         let timestamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -310,13 +393,9 @@ impl Game {
             }
         };
         if complete && journaled.is_err() {
-            // Every container is in its chunk now; the journal's old player
-            // records must not outlive the files written next, and a stalled
-            // journal starts over.
-            if let Err(error) = self.container_journal.reset() {
-                log::event("container_journal_reset_failed", &[("error", &error)]);
-                complete = false;
-            }
+            // Every block and container is in its chunk now; the journal's
+            // old player records must not outlive the files written next.
+            complete = self.empty_journal();
         }
         for player in self.players.values() {
             complete &= self.save_player(player);
@@ -331,16 +410,8 @@ impl Game {
             log::event("save_failed", &[("what", &"level"), ("error", &error)]);
             complete = false;
         }
-        // Block edits on damaged columns exist only in the block journal;
-        // containers are always in their chunks after a complete save.
-        if complete
-            && !self.store.has_journal_only_edits()
-            && let Err(error) = self.journal.reset()
-        {
-            log::event("journal_reset_failed", &[("error", &error)]);
-        }
-        if complete && let Err(error) = self.container_journal.reset() {
-            log::event("container_journal_reset_failed", &[("error", &error)]);
+        if complete {
+            self.empty_journal();
         }
         log::event(
             "world_saved",
@@ -370,8 +441,9 @@ impl Game {
             xp_level: player.xp.level,
             xp_progress: player.xp.progress,
             xp_total: player.xp.total,
-            inventory: player.inventory.clone(),
+            inventory: player.inventory_to_save(),
             kept: player.kept.clone(),
+            other: Arc::clone(&player.other_tags),
         }
     }
 

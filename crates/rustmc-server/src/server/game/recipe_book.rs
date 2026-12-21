@@ -569,6 +569,7 @@ impl Game {
 
         if let Some(player) = self.players.get_mut(&id) {
             player.inventory = final_inv;
+            player.recorded.forget_revision();
             if is_table {
                 if let Some(OpenWindow {
                     kind: OpenKind::CraftingTable(table),

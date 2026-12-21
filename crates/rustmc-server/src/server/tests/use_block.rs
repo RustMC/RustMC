@@ -6,7 +6,7 @@
 use super::*;
 use crate::discovery_java::actions::{UseItemOn, encode_use_item_on};
 use crate::java_wire::unpack_block_position;
-use crate::storage::journal::{BlockEdit, Journal};
+use crate::storage::journal::{BlockEdit, Edit, Journal};
 
 /// How long to wait for what a click causes, and for a button to release;
 /// generous, because the tests share a busy machine.
@@ -105,12 +105,13 @@ fn start_switch_server(
     let world_dir = dir.join("world");
     std::fs::create_dir_all(&world_dir).expect("world dir");
     {
-        let (mut journal, _) =
-            Journal::open(&crate::storage::world_files::WorldFiles::new(&world_dir).journal_path())
-                .expect("journal");
+        let (mut journal, _) = Journal::open(
+            &crate::storage::world_files::WorldFiles::new(&world_dir).journal_directory(),
+        )
+        .expect("journal");
         for &(x, y, z, state) in edits {
             journal
-                .append(BlockEdit { x, y, z, state })
+                .append(&Edit::Block(BlockEdit { x, y, z, state }))
                 .expect("append edit");
         }
         journal.sync().expect("sync journal");

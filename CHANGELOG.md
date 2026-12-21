@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- After a crash, blocks, chests, furnaces and inventories are as they were at the end of the last tick, all together. Before, a placed block could stay while its item was back in the inventory, and a stack on the cursor or in a crafting grid was lost.
+- What waits in the journal of a server of version 0.2 is taken over at the first start. An older version cannot read the new journal, so stop the server normally before going back.
 - Documentation: the sources are split into one page per topic, and the README, guides and status pages describe the server as it is now.
 - Removed the last code of the early terrain that was not vanilla, with the old item and physics code nothing used. Tests stand on a small flat world.
 - Falling blocks come to rest on every block at the height of the official server, measured for all 35,723 block states. Before, flower pots, heads, lanterns, cactus and others were wrong.

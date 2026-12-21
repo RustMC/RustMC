@@ -10,7 +10,7 @@
 //! and barrels; `Open Screen`, `Set Container Content`, `Set Container Slot`,
 //! `Close Container`, `Block Event` lid counts, barrel `open` block state,
 //! chest/barrel sounds, solid-block-above check for chests, breaking drops,
-//! distance/death/disconnect auto-close, crash-safe container journal and
+//! distance/death/disconnect auto-close, crash-safe journal and
 //! `block_entities` persistence with `kept` unread items.
 //! TODO: trapped chest redstone signal, loot tables rolled on first open, ender
 //! chests, custom container titles on `Open Screen` (default vanilla
@@ -39,10 +39,10 @@ use crate::server::connection::{ConnectionId, Outgoing};
 use crate::server::placement;
 use crate::server::world::view::chunk_of;
 use crate::server::world::view::chunk_of_block;
-use crate::storage::container_journal::ContainerEdit;
 use crate::storage::containers::{
     CONTAINER_SLOTS, ContainerData, entity_id_for_block, read_container_entity,
 };
+use crate::storage::journal::Edit;
 use crate::storage::world_files::StorageError;
 use crate::vanilla::feature::BlockTags;
 use crate::world::container::Layout;
@@ -279,15 +279,12 @@ impl Game {
         }
     }
 
-    /// Replays recovered container and furnace journal edits on startup.
+    /// Replays recovered containers, furnaces and players from the journal.
     /// Fails, so the server does not start and the journal is kept, when a
     /// player file cannot be written or a chunk's contents cannot be read.
-    pub(super) fn replay_container_edits(
-        &mut self,
-        edits: &[ContainerEdit],
-    ) -> Result<(), StorageError> {
+    pub(super) fn replay_container_edits(&mut self, edits: &[Edit]) -> Result<(), StorageError> {
         for edit in edits {
-            if let ContainerEdit::Player { uuid, tag } = edit {
+            if let Edit::Player { uuid, tag } = edit {
                 self.source.files.write_player_file(uuid, tag)?;
                 continue;
             }
@@ -299,7 +296,7 @@ impl Game {
             };
             self.try_ensure_chunk_containers(chunk_of_block(pos))?;
             match edit {
-                ContainerEdit::Set { pos, tag } => {
+                Edit::Set { pos, tag } => {
                     if let Some((_, data)) =
                         read_container_entity(tag, |item| self.items.max_stack(item))
                     {
@@ -307,11 +304,11 @@ impl Game {
                         self.store.mark_dirty(pos.0, pos.2);
                     }
                 }
-                ContainerEdit::Remove { pos } => {
+                Edit::Remove { pos } => {
                     self.containers.blocks.remove(pos);
                     self.store.mark_dirty(pos.0, pos.2);
                 }
-                ContainerEdit::Player { .. } => {}
+                Edit::Block(_) | Edit::Player { .. } => {}
             }
         }
         Ok(())

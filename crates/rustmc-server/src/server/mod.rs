@@ -34,7 +34,6 @@ use world::workers::{ChunkWorkers, ColumnSource};
 
 use crate::chunk_adapter::RegistryTables;
 use crate::protocol::ids::ProtocolIds;
-use crate::storage::container_journal::ContainerJournal;
 use crate::storage::journal::Journal;
 use crate::storage::world_files::{LevelData, StorageError, WorldFiles};
 
@@ -123,12 +122,9 @@ pub fn run(
     // Written before anyone joins, so player files never outlive the seed
     // their positions were saved in.
     files.save_level(&level).map_err(ServerError::Storage)?;
-    let (journal, replay) = Journal::open(&files.journal_path())
-        .map_err(|error| ServerError::Storage(StorageError::Io(files.journal_path(), error)))?;
-    let (container_journal, container_replay) =
-        ContainerJournal::open(&files.container_journal_path()).map_err(|error| {
-            ServerError::Storage(StorageError::Io(files.container_journal_path(), error))
-        })?;
+    let (journal, replay) = Journal::open(&files.journal_directory()).map_err(|error| {
+        ServerError::Storage(StorageError::Io(files.journal_directory(), error))
+    })?;
     let source = Arc::new(ColumnSource {
         files,
         #[cfg(test)]
@@ -292,7 +288,6 @@ pub fn run(
             source,
             store,
             journal,
-            container_journal,
             level,
         },
         game::Rules {
@@ -306,7 +301,7 @@ pub fn run(
         },
         ids,
     );
-    game.recover(&replay, &container_replay, &queue)
+    game.recover(&replay, &queue)
         .map_err(ServerError::Storage)?;
     game.run(&queue, &shutdown);
     let result = accept

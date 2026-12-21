@@ -13,10 +13,11 @@
 //! player files); minecraft.wiki `Player.dat format`.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use super::chunk::DATA_VERSION;
 use super::items::{read_stack, stack_tag};
-use super::nbt::{Tag, compound};
+use super::nbt::Tag;
 use super::world_files::{StorageError, WorldFiles, read_gzip_nbt, write_gzip_nbt};
 use crate::server::join::GameMode;
 use crate::world::inventory::{
@@ -69,6 +70,9 @@ pub struct PlayerData {
     pub inventory: PlayerInventory,
     /// Stacks to put back into their slots when saving.
     pub kept: Vec<KeptStack>,
+    /// The tags the file had when it was read, without the items. Those that
+    /// RustMC does not model go back into the file.
+    pub other: Arc<BTreeMap<String, Tag>>,
 }
 
 impl PlayerData {
@@ -91,6 +95,7 @@ impl PlayerData {
             xp_total: 0,
             inventory: PlayerInventory::new(),
             kept: Vec::new(),
+            other: Arc::default(),
         }
     }
 }
@@ -223,90 +228,72 @@ impl WorldFiles {
                 }),
             }
         }
+        if let Tag::Compound(mut tags) = tag {
+            tags.remove("Inventory");
+            data.other = Arc::new(tags);
+        }
         Ok(Some(data))
     }
 
-    /// Saves a player's state into their file. Tags RustMC does not model
-    /// (experience, effects and so on) are kept; a damaged existing file is
-    /// an error rather than being overwritten.
+    /// Saves a player's state into their file.
     pub fn save_player(&self, uuid: &[u8; 16], player: &PlayerData) -> Result<(), StorageError> {
-        let tag = self.player_file(uuid, player)?;
-        self.write_player_file(uuid, &tag)
+        self.write_player_file(uuid, &player_file(player))
     }
 
-    /// Writes a whole player file, as [`Self::player_file`] made it.
+    /// Writes a whole player file, as [`player_file`] made it.
     pub fn write_player_file(&self, uuid: &[u8; 16], tag: &Tag) -> Result<(), StorageError> {
         write_gzip_nbt(&self.player_path(uuid), tag)
     }
+}
 
-    /// The whole player file with `player`'s state in it, keeping what the
-    /// file already holds that RustMC does not model.
-    pub fn player_file(&self, uuid: &[u8; 16], player: &PlayerData) -> Result<Tag, StorageError> {
-        let path = self.player_path(uuid);
-        // A damaged file is replaced, as loading it started the player
-        // afresh; only a failure to read the disk stops the save.
-        let mut tags = match read_gzip_nbt(&path) {
-            Ok(Some(Tag::Compound(tags))) => tags,
-            Ok(_) | Err(StorageError::Malformed(..) | StorageError::Chunk(..)) => BTreeMap::new(),
-            Err(StorageError::Io(_, error))
-                if matches!(
-                    error.kind(),
-                    std::io::ErrorKind::InvalidData
-                        | std::io::ErrorKind::InvalidInput
-                        | std::io::ErrorKind::UnexpectedEof
-                ) =>
-            {
-                BTreeMap::new()
-            }
-            Err(error) => return Err(error),
-        };
-        let (inventory, worn) = stacks_to_store(player);
-        // Other equipment a file may hold is kept.
-        let mut equipment = match tags.remove("equipment") {
-            Some(Tag::Compound(equipment)) => equipment,
-            _ => BTreeMap::new(),
-        };
-        equipment.retain(|name, _| EQUIPMENT.iter().all(|(_, known)| known != name));
-        equipment.extend(worn);
-        let mut abilities = match tags.remove("abilities") {
-            Some(Tag::Compound(abilities)) => abilities,
-            _ => BTreeMap::new(),
-        };
-        abilities.insert("flying".to_owned(), Tag::Byte(i8::from(player.flying)));
-        let Tag::Compound(modelled) = compound(&[
-            ("DataVersion", Tag::Int(DATA_VERSION)),
-            (
-                "Pos",
-                Tag::List(player.position.iter().map(|v| Tag::Double(*v)).collect()),
-            ),
-            (
-                "Rotation",
-                Tag::List(vec![Tag::Float(player.yaw), Tag::Float(player.pitch)]),
-            ),
-            ("playerGameType", Tag::Int(player.game_mode as i32)),
-            ("Dimension", Tag::String("minecraft:overworld".to_owned())),
-            ("abilities", Tag::Compound(abilities)),
-            ("fall_distance", Tag::Double(player.fall_distance)),
-            ("Health", Tag::Float(player.health)),
-            ("foodLevel", Tag::Int(player.food as i32)),
-            ("foodSaturationLevel", Tag::Float(player.saturation)),
-            ("foodExhaustionLevel", Tag::Float(player.exhaustion)),
-            ("foodTickTimer", Tag::Int(player.food_tick_timer as i32)),
-            ("XpLevel", Tag::Int(player.xp_level as i32)),
-            ("XpP", Tag::Float(player.xp_progress)),
-            ("XpTotal", Tag::Int(player.xp_total as i32)),
-            (
-                "SelectedItemSlot",
-                Tag::Int(i32::from(player.inventory.held_slot())),
-            ),
-            ("Inventory", Tag::List(inventory)),
-            ("equipment", Tag::Compound(equipment)),
-        ]) else {
-            return Err(StorageError::Malformed(path, "player"));
-        };
-        tags.extend(modelled);
-        Ok(Tag::Compound(tags))
-    }
+/// The whole player file with `player`'s state in it, and with the tags of
+/// the file it was read from that RustMC does not model.
+pub fn player_file(player: &PlayerData) -> Tag {
+    let mut tags = player.other.as_ref().clone();
+    let (inventory, worn) = stacks_to_store(player);
+    // Other equipment a file may hold is kept.
+    let mut equipment = match tags.remove("equipment") {
+        Some(Tag::Compound(equipment)) => equipment,
+        _ => BTreeMap::new(),
+    };
+    equipment.retain(|name, _| EQUIPMENT.iter().all(|(_, known)| known != name));
+    equipment.extend(worn);
+    let mut abilities = match tags.remove("abilities") {
+        Some(Tag::Compound(abilities)) => abilities,
+        _ => BTreeMap::new(),
+    };
+    abilities.insert("flying".to_owned(), Tag::Byte(i8::from(player.flying)));
+    let modelled = [
+        ("DataVersion", Tag::Int(DATA_VERSION)),
+        (
+            "Pos",
+            Tag::List(player.position.iter().map(|v| Tag::Double(*v)).collect()),
+        ),
+        (
+            "Rotation",
+            Tag::List(vec![Tag::Float(player.yaw), Tag::Float(player.pitch)]),
+        ),
+        ("playerGameType", Tag::Int(player.game_mode as i32)),
+        ("Dimension", Tag::String("minecraft:overworld".to_owned())),
+        ("abilities", Tag::Compound(abilities)),
+        ("fall_distance", Tag::Double(player.fall_distance)),
+        ("Health", Tag::Float(player.health)),
+        ("foodLevel", Tag::Int(player.food as i32)),
+        ("foodSaturationLevel", Tag::Float(player.saturation)),
+        ("foodExhaustionLevel", Tag::Float(player.exhaustion)),
+        ("foodTickTimer", Tag::Int(player.food_tick_timer as i32)),
+        ("XpLevel", Tag::Int(player.xp_level as i32)),
+        ("XpP", Tag::Float(player.xp_progress)),
+        ("XpTotal", Tag::Int(player.xp_total as i32)),
+        (
+            "SelectedItemSlot",
+            Tag::Int(i32::from(player.inventory.held_slot())),
+        ),
+        ("Inventory", Tag::List(inventory)),
+        ("equipment", Tag::Compound(equipment)),
+    ];
+    tags.extend(modelled.map(|(name, tag)| (name.to_owned(), tag)));
+    Tag::Compound(tags)
 }
 
 /// Every stored stack with its slot, or `None` when the tags that hold them

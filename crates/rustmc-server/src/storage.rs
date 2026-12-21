@@ -6,7 +6,6 @@
 //! Done: NBT reading and writing, region reading.
 
 pub mod chunk;
-pub mod container_journal;
 pub mod containers;
 pub mod furnaces;
 pub mod items;

@@ -1,23 +1,46 @@
-//! The block-change journal: every edit since the last save, on disk.
+//! The world's journal: every change of a tick, made durable together.
 //!
-//! Why: region files are rewritten only at autosave and shutdown; the journal
-//! makes each tick's edits durable in between, so a crash loses at most the
-//! tick in progress.
-//! Done: fixed-size records with a CRC each, appended and synced once per
-//! tick; replay that stops at the first incomplete or damaged record (the
-//! tail a crash can leave); reset after a successful save.
-//! TODO: edits other than block states (block entities, entities).
+//! Why: chunk and player files are written only at an autosave and when a
+//! player leaves. After a crash the world has to continue where it was, and a
+//! placed block, the chest next to it and the inventory they came from have to
+//! agree, or items are doubled or lost.
+//! Done: one file for blocks, containers and players; the records of a tick
+//! end with a commit record and are written and synced in one go, so a tick is
+//! replayed whole or not at all; a write that failed is repeated from the
+//! same place, so half a record never stands before a good one; compaction to
+//! the newest record of each block, container and player; taking over the two
+//! journals of earlier versions.
+//!
+//! Sources: RustMC's own format. A record is its kind (1 byte), x, y and z (4
+//! each), the length of its content (4), the content and a CRC-32 of all of
+//! that (4), numbers in big-endian order.
 
-use std::fs::{File, OpenOptions};
-use std::io::{self, BufWriter, Read, Write};
+use std::collections::HashMap;
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Seek, SeekFrom, Write};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
+use super::nbt::{Tag, parse_root, write_root};
 use super::region_file::{create_dir_durably, replace_atomically};
 
-/// Bytes per record: x, y, z (i32), state (u32) and a CRC-32 of those 16.
-pub const RECORD_BYTES: usize = 20;
+mod legacy;
 
-/// One block change.
+/// Largest content of one record: a whole player file, whose items may carry
+/// large components, must fit.
+const MAX_CONTENT_BYTES: usize = 8 * 1024 * 1024;
+const KIND_SET: u8 = 1;
+const KIND_REMOVE: u8 = 2;
+const KIND_PLAYER: u8 = 3;
+/// Ends the records of one tick; records after the last one are dropped.
+const KIND_COMMIT: u8 = 4;
+const KIND_BLOCK: u8 = 5;
+const UUID_BYTES: usize = 16;
+/// Kind (1), x, y and z (12) and the length of the content (4).
+const HEADER_BYTES: usize = 17;
+const CRC_BYTES: usize = 4;
+
+/// One change of a block state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BlockEdit {
     pub x: i32,
@@ -26,115 +49,333 @@ pub struct BlockEdit {
     pub state: u32,
 }
 
-impl BlockEdit {
-    fn encode(self) -> [u8; RECORD_BYTES] {
-        let mut record = [0u8; RECORD_BYTES];
-        record[0..4].copy_from_slice(&self.x.to_be_bytes());
-        record[4..8].copy_from_slice(&self.y.to_be_bytes());
-        record[8..12].copy_from_slice(&self.z.to_be_bytes());
-        record[12..16].copy_from_slice(&self.state.to_be_bytes());
-        let crc = crc32fast::hash(&record[..16]);
-        record[16..20].copy_from_slice(&crc.to_be_bytes());
-        record
+/// One change in the journal.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Edit {
+    Block(BlockEdit),
+    /// The container at `pos` now is the block entity `tag`.
+    Set {
+        pos: (i32, i32, i32),
+        tag: Tag,
+    },
+    /// There is no container at `pos` any more.
+    Remove {
+        pos: (i32, i32, i32),
+    },
+    /// The whole file of a player as of this tick.
+    Player {
+        uuid: [u8; UUID_BYTES],
+        tag: Tag,
+    },
+}
+
+/// What a record is about; a newer record replaces an older one with the
+/// same subject.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Subject {
+    Block((i32, i32, i32)),
+    Container((i32, i32, i32)),
+    Player([u8; UUID_BYTES]),
+}
+
+impl Edit {
+    /// Where the change happened; none for a player.
+    pub const fn pos(&self) -> Option<(i32, i32, i32)> {
+        match self {
+            Self::Block(edit) => Some((edit.x, edit.y, edit.z)),
+            Self::Set { pos, .. } | Self::Remove { pos } => Some(*pos),
+            Self::Player { .. } => None,
+        }
     }
 
-    fn decode(record: &[u8; RECORD_BYTES]) -> Option<Self> {
-        let word = |at: usize| [record[at], record[at + 1], record[at + 2], record[at + 3]];
-        if crc32fast::hash(&record[..16]) != u32::from_be_bytes(word(16)) {
+    fn encode(&self, out: &mut Vec<u8>) -> io::Result<()> {
+        match self {
+            Self::Block(edit) => encode_record(
+                KIND_BLOCK,
+                (edit.x, edit.y, edit.z),
+                &edit.state.to_be_bytes(),
+                out,
+            ),
+            Self::Set { pos, tag } => {
+                let mut nbt = Vec::new();
+                write_root(tag, &mut nbt);
+                encode_record(KIND_SET, *pos, &nbt, out)
+            }
+            Self::Remove { pos } => encode_record(KIND_REMOVE, *pos, &[], out),
+            Self::Player { uuid, tag } => {
+                let mut content = uuid.to_vec();
+                write_root(tag, &mut content);
+                encode_record(KIND_PLAYER, (0, 0, 0), &content, out)
+            }
+        }
+    }
+}
+
+/// Appends one record to `out`, or nothing when its content is too large.
+fn encode_record(
+    kind: u8,
+    (x, y, z): (i32, i32, i32),
+    content: &[u8],
+    out: &mut Vec<u8>,
+) -> io::Result<()> {
+    if content.len() > MAX_CONTENT_BYTES {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "a journal record exceeds the size limit",
+        ));
+    }
+    let start = out.len();
+    out.push(kind);
+    out.extend(x.to_be_bytes());
+    out.extend(y.to_be_bytes());
+    out.extend(z.to_be_bytes());
+    out.extend((content.len() as u32).to_be_bytes());
+    out.extend(content);
+    let crc = crc32fast::hash(&out[start..]);
+    out.extend(crc.to_be_bytes());
+    Ok(())
+}
+
+/// A whole record in a journal's bytes.
+struct Record<'a> {
+    kind: u8,
+    pos: (i32, i32, i32),
+    content: &'a [u8],
+    /// Where the record stands, header and CRC included.
+    range: Range<usize>,
+}
+
+impl<'a> Record<'a> {
+    /// The record at `at`; none when it was cut off or damaged.
+    fn read(bytes: &'a [u8], at: usize) -> Option<Self> {
+        let rest = &bytes[at..];
+        let word = |at: usize| Some([rest[at], rest[at + 1], rest[at + 2], rest[at + 3]]);
+        if rest.len() < HEADER_BYTES + CRC_BYTES {
+            return None;
+        }
+        let length = u32::from_be_bytes(word(13)?) as usize;
+        let content_end = HEADER_BYTES.checked_add(length)?;
+        let content = rest.get(HEADER_BYTES..content_end)?;
+        let crc = rest.get(content_end..content_end.checked_add(CRC_BYTES)?)?;
+        if crc32fast::hash(&rest[..content_end]).to_be_bytes() != crc {
             return None;
         }
         Some(Self {
-            x: i32::from_be_bytes(word(0)),
-            y: i32::from_be_bytes(word(4)),
-            z: i32::from_be_bytes(word(8)),
-            state: u32::from_be_bytes(word(12)),
+            kind: rest[0],
+            pos: (
+                i32::from_be_bytes(word(1)?),
+                i32::from_be_bytes(word(5)?),
+                i32::from_be_bytes(word(9)?),
+            ),
+            content,
+            range: at..at + content_end + CRC_BYTES,
         })
     }
+
+    fn subject(&self) -> io::Result<Subject> {
+        match self.kind {
+            KIND_BLOCK => Ok(Subject::Block(self.pos)),
+            KIND_SET | KIND_REMOVE => Ok(Subject::Container(self.pos)),
+            KIND_PLAYER => self
+                .content
+                .first_chunk()
+                .map(|uuid| Subject::Player(*uuid))
+                .ok_or_else(unknown),
+            _ => Err(unknown()),
+        }
+    }
+
+    fn edit(&self) -> io::Result<Edit> {
+        let tag = |nbt| parse_root(nbt).map_err(|_| unknown());
+        match (self.kind, self.content) {
+            (KIND_BLOCK, content) => Ok(Edit::Block(BlockEdit {
+                x: self.pos.0,
+                y: self.pos.1,
+                z: self.pos.2,
+                state: u32::from_be_bytes(content.try_into().map_err(|_| unknown())?),
+            })),
+            (KIND_SET, nbt) => Ok(Edit::Set {
+                pos: self.pos,
+                tag: tag(nbt)?,
+            }),
+            (KIND_REMOVE, []) => Ok(Edit::Remove { pos: self.pos }),
+            (KIND_PLAYER, content) => {
+                let (uuid, nbt) = content.split_first_chunk().ok_or_else(unknown)?;
+                Ok(Edit::Player {
+                    uuid: *uuid,
+                    tag: tag(nbt)?,
+                })
+            }
+            _ => Err(unknown()),
+        }
+    }
+}
+
+/// A record that is whole but not understood. Going on would drop it and
+/// everything after it, so the server does not start instead.
+fn unknown() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidData,
+        "the journal holds a record this version does not know; start the version that wrote it once and stop it, which empties the journal",
+    )
+}
+
+/// The records of all whole ticks in `bytes`, oldest first, and where the
+/// last of those ticks ends.
+fn committed(bytes: &[u8]) -> (Vec<Record<'_>>, usize) {
+    let (mut records, mut whole, mut at, mut end) = (Vec::new(), 0, 0, 0);
+    while let Some(record) = Record::read(bytes, at) {
+        at = record.range.end;
+        if record.kind == KIND_COMMIT {
+            (whole, end) = (records.len(), at);
+        } else {
+            records.push(record);
+        }
+    }
+    records.truncate(whole);
+    (records, end)
+}
+
+/// Not in append mode, in which Windows does not let a file be cut.
+fn open_for_writing(path: &Path) -> io::Result<File> {
+    OpenOptions::new().write(true).open(path)
 }
 
 /// The open journal of one world.
 pub struct Journal {
     path: PathBuf,
-    writer: BufWriter<File>,
-    pending: bool,
-    /// The last sync failed; nothing new is taken until one succeeds.
+    file: File,
+    /// Bytes of whole ticks in the file.
+    len: u64,
+    /// The records of this tick, which are not in the file yet.
+    tick: Vec<u8>,
+    /// The last write failed; nothing new is taken until one succeeds.
     stalled: bool,
 }
 
 impl Journal {
-    /// Opens (creating if needed) the journal at `path` and returns it with
-    /// every complete edit already in it, oldest first.
-    pub fn open(path: &Path) -> io::Result<(Self, Vec<BlockEdit>)> {
-        if let Some(directory) = path.parent() {
-            create_dir_durably(directory)?;
-        }
-        let mut bytes = Vec::new();
-        match File::open(path) {
-            Ok(mut file) => {
-                file.read_to_end(&mut bytes)?;
-            }
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                // A new journal is created through an atomic replace, which
-                // syncs its directory (itself created durably above).
-                replace_atomically(path, &[])?;
-            }
+    /// Opens (creating if needed) the journal in `directory` and returns it
+    /// with every change of a whole tick in it, oldest first. Changes in the
+    /// journals of earlier versions are moved into it.
+    pub fn open(directory: &Path) -> io::Result<(Self, Vec<Edit>)> {
+        create_dir_durably(directory)?;
+        let path = directory.join("world.journal");
+        let found = match fs::read(&path) {
+            Ok(bytes) => Some(bytes),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
             Err(error) => return Err(error),
+        };
+        let mut bytes = found.clone().unwrap_or_default();
+        let (_, end) = committed(&bytes);
+        bytes.truncate(end);
+        // If the last start moved them but could not delete the old files,
+        // the same changes are applied twice, which changes nothing.
+        let earlier = legacy::read(directory)?;
+        bytes.extend(&earlier);
+        let edits = committed(&bytes)
+            .0
+            .iter()
+            .map(Record::edit)
+            .collect::<io::Result<_>>()?;
+        if found.as_ref() != Some(&bytes) {
+            replace_atomically(&path, &[&bytes])?;
         }
-        let mut edits = Vec::new();
-        let (records, _torn) = bytes.as_chunks::<RECORD_BYTES>();
-        for record in records {
-            match BlockEdit::decode(record) {
-                Some(edit) => edits.push(edit),
-                None => break,
-            }
-        }
-        // Rewrite without any damaged tail so new records follow valid ones.
-        let valid: Vec<u8> = edits.iter().flat_map(|edit| edit.encode()).collect();
-        if valid.len() != bytes.len() {
-            replace_atomically(path, &[&valid])?;
-        }
-        let file = OpenOptions::new().create(true).append(true).open(path)?;
+        legacy::remove(directory)?;
         Ok((
             Self {
-                path: path.to_path_buf(),
-                writer: BufWriter::new(file),
-                pending: false,
+                file: open_for_writing(&path)?,
+                path,
+                len: bytes.len() as u64,
+                tick: Vec::new(),
                 stalled: false,
             },
             edits,
         ))
     }
 
-    /// Queues one edit; it is durable after the next `sync`. Refused while
-    /// the last sync failed, so edits do not pile up that a crash would lose.
-    pub fn append(&mut self, edit: BlockEdit) -> io::Result<()> {
+    /// Takes a change; it is durable after the next [`Self::sync`]. Refused
+    /// while the last write failed, so changes do not pile up that a crash
+    /// would lose.
+    pub fn append(&mut self, edit: &Edit) -> io::Result<()> {
         if self.stalled {
             return Err(io::Error::other("the journal cannot be written"));
         }
-        self.pending = true;
-        self.writer.write_all(&edit.encode())
+        edit.encode(&mut self.tick)
     }
 
-    /// Flushes and syncs queued edits, if any (once per tick).
+    /// Whether the last write failed.
+    pub const fn is_stalled(&self) -> bool {
+        self.stalled
+    }
+
+    /// Ends the tick: writes its changes, if any, and waits for the disk.
     pub fn sync(&mut self) -> io::Result<()> {
-        if !self.pending {
+        if self.tick.is_empty() && !self.stalled {
             return Ok(());
         }
-        self.stalled = true;
-        self.writer.flush()?;
-        self.writer.get_ref().sync_data()?;
+        let was_stalled = std::mem::replace(&mut self.stalled, true);
+        if was_stalled {
+            // Part of the tick may be in the file already, and the file may
+            // have been replaced since it was opened.
+            self.file = open_for_writing(&self.path)?;
+            self.file.set_len(self.len)?;
+        } else {
+            encode_record(KIND_COMMIT, (0, 0, 0), &[], &mut self.tick)?;
+        }
+        self.file.seek(SeekFrom::Start(self.len))?;
+        self.file.write_all(&self.tick)?;
+        self.file.sync_data()?;
+        self.len += self.tick.len() as u64;
+        self.tick.clear();
         self.stalled = false;
-        self.pending = false;
         Ok(())
     }
 
-    /// Empties the journal after every journaled edit reached the region
-    /// files.
-    pub fn reset(&mut self) -> io::Result<()> {
-        self.writer.flush()?;
-        replace_atomically(&self.path, &[])?;
-        self.writer = BufWriter::new(OpenOptions::new().append(true).open(&self.path)?);
-        self.pending = false;
+    /// Bytes of the whole ticks in the file.
+    pub const fn len(&self) -> u64 {
+        self.len
+    }
+
+    /// Whether the file holds no change.
+    pub const fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    /// Starts the file over with the newest record of each subject for which
+    /// `keep` is true. A tick whose write failed is included.
+    pub fn retain(&mut self, keep: impl Fn(Subject) -> bool) -> io::Result<()> {
+        if self.len == 0 && self.tick.is_empty() {
+            return Ok(());
+        }
+        let mut bytes = fs::read(&self.path)?;
+        bytes.truncate(usize::try_from(self.len).unwrap_or(usize::MAX));
+        bytes.extend(&self.tick);
+        if !self.stalled && !self.tick.is_empty() {
+            encode_record(KIND_COMMIT, (0, 0, 0), &[], &mut bytes)?;
+        }
+        let (records, _) = committed(&bytes);
+        let mut newest = HashMap::with_capacity(records.len());
+        for (index, record) in records.iter().enumerate() {
+            let subject = record.subject()?;
+            if keep(subject) {
+                newest.insert(subject, index);
+            }
+        }
+        let mut order: Vec<usize> = newest.into_values().collect();
+        order.sort_unstable();
+        let mut kept = Vec::new();
+        for index in order {
+            kept.extend(&bytes[records[index].range.clone()]);
+        }
+        if !kept.is_empty() {
+            encode_record(KIND_COMMIT, (0, 0, 0), &[], &mut kept)?;
+        }
+        replace_atomically(&self.path, &[&kept])?;
+        self.len = kept.len() as u64;
+        self.tick.clear();
+        // Until it is open, writes would go to the file that was replaced.
+        self.stalled = true;
+        self.file = open_for_writing(&self.path)?;
         self.stalled = false;
         Ok(())
     }

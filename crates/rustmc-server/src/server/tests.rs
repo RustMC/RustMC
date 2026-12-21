@@ -564,7 +564,7 @@ fn spawn_position(client: &mut Client) -> [f64; 3] {
 
 #[test]
 fn players_and_journaled_edits_survive_a_restart() {
-    use crate::storage::journal::{BlockEdit, Journal};
+    use crate::storage::journal::{BlockEdit, Edit, Journal};
     use crate::storage::world_files::WorldFiles;
     let dir = temp_dir();
     let world = dir.join("world");
@@ -607,8 +607,8 @@ fn players_and_journaled_edits_survive_a_restart() {
     };
     {
         let (mut journal, _) =
-            Journal::open(&WorldFiles::new(&world).journal_path()).expect("journal");
-        journal.append(edit).expect("append");
+            Journal::open(&WorldFiles::new(&world).journal_directory()).expect("journal");
+        journal.append(&Edit::Block(edit)).expect("append");
         journal.sync().expect("sync");
     }
     {
@@ -640,7 +640,7 @@ fn players_and_journaled_edits_survive_a_restart() {
         Some(edit.state),
         "the journaled edit was saved"
     );
-    let (_, replay) = Journal::open(&files.journal_path()).expect("journal");
+    let (_, replay) = Journal::open(&files.journal_directory()).expect("journal");
     assert!(replay.is_empty(), "the journal was emptied after the save");
     drop(TempDir(dir));
 }

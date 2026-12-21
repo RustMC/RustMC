@@ -130,14 +130,9 @@ impl WorldFiles {
             ))
     }
 
-    /// The edit journal's path.
-    pub fn journal_path(&self) -> PathBuf {
-        self.root.join("rustmc").join("journal.bin")
-    }
-
-    /// The container edit journal's path.
-    pub fn container_journal_path(&self) -> PathBuf {
-        self.root.join("rustmc").join("containers.journal")
+    /// Where the journal is kept.
+    pub fn journal_directory(&self) -> PathBuf {
+        self.root.join("rustmc")
     }
 
     pub(super) fn player_path(&self, uuid: &[u8; 16]) -> PathBuf {
