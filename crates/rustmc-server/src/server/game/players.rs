@@ -16,9 +16,10 @@
 //! Teleport Entity `entity_position_sync`, Set Head Rotation); packet ids are
 //! checked against the official packet report in `java_packets` tests.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
-use super::Game;
+use super::{Game, Player};
 use crate::java_packets::play::clientbound;
 use crate::java_wire::put_varint;
 use crate::net::framing::Packet;
@@ -145,15 +146,6 @@ impl Game {
                     yaw: p.yaw,
                     pitch: p.pitch,
                     on_ground: p.on_ground,
-                    sneaking: p.sneaking,
-                    main_hand: p.main_hand,
-                    skin_parts: p.skin_parts,
-                    equipment: super::appearance::visible_equipment(p)
-                        .into_iter()
-                        .enumerate()
-                        .filter_map(|(i, s)| s.map(|stack| (i as u8, Some(stack))))
-                        .collect(),
-                    consuming_offhand: p.consuming.as_ref().map(|c| c.hand == 1),
                     movement: None,
                 };
                 // Built once per moved player and shared by every viewer.
@@ -163,43 +155,46 @@ impl Game {
                 (*id, snapshot)
             })
             .collect();
+        let sees = |viewer: &Player, other: &Snapshot| {
+            viewer
+                .view
+                .has_sent(chunk_of(other.position[0], other.position[2]))
+        };
+        // Players someone starts seeing this tick: what they look like is
+        // built once for all their new viewers, and only for them.
+        let mut appearing: HashMap<ConnectionId, Vec<Arc<Packet>>> = HashMap::new();
+        for (viewer_id, viewer) in &self.players {
+            for (other_id, other) in &snapshot {
+                if other_id != viewer_id
+                    && sees(viewer, other)
+                    && !viewer.seen.contains(&other.entity_id)
+                {
+                    appearing.entry(*other_id).or_default();
+                }
+            }
+        }
+        for (other_id, packets) in &mut appearing {
+            if let Some(other) = self.players.get(other_id) {
+                *packets = self
+                    .appearance_packets(other)
+                    .into_iter()
+                    .map(Arc::new)
+                    .collect();
+            }
+        }
         for (viewer_id, viewer) in &mut self.players {
             for (other_id, other) in &snapshot {
                 if other_id == viewer_id {
                     continue;
                 }
-                let visible = viewer
-                    .view
-                    .has_sent(chunk_of(other.position[0], other.position[2]));
+                let visible = sees(viewer, other);
                 let known = viewer.seen.contains(&other.entity_id);
                 if visible && !known {
                     if let Some(packet) = spawn_packet(other, entity_type) {
                         viewer.handle.send(Outgoing::Packet(packet));
                         viewer.seen.insert(other.entity_id);
-                        viewer.handle.send(Outgoing::Packet(
-                            super::appearance::spawn_metadata_packet(
-                                other.entity_id,
-                                other.sneaking,
-                                other.main_hand,
-                                other.skin_parts,
-                            ),
-                        ));
-                        if let Some(eq) = super::appearance::set_equipment_packet(
-                            other.entity_id,
-                            &other.equipment,
-                            &self.ids,
-                            &self.dynamic_ids,
-                        ) {
-                            viewer.handle.send(Outgoing::Packet(eq));
-                        }
-                        if let Some(offhand) = other.consuming_offhand {
-                            viewer.handle.send(Outgoing::Packet(
-                                super::eating::hand_active_metadata_packet(
-                                    other.entity_id,
-                                    true,
-                                    offhand,
-                                ),
-                            ));
+                        for packet in appearing.get(other_id).into_iter().flatten() {
+                            viewer.handle.send(Outgoing::Shared(Arc::clone(packet)));
                         }
                     }
                 } else if !visible && known {
@@ -228,12 +223,6 @@ struct Snapshot {
     yaw: f32,
     pitch: f32,
     on_ground: bool,
-    sneaking: bool,
-    main_hand: u8,
-    skin_parts: u8,
-    equipment: Vec<(u8, Option<crate::item::ItemStack>)>,
-    /// `Some(offhand)` when currently eating or drinking.
-    consuming_offhand: Option<bool>,
     /// This tick's movement packets, when the player moved.
     movement: Option<[Arc<Packet>; 2]>,
 }

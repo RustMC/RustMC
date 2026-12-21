@@ -224,7 +224,9 @@ impl Game {
             return Err(MALFORMED);
         };
         if self.try_use_block(id, &action) {
-            self.broadcast_swing(id, action.hand as u8);
+            if let Some(hand) = super::appearance::Hand::from_protocol(action.hand) {
+                self.broadcast_use_swing(id, hand);
+            }
             return Ok(());
         }
         let Some(player) = self.players.get(&id) else {
@@ -354,7 +356,9 @@ impl Game {
         let placed = self.resolve_edits(id, fallback, edits.as_deref(), action.sequence);
         if placed {
             // Others see the placing arm swing, as on the official server.
-            self.broadcast_swing(id, action.hand as u8);
+            if let Some(hand) = super::appearance::Hand::from_protocol(action.hand) {
+                self.broadcast_use_swing(id, hand);
+            }
         }
         if placed
             && let Some(player) = self.players.get_mut(&id)

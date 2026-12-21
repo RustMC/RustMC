@@ -24,6 +24,8 @@ mod crafting;
 mod crafting_table;
 mod digging;
 mod drops;
+#[cfg(test)]
+pub(crate) use drops::CREATIVE_DROP_COST;
 mod eating;
 mod falling;
 mod fluids;
@@ -126,10 +128,14 @@ struct Player {
     flying: bool,
     /// Sneaking now, as the client last reported via `Player Input`.
     sneaking: bool,
-    /// Displayed skin customization layers (`0x00..=0x7f`).
+    /// Displayed skin layers, as the client last sent them.
     skin_parts: u8,
-    /// Dominant arm (`0` = Left, `1` = Right).
+    /// Main arm (`0` left, `1` right), as the client last sent it.
     main_hand: u8,
+    /// Pose others see; follows sneaking and flying one tick later.
+    pose: u8,
+    /// Entity data as last sent to this player and their viewers.
+    synced: appearance::PlayerEntityData,
     /// Last broadcast visible equipment `[main, off, feet, legs, chest, head]`.
     last_equipment: [Option<crate::item::ItemStack>; appearance::EQUIPMENT_SLOTS],
     /// Sprinting now, as reported via `Player Command` (cleared at food <= 6).
@@ -488,24 +494,9 @@ impl Game {
                 sneaking: false,
                 skin_parts: join.settings.skin_parts,
                 main_hand: join.settings.main_hand,
-                last_equipment: [
-                    data.inventory.held_item().cloned(),
-                    data.inventory
-                        .get_slot(crate::world::inventory::OFF_HAND_SLOT)
-                        .cloned(),
-                    data.inventory
-                        .get_slot(crate::world::inventory::FEET_SLOT)
-                        .cloned(),
-                    data.inventory
-                        .get_slot(crate::world::inventory::LEGS_SLOT)
-                        .cloned(),
-                    data.inventory
-                        .get_slot(crate::world::inventory::CHEST_SLOT)
-                        .cloned(),
-                    data.inventory
-                        .get_slot(crate::world::inventory::HEAD_SLOT)
-                        .cloned(),
-                ],
+                pose: appearance::POSE_STANDING,
+                synced: appearance::PlayerEntityData::DEFAULTS,
+                last_equipment: appearance::visible_equipment(&data.inventory),
                 sprinting: false,
                 health: health::Health::restored(&data, position[1]),
                 hurt_ticks: 0,
@@ -530,6 +521,7 @@ impl Game {
         self.online.store(self.players.len(), Ordering::Relaxed);
         self.announce(id);
         self.send_permission_level(id);
+        self.send_own_entity_data(id);
         self.send_inventory(id);
         self.send_health(id);
         self.send_experience(id);
@@ -660,6 +652,9 @@ impl Game {
         for (id, text) in dropped {
             self.remove_player(id, text);
         }
+        // Changes go to those who already see a player before new viewers
+        // get the player whole.
+        self.sync_entity_data();
         self.track_players();
         self.sync_equipment();
         self.tick_digging();

@@ -185,9 +185,13 @@ fn dropped_items_send_full_components_and_creative_drop_throws_with_limit() {
             last_spawn = std::time::Instant::now();
         }
     }
-    // 1 already dropped + 73 in the burst; the counter then recovers one drop
-    // per 20 ticks (1 s), so a slow burst may let one more through per second.
-    let recovered = started.elapsed().as_secs() as usize + 1;
+    // 1 already dropped + 73 in the burst. While the burst is read the
+    // counter decays one per tick: official 26.3 then allows one drop after
+    // the first tick and one per CREATIVE_DROP_COST ticks (docs/PROVENANCE.md).
+    // The server runs at most TICKS_PER_SECOND ticks a second.
+    let ticks =
+        started.elapsed().as_millis() as u64 * crate::server::game::TICKS_PER_SECOND / 1000 + 1;
+    let recovered = 1 + (ticks / u64::from(crate::server::game::CREATIVE_DROP_COST)) as usize;
     assert!(
         (73..=73 + recovered).contains(&spawned),
         "expected throttled burst of 73 (+{recovered} recovered), got {spawned}"

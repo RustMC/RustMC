@@ -59,30 +59,27 @@ pub struct LoginContext {
     pub verifier: Arc<dyn SessionVerifier>,
 }
 
-/// Default displayed skin parts mask (all 7 layers visible).
-pub const DEFAULT_SKIN_PARTS: u8 = 0x7F;
-/// Default main hand (`1` = Right).
-pub const DEFAULT_MAIN_HAND: u8 = 1;
-
 /// What the client told the server about itself during configuration or play.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClientSettings {
     pub locale: String,
     /// The client's render distance in chunks.
     pub view_distance: u8,
-    /// Bitmask of visible skin layers (cape, jacket, sleeves, pants, hat).
+    /// Displayed skin layers (cape, jacket, sleeves, trousers, hat bits).
     pub skin_parts: u8,
-    /// Dominant arm: `0` = Left, `1` = Right.
+    /// Main arm: [`MAIN_HAND_LEFT`] or [`MAIN_HAND_RIGHT`].
     pub main_hand: u8,
 }
 
+/// What a client that never sends `client_information` has: no skin layers
+/// and the right arm (official 26.3 sends such a player with neither entry).
 impl Default for ClientSettings {
     fn default() -> Self {
         Self {
             locale: String::new(),
             view_distance: 0,
-            skin_parts: DEFAULT_SKIN_PARTS,
-            main_hand: DEFAULT_MAIN_HAND,
+            skin_parts: 0,
+            main_hand: MAIN_HAND_RIGHT,
         }
     }
 }
@@ -267,14 +264,14 @@ impl Login {
                 }
             }
             (State::Configuration(profile, _), configuration::serverbound::CLIENT_INFORMATION) => (
-                State::Configuration(profile, client_settings(body)?),
+                State::Configuration(profile, parse_client_settings(body)?),
                 Vec::new(),
             ),
             (
                 State::ConfigurationData(profile, _),
                 configuration::serverbound::CLIENT_INFORMATION,
             ) => (
-                State::ConfigurationData(profile, client_settings(body)?),
+                State::ConfigurationData(profile, parse_client_settings(body)?),
                 Vec::new(),
             ),
             (
@@ -437,34 +434,48 @@ impl Login {
     }
 }
 
-/// Reads Client Information (`locale`, `view_distance`, and when present
-/// `chat_mode`, `chat_colors`, `displayed_skin_parts`, and `main_hand`).
+/// `main_hand` value of the right arm; every other value reads as the left
+/// arm (entry 0), as the official 26.3 server does for 2 and -1.
+pub const MAIN_HAND_RIGHT: u8 = 1;
+/// `main_hand` value of the left arm.
+pub const MAIN_HAND_LEFT: u8 = 0;
+
+/// Decodes `client_information` exactly: locale, view distance, chat mode,
+/// chat colours, displayed skin parts, main hand, text filtering, server
+/// listing and particle status. A short or over-long body is malformed: the
+/// official server disconnects for both (docs/PROVENANCE.md). Skin parts are
+/// kept as sent (official 26.3 echoes `0xff` unchanged).
 pub fn parse_client_settings(body: &[u8]) -> Result<ClientSettings, LoginError> {
+    fn byte(input: &[u8]) -> Result<(u8, &[u8]), LoginError> {
+        let (&value, rest) = input.split_first().ok_or(LoginError::Malformed)?;
+        Ok((value, rest))
+    }
+    fn varint(input: &[u8]) -> Result<(u32, &[u8]), LoginError> {
+        let (value, used) = read_varint(input)?.ok_or(LoginError::Malformed)?;
+        Ok((value, &input[used..]))
+    }
     let (locale, rest) = read_string(body, super::identity::MAX_NAME_CHARS)?;
-    let (&view_distance, rest) = rest.split_first().ok_or(LoginError::Malformed)?;
-    let mut settings = ClientSettings {
+    let (view_distance, rest) = byte(rest)?;
+    let (_chat_mode, rest) = varint(rest)?;
+    let (_chat_colors, rest) = byte(rest)?;
+    let (skin_parts, rest) = byte(rest)?;
+    let (main_hand, rest) = varint(rest)?;
+    let (_text_filtering, rest) = byte(rest)?;
+    let (_server_listing, rest) = byte(rest)?;
+    let (_particle_status, rest) = varint(rest)?;
+    if !rest.is_empty() {
+        return Err(LoginError::Malformed);
+    }
+    Ok(ClientSettings {
         locale: locale.to_owned(),
         view_distance,
-        skin_parts: DEFAULT_SKIN_PARTS,
-        main_hand: DEFAULT_MAIN_HAND,
-    };
-    if let Ok(Some((_, chat_len))) = read_varint(rest)
-        && rest.len() > chat_len + 1
-    {
-        // Skip chat_mode (VarInt) and chat_colors (bool byte).
-        let after_colors = &rest[chat_len + 1..];
-        if let Some((&skin_parts, after_skin)) = after_colors.split_first() {
-            settings.skin_parts = skin_parts & DEFAULT_SKIN_PARTS;
-            if let Ok(Some((hand, _))) = read_varint(after_skin) {
-                settings.main_hand = if hand == 0 { 0 } else { 1 };
-            }
-        }
-    }
-    Ok(settings)
-}
-
-fn client_settings(body: &[u8]) -> Result<ClientSettings, LoginError> {
-    parse_client_settings(body)
+        skin_parts,
+        main_hand: if main_hand == u32::from(MAIN_HAND_RIGHT) {
+            MAIN_HAND_RIGHT
+        } else {
+            MAIN_HAND_LEFT
+        },
+    })
 }
 
 /// A login-phase disconnect (`login_state`) or configuration-phase one.

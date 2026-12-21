@@ -1,41 +1,34 @@
-//! Visible players: onlookers see other players sneak, swing their arms, hold
-//! items, wear armor, and display their chosen skin layers and dominant hand.
+//! Visible players: a player and the players who see them get the player's
+//! entity data (sneaking flag, pose, health, main arm, skin layers), arm
+//! swings, and held items and worn armour.
 //!
 //! Why: multiplayer feels static when remote players stand upright with empty
 //! hands, bare heads and default skin layers; every piece of visible player
 //! state must stay synchronized both live and for late-joining viewers.
 //!
-//! Measured wire formats (official Java 26.3, docs/PROVENANCE.md):
-//! - `Set Entity Data` (clientbound packet 101):
-//!   - Index `0`, type `0` (Byte): entity flags (`0x02` = crouching).
-//!   - Index `6`, type `20` (`0x14`, Pose): `0` = Standing, `5` = Crouching.
-//!   - Index `15` (`0x0f`), type `42` (`0x2a`, HumanoidArm): `0` = Left, `1` = Right.
-//!   - Index `16` (`0x10`), type `0` (Byte): `displayed_skin_parts` bitmask (`0x00..=0x7f`).
-//!   - List ends with `0xFF`.
-//! - `Swing Animation` (clientbound packet 123):
-//!   - `entity_id: VarInt`, `hand: VarInt` (`0` mainhand, `1` offhand),
-//!     `swing_type: VarInt` (`1`), `duration: VarInt` (`6`).
-//!   - Triggered by `serverbound::PUNCH` (packet 46, empty payload) for main
-//!     hand, and by block placement/interaction (`Use Item On`) for the used hand.
-//! - `Set Equipment` (clientbound packet 104):
-//!   - `entity_id: VarInt`, followed by 1..=6 `(slot_byte, Slot)` pairs where
-//!     `slot_byte = slot_id | 0x80` on all entries except the last.
-//!   - Slot IDs: `0` mainhand, `1` offhand, `2` feet, `3` legs, `4` chest, `5` head.
-//!   - On initial spawn to a viewer, only non-empty slots are sent; on live
-//!     updates, every changed slot (including cleared slots encoded as `0`) is sent.
+//! Measured on the official Java 26.3 server (docs/PROVENANCE.md):
+//! - `Set Entity Data` (101) carries only the entries that changed, in index
+//!   order, to the player and to everyone who sees them; a player who comes
+//!   into view, and the player itself at join, get every entry that differs
+//!   from its default. Entries: index 0 entity flags (Byte, `0x02`
+//!   crouching), 6 pose (Pose: 0 standing, 5 crouching), 9 health (Float),
+//!   15 main arm (HumanoidArm: 0 left, 1 right), 16 skin parts (Byte).
+//! - The crouching flag changes when the input arrives; the pose follows on
+//!   the next tick and stays standing while flying.
+//! - `Swing Animation` (123): `entity_id`, `hand`, `type`, `duration`, from
+//!   the held item's `attack_animation` (on `punch`) or `interact_animation`
+//!   (when a block use or placement succeeds) component. Never sent to the
+//!   swinging player. A successful use sends it twice in the same tick.
+//! - `Set Equipment` (104): `entity_id` and `(slot | 0x80 if more, Slot)`
+//!   pairs; at spawn only non-empty slots, live every changed slot.
 //!
-//! Done: sneaking flags & pose, arm swing (`PUNCH` and `Use Item On`), live
-//! and initial-spawn held items & worn armor (`Set Equipment`), and skin
-//! layers + main hand from configuration and play `Client Information`.
+//! Done: everything above, live and for players who come into view later.
+//! TODO: the sprinting, swimming and gliding flags and their poses; the hurt
+//! and death animations; the text filtering and server listing choices of
+//! `Client Information`, which are read and ignored.
 //!
-//! Not done: sprinting/swimming/gliding entity flags, hurt/death animations,
-//! and custom player capes/textures beyond the profile properties already sent
-//! in `Player Info Update`.
-//!
-//! Sources: direct packet captures from the official Java 26.3 server
-//! (docs/PROVENANCE.md); minecraft.wiki `Java Edition protocol/Entity metadata`,
-//! `Java Edition protocol/Packets` (`Set Entity Data`, `Set Equipment`,
-//! `Client Information`).
+//! Sources: packet captures from the official Java 26.3 server; entry
+//! defaults from minecraft.wiki `Java Edition protocol/Entity metadata`.
 
 use std::sync::Arc;
 
@@ -44,141 +37,192 @@ use crate::item::ItemStack;
 use crate::java_packets::play::clientbound;
 use crate::java_wire::put_varint;
 use crate::net::framing::Packet;
-use crate::net::login::parse_client_settings;
+use crate::net::login::{MAIN_HAND_RIGHT, parse_client_settings};
 use crate::protocol::ids::{DynamicRegistryIds, ProtocolIds};
 use crate::protocol::slot::encode_slot;
 use crate::server::connection::{ConnectionId, Outgoing};
-use crate::world::inventory::{CHEST_SLOT, FEET_SLOT, HEAD_SLOT, LEGS_SLOT, OFF_HAND_SLOT};
+use crate::server::items::SwingAnimation;
+use crate::world::inventory::{
+    CHEST_SLOT, FEET_SLOT, HEAD_SLOT, LEGS_SLOT, OFF_HAND_SLOT, PlayerInventory,
+};
 
-/// Entity metadata indices and serializer IDs measured on Java 26.3.
+/// Entity data indices and serializer ids of a player on Java 26.3.
 const META_ENTITY_FLAGS: u8 = 0;
 const META_POSE: u8 = 6;
+const META_HEALTH: u8 = 9;
 const META_MAIN_HAND: u8 = 15;
 const META_SKIN_PARTS: u8 = 16;
-
 const TYPE_BYTE: u8 = 0;
+const TYPE_FLOAT: u8 = 3;
 const TYPE_POSE: u8 = 20;
 const TYPE_HUMANOID_ARM: u8 = 42;
 const META_END: u8 = 0xFF;
 
+/// Entity flags bit of a crouching entity.
 const FLAG_CROUCHING: u8 = 0x02;
-const POSE_STANDING: u8 = 0;
+/// Pose ids.
+pub(super) const POSE_STANDING: u8 = 0;
 const POSE_CROUCHING: u8 = 5;
 
-/// Measured `Swing Animation` (packet 123) defaults on Java 26.3.
-const SWING_TYPE_WHACK: u32 = 1;
-const SWING_DURATION_TICKS: u32 = 6;
-/// Entity Event `55` (`0x37`): swap mainhand and offhand items visually.
+/// Entity Event `55`: swap the main and off hand items visually.
 const ENTITY_EVENT_SWAP_HANDS: u8 = 55;
+/// Swing packets a successful block use or placement sends (measured).
+const USE_SWING_PACKETS: usize = 2;
 
-/// Visible equipment slot order (`Set Equipment` protocol slot IDs 0..=5).
+/// Visible equipment slots in `Set Equipment` order.
 pub const EQUIPMENT_SLOTS: usize = 6;
 const EQUIPMENT_CONTINUE_BIT: u8 = 0x80;
 
-/// Extracts the 6 visible equipment slots `[mainhand, offhand, feet, legs, chest, head]`.
-pub(super) fn visible_equipment(player: &Player) -> [Option<ItemStack>; EQUIPMENT_SLOTS] {
-    let inv = &player.inventory;
-    [
-        inv.held_item().cloned(),
-        inv.get_slot(OFF_HAND_SLOT).cloned(),
-        inv.get_slot(FEET_SLOT).cloned(),
-        inv.get_slot(LEGS_SLOT).cloned(),
-        inv.get_slot(CHEST_SLOT).cloned(),
-        inv.get_slot(HEAD_SLOT).cloned(),
-    ]
+/// The hand a swing or use is made with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Hand {
+    Main,
+    Off,
 }
 
-/// Encodes `Set Entity Data` (101) for crouching flags (index 0) and Pose (index 6).
-pub fn sneak_metadata_packet(entity_id: i32, sneaking: bool) -> Packet {
-    let mut body = Vec::with_capacity(12);
-    put_varint(entity_id as u32, &mut body);
-    body.push(META_ENTITY_FLAGS);
-    body.push(TYPE_BYTE);
-    body.push(if sneaking { FLAG_CROUCHING } else { 0 });
-    body.push(META_POSE);
-    body.push(TYPE_POSE);
-    body.push(if sneaking {
+impl Hand {
+    /// The protocol's hand value (`0` main, `1` off); `None` otherwise.
+    pub fn from_protocol(value: u32) -> Option<Self> {
+        match value {
+            0 => Some(Self::Main),
+            1 => Some(Self::Off),
+            _ => None,
+        }
+    }
+
+    fn protocol(self) -> u32 {
+        match self {
+            Self::Main => 0,
+            Self::Off => 1,
+        }
+    }
+}
+
+/// The entity data entries of a player that clients draw.
+#[derive(Debug, Clone, Copy)]
+pub struct PlayerEntityData {
+    flags: u8,
+    pose: u8,
+    health: f32,
+    main_hand: u8,
+    skin_parts: u8,
+}
+
+impl PlayerEntityData {
+    /// Each entry's default value (minecraft.wiki entity metadata); entries
+    /// equal to it are left out when a player is first sent.
+    pub const DEFAULTS: Self = Self {
+        flags: 0,
+        pose: POSE_STANDING,
+        health: 1.0,
+        main_hand: MAIN_HAND_RIGHT,
+        skin_parts: 0,
+    };
+
+    /// The entries of `player` now.
+    pub fn of(player: &Player) -> Self {
+        Self {
+            flags: entity_flags(player),
+            pose: player.pose,
+            health: player.health.health.max(0.0),
+            main_hand: player.main_hand,
+            skin_parts: player.skin_parts,
+        }
+    }
+
+    /// `Set Entity Data` with the entries that differ from `base`, in index
+    /// order; `None` when none differ.
+    pub fn changes_from(&self, base: &Self, entity_id: i32) -> Option<Packet> {
+        let mut body = Vec::with_capacity(24);
+        put_varint(entity_id as u32, &mut body);
+        let start = body.len();
+        if self.flags != base.flags {
+            body.extend([META_ENTITY_FLAGS, TYPE_BYTE, self.flags]);
+        }
+        if self.pose != base.pose {
+            body.extend([META_POSE, TYPE_POSE]);
+            put_varint(u32::from(self.pose), &mut body);
+        }
+        if self.health.to_bits() != base.health.to_bits() {
+            body.extend([META_HEALTH, TYPE_FLOAT]);
+            body.extend(self.health.to_be_bytes());
+        }
+        if self.main_hand != base.main_hand {
+            body.extend([META_MAIN_HAND, TYPE_HUMANOID_ARM]);
+            put_varint(u32::from(self.main_hand), &mut body);
+        }
+        if self.skin_parts != base.skin_parts {
+            body.extend([META_SKIN_PARTS, TYPE_BYTE, self.skin_parts]);
+        }
+        if body.len() == start {
+            return None;
+        }
+        body.push(META_END);
+        Some(Packet {
+            id: clientbound::SET_ENTITY_DATA,
+            body,
+        })
+    }
+}
+
+/// The entity flags byte of `player`. Every flag RustMC tracks is set here,
+/// so that sending one change never clears another.
+fn entity_flags(player: &Player) -> u8 {
+    if player.sneaking { FLAG_CROUCHING } else { 0 }
+}
+
+/// The pose `player` takes on the next tick: crouching while sneaking on
+/// foot, standing otherwise (official 26.3 keeps flying players standing).
+fn next_pose(player: &Player) -> u8 {
+    if player.sneaking && !player.flying {
         POSE_CROUCHING
     } else {
         POSE_STANDING
-    });
-    body.push(META_END);
-    Packet {
-        id: clientbound::SET_ENTITY_DATA,
-        body,
     }
 }
 
-/// Encodes `Set Entity Data` (101) for main hand (index 15) and skin layers (index 16).
-pub fn skin_metadata_packet(entity_id: i32, main_hand: u8, skin_parts: u8) -> Packet {
-    let mut body = Vec::with_capacity(12);
-    put_varint(entity_id as u32, &mut body);
-    body.push(META_MAIN_HAND);
-    body.push(TYPE_HUMANOID_ARM);
-    body.push(if main_hand == 0 { 0 } else { 1 });
-    body.push(META_SKIN_PARTS);
-    body.push(TYPE_BYTE);
-    body.push(skin_parts & 0x7F);
-    body.push(META_END);
-    Packet {
-        id: clientbound::SET_ENTITY_DATA,
-        body,
-    }
+/// The six visible equipment slots, in `Set Equipment` order, by reference.
+fn equipment_refs(inventory: &PlayerInventory) -> [Option<&ItemStack>; EQUIPMENT_SLOTS] {
+    [
+        inventory.held_item(),
+        inventory.get_slot(OFF_HAND_SLOT),
+        inventory.get_slot(FEET_SLOT),
+        inventory.get_slot(LEGS_SLOT),
+        inventory.get_slot(CHEST_SLOT),
+        inventory.get_slot(HEAD_SLOT),
+    ]
 }
 
-/// Encodes the full initial `Set Entity Data` (101) sent when a remote player spawns.
-/// Omits default `main_hand == 1` (Right), matching official 26.3's non-default spawn metadata.
-pub fn spawn_metadata_packet(
-    entity_id: i32,
-    sneaking: bool,
-    main_hand: u8,
-    skin_parts: u8,
-) -> Packet {
-    let mut body = Vec::with_capacity(20);
-    put_varint(entity_id as u32, &mut body);
-    if sneaking {
-        body.push(META_ENTITY_FLAGS);
-        body.push(TYPE_BYTE);
-        body.push(FLAG_CROUCHING);
-        body.push(META_POSE);
-        body.push(TYPE_POSE);
-        body.push(POSE_CROUCHING);
-    }
-    if main_hand == 0 {
-        body.push(META_MAIN_HAND);
-        body.push(TYPE_HUMANOID_ARM);
-        body.push(0);
-    }
-    let skin = skin_parts & 0x7F;
-    if skin != 0 {
-        body.push(META_SKIN_PARTS);
-        body.push(TYPE_BYTE);
-        body.push(skin);
-    }
-    body.push(META_END);
-    Packet {
-        id: clientbound::SET_ENTITY_DATA,
-        body,
-    }
+/// The six visible equipment slots, owned, as last sent to viewers.
+pub(super) fn visible_equipment(
+    inventory: &PlayerInventory,
+) -> [Option<ItemStack>; EQUIPMENT_SLOTS] {
+    equipment_refs(inventory).map(|stack| stack.cloned())
 }
 
-/// Encodes `Swing Animation` (packet 123) for `hand` (`0` = main hand, `1` = offhand).
-pub fn swing_animation_packet(entity_id: i32, hand: u8) -> Packet {
+/// Encodes `Swing Animation` (123).
+pub fn swing_animation_packet(entity_id: i32, hand: Hand, animation: SwingAnimation) -> Packet {
     let mut body = Vec::with_capacity(8);
     put_varint(entity_id as u32, &mut body);
-    put_varint(u32::from(hand.min(1)), &mut body);
-    put_varint(SWING_TYPE_WHACK, &mut body);
-    put_varint(SWING_DURATION_TICKS, &mut body);
+    put_varint(hand.protocol(), &mut body);
+    put_varint(animation.kind, &mut body);
+    put_varint(animation.duration, &mut body);
     Packet {
         id: clientbound::SWING_ANIMATION,
         body,
     }
 }
 
-/// Encodes `Set Equipment` (packet 104) for a non-empty list of `(slot_id, item)` pairs.
+/// One entry of `Set Equipment`: the slot and what it now holds. `None`
+/// empties the slot, which only happens live: a player who comes into view
+/// starts with empty slots, so only filled ones are sent then.
+pub type EquipmentEntry = (u8, Option<ItemStack>);
+
+/// Encodes `Set Equipment` (104); `None` when `entries` is empty or an item
+/// cannot be encoded.
 pub fn set_equipment_packet(
     entity_id: i32,
-    entries: &[(u8, Option<ItemStack>)],
+    entries: &[EquipmentEntry],
     ids: &ProtocolIds,
     dynamic: &DynamicRegistryIds,
 ) -> Option<Packet> {
@@ -187,9 +231,9 @@ pub fn set_equipment_packet(
     }
     let mut body = Vec::new();
     put_varint(entity_id as u32, &mut body);
-    for (idx, (slot_id, stack)) in entries.iter().enumerate() {
-        let mut marker = *slot_id & 0x7F;
-        if idx + 1 < entries.len() {
+    for (index, (slot, stack)) in entries.iter().enumerate() {
+        let mut marker = *slot;
+        if index + 1 < entries.len() {
             marker |= EQUIPMENT_CONTINUE_BIT;
         }
         body.push(marker);
@@ -202,31 +246,118 @@ pub fn set_equipment_packet(
 }
 
 impl Game {
-    /// Broadcasts sneaking flags and pose to viewers when `sneaking` changes.
-    pub(super) fn broadcast_sneak(&self, actor_id: ConnectionId, entity_id: i32, sneaking: bool) {
-        let packet = Arc::new(sneak_metadata_packet(entity_id, sneaking));
+    /// Sends `packet` about `entity_id` to everyone who sees it, and to the
+    /// player itself when `to_self`.
+    fn send_about(&self, actor: ConnectionId, entity_id: i32, packet: &Arc<Packet>, to_self: bool) {
         for (&viewer_id, viewer) in &self.players {
-            if viewer_id != actor_id && viewer.seen.contains(&entity_id) {
-                viewer.handle.send(Outgoing::Shared(Arc::clone(&packet)));
+            let receives = if viewer_id == actor {
+                to_self
+            } else {
+                viewer.seen.contains(&entity_id)
+            };
+            if receives {
+                viewer.handle.send(Outgoing::Shared(Arc::clone(packet)));
             }
         }
     }
 
-    /// Broadcasts arm swing (`Swing Animation` packet 123) to viewers.
-    pub(super) fn broadcast_swing(&self, actor_id: ConnectionId, hand: u8) {
-        let Some(entity_id) = self.players.get(&actor_id).map(|p| p.entity_id) else {
+    /// What a viewer needs when `player` comes into view: its entity data as
+    /// the other viewers have it, its non-empty equipment, and its eating
+    /// pose. A change still on its way reaches everyone with the next sync.
+    pub(super) fn appearance_packets(&self, player: &Player) -> Vec<Packet> {
+        let mut packets = Vec::new();
+        if let Some(data) = player
+            .synced
+            .changes_from(&PlayerEntityData::DEFAULTS, player.entity_id)
+        {
+            packets.push(data);
+        }
+        let worn: Vec<EquipmentEntry> = equipment_refs(&player.inventory)
+            .into_iter()
+            .enumerate()
+            .filter_map(|(slot, stack)| Some((slot as u8, Some(stack?.clone()))))
+            .collect();
+        if let Some(equipment) =
+            set_equipment_packet(player.entity_id, &worn, &self.ids, &self.dynamic_ids)
+        {
+            packets.push(equipment);
+        }
+        if let Some(consuming) = &player.consuming {
+            packets.push(super::eating::hand_active_metadata_packet(
+                player.entity_id,
+                true,
+                consuming.hand == 1,
+            ));
+        }
+        packets
+    }
+
+    /// Sends a player who just joined their own entity data, as official
+    /// 26.3 does, and starts the per-tick sync from it.
+    pub(super) fn send_own_entity_data(&mut self, id: ConnectionId) {
+        let Some(player) = self.players.get_mut(&id) else {
             return;
         };
-        let packet = Arc::new(swing_animation_packet(entity_id, hand));
-        for (&viewer_id, viewer) in &self.players {
-            if viewer_id != actor_id && viewer.seen.contains(&entity_id) {
-                viewer.handle.send(Outgoing::Shared(Arc::clone(&packet)));
+        player.pose = next_pose(player);
+        let now = PlayerEntityData::of(player);
+        if let Some(packet) = now.changes_from(&PlayerEntityData::DEFAULTS, player.entity_id) {
+            player.handle.send(Outgoing::Packet(packet));
+        }
+        player.synced = now;
+    }
+
+    /// Sends each player's changed entity data to them and to their viewers,
+    /// then moves every pose on, so a pose change follows its cause by one
+    /// tick as on the official server.
+    pub(super) fn sync_entity_data(&mut self) {
+        let mut changes: Vec<(ConnectionId, i32, Arc<Packet>)> = Vec::new();
+        for (&id, player) in &mut self.players {
+            let now = PlayerEntityData::of(player);
+            if let Some(packet) = now.changes_from(&player.synced, player.entity_id) {
+                changes.push((id, player.entity_id, Arc::new(packet)));
             }
+            player.synced = now;
+            player.pose = next_pose(player);
+        }
+        for (id, entity_id, packet) in changes {
+            self.send_about(id, entity_id, &packet, true);
         }
     }
 
-    /// Broadcasts Entity Event 55 (`SwapHands`) to viewers after swapping hands,
-    /// matching official 26.3 (avoids redundant `Set Equipment` packets).
+    /// Broadcasts the swing of an attack or punch with the main hand item.
+    fn broadcast_attack_swing(&self, id: ConnectionId) {
+        let Some(player) = self.players.get(&id) else {
+            return;
+        };
+        let held = player.inventory.held_item().map(ItemStack::item);
+        let animation = self.items.attack_animation(held);
+        let packet = Arc::new(swing_animation_packet(
+            player.entity_id,
+            Hand::Main,
+            animation,
+        ));
+        self.send_about(id, player.entity_id, &packet, false);
+    }
+
+    /// Broadcasts the swing of a block use or placement that succeeded with
+    /// `hand`.
+    pub(super) fn broadcast_use_swing(&self, id: ConnectionId, hand: Hand) {
+        let Some(player) = self.players.get(&id) else {
+            return;
+        };
+        let stack = match hand {
+            Hand::Main => player.inventory.held_item(),
+            Hand::Off => player.inventory.get_slot(OFF_HAND_SLOT),
+        };
+        let animation = self.items.interact_animation(stack.map(ItemStack::item));
+        let packet = Arc::new(swing_animation_packet(player.entity_id, hand, animation));
+        for _ in 0..USE_SWING_PACKETS {
+            self.send_about(id, player.entity_id, &packet, false);
+        }
+    }
+
+    /// Broadcasts Entity Event 55 (swap hands) to viewers after swapping
+    /// hands, as official 26.3 does instead of resending equipment.
     pub(super) fn broadcast_swap_hands(&self, actor_id: ConnectionId, entity_id: i32) {
         let mut body = Vec::with_capacity(5);
         body.extend(entity_id.to_be_bytes());
@@ -235,77 +366,59 @@ impl Game {
             id: clientbound::ENTITY_EVENT,
             body,
         });
-        for (&viewer_id, viewer) in &self.players {
-            if viewer_id != actor_id && viewer.seen.contains(&entity_id) {
-                viewer.handle.send(Outgoing::Shared(Arc::clone(&packet)));
-            }
-        }
+        self.send_about(actor_id, entity_id, &packet, false);
     }
 
-    /// Handles `serverbound::PUNCH` (packet 46, empty payload): swings main hand.
+    /// Handles `punch` (46): the body is empty (official 26.3 disconnects a
+    /// client that sends more); the main hand swings.
     pub(super) fn punch(&mut self, id: ConnectionId, body: &[u8]) -> Result<(), &'static str> {
         if !body.is_empty() {
             return Err(reason::BAD_PACKET);
         }
-        self.broadcast_swing(id, 0);
+        self.broadcast_attack_swing(id);
         Ok(())
     }
 
-    /// Handles play-phase `serverbound::CLIENT_INFORMATION` (packet 14):
-    /// updates skin layers and main hand, broadcasting to viewers if changed.
+    /// Handles play-phase `client_information` (14): records the skin
+    /// layers and main arm; the next tick's sync sends what changed.
     pub(super) fn client_information(
         &mut self,
         id: ConnectionId,
         body: &[u8],
     ) -> Result<(), &'static str> {
         let settings = parse_client_settings(body).map_err(|_| reason::BAD_PACKET)?;
-        let changed = self.players.get_mut(&id).and_then(|player| {
-            let diff =
-                player.skin_parts != settings.skin_parts || player.main_hand != settings.main_hand;
+        if let Some(player) = self.players.get_mut(&id) {
             player.skin_parts = settings.skin_parts;
             player.main_hand = settings.main_hand;
-            diff.then_some((player.entity_id, player.main_hand, player.skin_parts))
-        });
-        if let Some((entity_id, main_hand, skin_parts)) = changed {
-            let packet = Arc::new(skin_metadata_packet(entity_id, main_hand, skin_parts));
-            for (&viewer_id, viewer) in &self.players {
-                if viewer_id == id || viewer.seen.contains(&entity_id) {
-                    viewer.handle.send(Outgoing::Shared(Arc::clone(&packet)));
-                }
-            }
         }
         Ok(())
     }
 
-    /// Diffs every player's 6 visible equipment slots against their last
-    /// broadcast snapshot and sends `Set Equipment` to viewers on any change.
+    /// Sends `Set Equipment` to viewers for every slot that changed since
+    /// the last one sent. Only changed stacks are copied; when a packet
+    /// cannot be encoded the snapshot stays, so the change is tried again.
     pub(super) fn sync_equipment(&mut self) {
         let mut updates: Vec<(ConnectionId, i32, Arc<Packet>)> = Vec::new();
         for (&id, player) in &mut self.players {
-            let current = visible_equipment(player);
-            let mut changed = Vec::new();
-            for (slot_idx, (prev, now)) in
-                player.last_equipment.iter().zip(current.iter()).enumerate()
-            {
-                if prev != now {
-                    changed.push((slot_idx as u8, now.clone()));
-                }
+            let changed: Vec<EquipmentEntry> = equipment_refs(&player.inventory)
+                .into_iter()
+                .zip(&player.last_equipment)
+                .enumerate()
+                .filter(|(_, (now, sent))| *now != sent.as_ref())
+                .map(|(slot, (now, _))| (slot as u8, now.cloned()))
+                .collect();
+            let Some(packet) =
+                set_equipment_packet(player.entity_id, &changed, &self.ids, &self.dynamic_ids)
+            else {
+                continue;
+            };
+            for (slot, stack) in changed {
+                player.last_equipment[usize::from(slot)] = stack;
             }
-            if !changed.is_empty() {
-                player.last_equipment = current;
-                if let Some(pkt) =
-                    set_equipment_packet(player.entity_id, &changed, &self.ids, &self.dynamic_ids)
-                {
-                    updates.push((id, player.entity_id, Arc::new(pkt)));
-                }
-            }
+            updates.push((id, player.entity_id, Arc::new(packet)));
         }
         for (actor_id, entity_id, packet) in updates {
-            for (&viewer_id, viewer) in &self.players {
-                if viewer_id != actor_id && viewer.seen.contains(&entity_id) {
-                    viewer.handle.send(Outgoing::Shared(Arc::clone(&packet)));
-                }
-            }
+            self.send_about(actor_id, entity_id, &packet, false);
         }
     }
 }
@@ -314,43 +427,114 @@ impl Game {
 mod tests {
     use super::*;
 
+    const ALL: PlayerEntityData = PlayerEntityData {
+        flags: FLAG_CROUCHING,
+        pose: POSE_CROUCHING,
+        health: 15.0,
+        main_hand: 0,
+        skin_parts: 0x05,
+    };
+
     #[test]
-    fn sneak_skin_and_swing_packets_match_official_26_3_bytes() {
-        // Measured on official 26.3 for entity_id = 6067 (varint b3 2f):
-        // skin=0x35, main_hand=0 -> b32f 0f 2a 00 10 00 35 ff
+    fn entity_data_sends_only_changed_entries_in_index_order() {
+        // Official 26.3, entity 1: join (health 20, skins 0x7f).
+        let joined = PlayerEntityData {
+            health: 20.0,
+            skin_parts: 0x7f,
+            ..PlayerEntityData::DEFAULTS
+        };
         assert_eq!(
-            skin_metadata_packet(6067, 0, 0x35).body,
-            vec![0xb3, 0x2f, 0x0f, 0x2a, 0x00, 0x10, 0x00, 0x35, 0xff]
+            joined
+                .changes_from(&PlayerEntityData::DEFAULTS, 1)
+                .expect("join")
+                .body,
+            [
+                0x01, 0x09, 0x03, 0x41, 0xa0, 0x00, 0x00, 0x10, 0x00, 0x7f, 0xff
+            ]
         );
-        // sneak ON -> index 0 = 0x02, index 6 = pose 5
+        // Sneaking: the flag alone, then the pose alone a tick later.
+        let flag = PlayerEntityData {
+            flags: FLAG_CROUCHING,
+            ..joined
+        };
         assert_eq!(
-            sneak_metadata_packet(6067, true).body,
-            vec![0xb3, 0x2f, 0x00, 0x00, 0x02, 0x06, 0x14, 0x05, 0xff]
+            flag.changes_from(&joined, 1).expect("flag").body,
+            [0x01, 0x00, 0x00, 0x02, 0xff]
         );
-        // sneak OFF -> index 0 = 0x00, index 6 = pose 0
+        let pose = PlayerEntityData {
+            pose: POSE_CROUCHING,
+            ..flag
+        };
         assert_eq!(
-            sneak_metadata_packet(6067, false).body,
-            vec![0xb3, 0x2f, 0x00, 0x00, 0x00, 0x06, 0x14, 0x00, 0xff]
+            pose.changes_from(&flag, 1).expect("pose").body,
+            [0x01, 0x06, 0x14, 0x05, 0xff]
         );
-        // swing mainhand (eid=6128 = f0 2f) -> f02f 00 01 06
+        // Left arm and skins 0x05 in one Client Information: both entries.
+        let info = PlayerEntityData {
+            main_hand: 0,
+            skin_parts: 0x05,
+            ..joined
+        };
         assert_eq!(
-            swing_animation_packet(6128, 0).body,
-            vec![0xf0, 0x2f, 0x00, 0x01, 0x06]
+            info.changes_from(&joined, 1).expect("info").body,
+            [0x01, 0x0f, 0x2a, 0x00, 0x10, 0x00, 0x05, 0xff]
         );
-        // swing offhand (eid=6150 = 86 30) -> 8630 01 01 06
+        // Damage to 17: the health entry alone.
+        let hurt = PlayerEntityData {
+            health: 17.0,
+            ..joined
+        };
         assert_eq!(
-            swing_animation_packet(6150, 1).body,
-            vec![0x86, 0x30, 0x01, 0x01, 0x06]
+            hurt.changes_from(&joined, 1).expect("hurt").body,
+            [0x01, 0x09, 0x03, 0x41, 0x88, 0x00, 0x00, 0xff]
+        );
+        assert!(joined.changes_from(&joined, 1).is_none());
+        // Every entry differing: all five, in index order.
+        assert_eq!(
+            ALL.changes_from(&PlayerEntityData::DEFAULTS, 1)
+                .expect("all")
+                .body,
+            [
+                0x01, 0x00, 0x00, 0x02, 0x06, 0x14, 0x05, 0x09, 0x03, 0x41, 0x70, 0x00, 0x00, 0x0f,
+                0x2a, 0x00, 0x10, 0x00, 0x05, 0xff
+            ]
         );
     }
 
     #[test]
-    fn set_equipment_empty_slot_matches_official_26_3_bytes() {
+    fn swing_packets_carry_the_items_animation() {
+        // Official 26.3 for entity 1: empty hand, then a wooden spear.
+        assert_eq!(
+            swing_animation_packet(1, Hand::Main, SwingAnimation::DEFAULT).body,
+            [0x01, 0x00, 0x01, 0x06]
+        );
+        let spear = SwingAnimation {
+            kind: 2,
+            duration: 13,
+        };
+        assert_eq!(
+            swing_animation_packet(1, Hand::Main, spear).body,
+            [0x01, 0x00, 0x02, 0x0d]
+        );
+        assert_eq!(
+            swing_animation_packet(1, Hand::Off, SwingAnimation::DEFAULT).body,
+            [0x01, 0x01, 0x01, 0x06]
+        );
+        assert_eq!(Hand::from_protocol(2), None);
+    }
+
+    #[test]
+    fn set_equipment_matches_official_26_3_bytes() {
         let ids = ProtocolIds::default();
-        let dyn_ids = DynamicRegistryIds::default();
-        // Measured on official 26.3 for eid=6107 (db 2f), mainhand cleared -> db2f 00 00
-        let pkt = set_equipment_packet(6107, &[(0, None)], &ids, &dyn_ids).expect("pkt");
-        assert_eq!(pkt.id, clientbound::SET_EQUIPMENT);
-        assert_eq!(pkt.body, vec![0xdb, 0x2f, 0x00, 0x00]);
+        let dynamic = DynamicRegistryIds::default();
+        // Official 26.3, entity 1: main hand cleared -> 01 00 00.
+        let packet = set_equipment_packet(1, &[(0, None)], &ids, &dynamic).expect("packet");
+        assert_eq!(packet.id, clientbound::SET_EQUIPMENT);
+        assert_eq!(packet.body, [0x01, 0x00, 0x00]);
+        // Two slots: the first carries the continue bit.
+        let packet =
+            set_equipment_packet(1, &[(0, None), (5, None)], &ids, &dynamic).expect("packet");
+        assert_eq!(packet.body, [0x01, 0x80, 0x00, 0x05, 0x00]);
+        assert!(set_equipment_packet(1, &[], &ids, &dynamic).is_none());
     }
 }
