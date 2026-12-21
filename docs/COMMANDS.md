@@ -20,6 +20,8 @@ on minecraft.wiki.
 | `tp`, `teleport` | 2 | a location or a player, optionally targets first | Teleports; `~` is relative to the sender, `^` is refused, the console needs absolute coordinates |
 | `give` | 2 | targets, an item and optionally a count (1 to 6,400) | Adds stacks of the item's vanilla stack size; what does not fit is reported, not dropped |
 | `time` | 2 | `set` (ticks, `d`/`s`/`t` units, or `day`, `noon`, `night`, `midnight`), `add`, `query daytime`/`gametime`/`day` | Changes or reports the day clock; every client is updated |
+| `difficulty` | 2 | optionally `peaceful`, `easy`, `normal` or `hard` | Changes or reports the difficulty |
+| `summon` | 2 | an entity and optionally a position | Creates an animal or a monster of a kind RustMC has |
 | `kick` | 3 | a target and optionally a reason | Disconnects the player |
 | `op`, `deop` | 3 | a player name | Grants or removes operator level 4 and saves `ops.json` |
 | `stop` | 4 | none | Saves and shuts the server down |

@@ -83,9 +83,11 @@ the default preset merely because its client version matches.
 
 ## Vanilla 26.3 rule data root
 
-The loaders for crafting and cooking recipes, fuels, enchantment definitions,
-item components, tool rules, block and entity loot tables and protocol ids read
-Java 26.3 data and reports at runtime from a directory the operator prepares.
+The loaders for crafting and cooking recipes, fuels, item components, tool
+rules, block loot tables and protocol ids read Java 26.3 data and reports at
+runtime from a directory the operator prepares. A loader for enchantment
+definitions exists, but the server does not use it yet, and what animals and
+monsters drop is still written in the code.
 Stonecutting and smithing recipes are skipped, and there are no rules yet for
 anvils, grindstones, brewing or the enchanting table.
 
