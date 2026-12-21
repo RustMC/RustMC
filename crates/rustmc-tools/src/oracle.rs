@@ -2,6 +2,8 @@
 //! oracle slice (docs/research/vanilla-worldgen-feasibility.md). Reads only
 //! chunk data the owner's own licensed client generated; compares against
 //! RustMC's current generator and reports exact-match percentages.
+//!
+//! Why: the numbers on the parity page come from here.
 
 use rustmc_server::vanilla::aquifer::Substance;
 use rustmc_server::vanilla::generator::VanillaGenerator;

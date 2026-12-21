@@ -3,7 +3,7 @@
 //! Why: the server saves chunks and players in the format vanilla tools and
 //! servers use, and the measurement tools read vanilla saves with the same
 //! code.
-//! Done: NBT reading and writing, region reading. Not done: see submodules.
+//! Done: NBT reading and writing, region reading.
 
 pub mod chunk;
 pub mod container_journal;

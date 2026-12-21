@@ -1,4 +1,6 @@
 //! Unit tests for `protocol::ids`.
+//!
+//! Why: a damaged data file should be named, not guessed around.
 
 use super::*;
 

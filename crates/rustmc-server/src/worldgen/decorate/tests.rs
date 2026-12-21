@@ -1,4 +1,7 @@
 //! Unit tests for the decoration, over a small synthetic block registry.
+//!
+//! Why: the building blocks of features are tested without the official data,
+//! so CI can run them.
 
 use serde_json::{Value, json};
 

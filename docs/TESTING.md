@@ -15,8 +15,8 @@ Minecraft installation.
 | Program tests | `crates/rustmc-server/tests/cli.rs` | The built program: options, configuration errors, exit codes, first start |
 | Tool tests | `crates/rustmc-tools` | The comparison and preparation tools |
 
-The server tests use a small terrain generator that exists only in test
-builds. A released server always generates the vanilla Overworld.
+The server tests stand on a small flat world that exists only in test builds. A
+released server always generates the vanilla Overworld.
 
 CI runs them on Linux, Windows and macOS. Slow runners set
 `RUSTMC_TEST_TIME_SCALE`, which stretches the time limits of the server tests.

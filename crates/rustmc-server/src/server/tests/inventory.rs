@@ -1,4 +1,6 @@
 //! What a player owns and how they are, across a restart of the server.
+//!
+//! Why: losing items at a restart is the worst thing a server can do.
 
 use super::*;
 use crate::item::ItemStack;

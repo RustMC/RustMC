@@ -2,6 +2,8 @@
 //! early-finish refusal, Block Destroy Stage cracks for onlookers, harvest
 //! drop gating, tool durability wear, Entity Event 47 item break, and
 //! unbreakable blocks.
+//!
+//! Why: the server decides whether a block breaks, whatever the client says.
 
 use super::*;
 use crate::item::ItemStack;

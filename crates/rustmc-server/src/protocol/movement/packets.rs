@@ -1,5 +1,8 @@
 //! Serverbound movement packet codecs (position, rotation, status,
 //! teleport confirmation).
+//!
+//! Why: reads each of the movement packets a client chooses between, depending
+//! on what changed.
 
 use super::*;
 

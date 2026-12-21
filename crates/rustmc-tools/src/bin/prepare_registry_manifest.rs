@@ -1,5 +1,8 @@
 //! Prepare the registry manifest (identifiers and tags) that a `server.toml`
 //! setup needs, from the official 26.3 server archive.
+//!
+//! Why: the lists are Mojang's data, so every operator makes them from their
+//! own download.
 use serde_json::Value;
 use std::{
     error::Error,

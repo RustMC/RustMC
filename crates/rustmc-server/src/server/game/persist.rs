@@ -6,8 +6,9 @@
 //! Done: startup replay of the journal onto saved or generated columns,
 //! followed by a save; saving changed columns, every player and the level;
 //! the journal is emptied only after a save fully succeeded and while no
-//! damaged column holds edits only it records; per-tick journal sync. Not done: saving off the game thread (a save of many changed
-//! columns pauses the tick it runs in).
+//! damaged column holds edits only it records; per-tick journal sync.
+//! TODO: saving off the game thread (a save of many changed columns pauses the
+//! tick it runs in).
 
 use std::collections::BTreeSet;
 use std::sync::mpsc::Receiver;

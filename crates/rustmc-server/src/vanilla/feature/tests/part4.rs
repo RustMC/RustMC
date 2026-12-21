@@ -1,4 +1,6 @@
 //! Unit tests, part 4 of 5.
+//!
+//! Why: springs, disks and plants each have rules of their own.
 
 use super::*;
 

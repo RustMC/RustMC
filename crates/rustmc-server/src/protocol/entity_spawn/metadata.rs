@@ -1,4 +1,9 @@
 //! Entity metadata values and the Set Entity Data packet codec.
+//!
+//! Why: what an entity looks like (sneaking, a baby, on fire) is sent as
+//! numbered values.
+//! TODO: only tests use this; the game writes its entity values itself. Use one
+//! of the two (<https://github.com/RustMC/RustMC/issues/232>).
 
 use super::*;
 

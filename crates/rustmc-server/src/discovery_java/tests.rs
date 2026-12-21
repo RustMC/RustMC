@@ -1,4 +1,7 @@
 //! Unit tests for the block action packets in `discovery_java::actions`.
+//!
+//! Why: a wrong bit in a position would change another block than the player
+//! meant.
 
 use super::*;
 

@@ -1,5 +1,8 @@
 //! Protocol numeric ID lookups for Java Edition 26.3 (protocol 777).
 //!
+//! Why: packets carry numbers for items and enchantments, and saved files carry
+//! names; the numbers belong to Mojang's data and are read from it.
+//!
 //! Static built-in registries (`minecraft:item`, `minecraft:data_component_type`,
 //! `minecraft:potion`, `minecraft:mob_effect`) are loaded from the official
 //! server's `reports/registries.json`.

@@ -1,4 +1,6 @@
 //! Unit tests for `storage::players`.
+//!
+//! Why: a player brought from the official server should lose nothing.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};

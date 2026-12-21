@@ -14,9 +14,8 @@
 //! `wet_sponge` + `bucket` -> `water_bucket`, `lit` block state, autonomous
 //! ticking with no viewers, breaking drops, crash-safe journaling, and
 //! official 26.3 NBT persistence.
-//! Not done: awarding stored `RecipesUsed` experience when taking output
-//! (tracked for later), furnace recipe book tab auto-fill, ambient crackle
-//! sound.
+//! TODO: awarding stored `RecipesUsed` experience when taking output (tracked
+//! for later), furnace recipe book tab auto-fill, ambient crackle sound.
 //!
 //! Sources: minecraft.wiki `Java Edition protocol/Packets` (Open Screen, Set
 //! Container Data, Set Container Content, Set Container Slot); menu ids,

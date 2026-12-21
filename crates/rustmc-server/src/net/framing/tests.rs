@@ -1,4 +1,6 @@
 //! Unit tests for `net::framing`.
+//!
+//! Why: broken and oversized packets are what an attacker sends first.
 
 use super::*;
 

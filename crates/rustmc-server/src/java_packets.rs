@@ -1,5 +1,8 @@
 //! Java Edition 26.3 (protocol 777) packet identifiers used by RustMC.
 //!
+//! Why: the numbers change with every Minecraft version; in one place they can
+//! be checked against the official report by one test.
+//!
 //! Every value comes from the packet report produced by the official 26.3
 //! server's data generator (`java -DbundlerMainClass=net.minecraft.data.Main
 //! -jar server.jar --reports`), recorded in `docs/PROVENANCE.md`. The report

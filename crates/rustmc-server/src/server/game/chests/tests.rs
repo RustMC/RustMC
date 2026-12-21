@@ -1,4 +1,6 @@
 //! Unit tests for `server::game::chests`.
+//!
+//! Why: the two halves of a double chest must always find each other.
 
 use super::*;
 use crate::vanilla::feature::BlockTags;

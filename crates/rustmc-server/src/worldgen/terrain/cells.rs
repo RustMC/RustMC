@@ -4,7 +4,7 @@
 //! interpolates between them, so bounds over the corners tell whether a whole
 //! cell is solid or empty without looking at its blocks.
 //! Done: corner values shared with neighbouring chunks, bounds and block
-//! values of every formula the Overworld uses. Not done: nothing known.
+//! values of every formula the Overworld uses.
 //!
 //! Sources: minecraft.wiki `Density function`; the official world generation
 //! data; checked against `crate::vanilla::generator`.

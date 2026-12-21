@@ -1,5 +1,8 @@
 //! Block positions and the block action packets:
 //! Player Action, Use Item On and Block Changed Ack.
+//!
+//! Why: these are the packets with which a player changes the world, so every
+//! field is checked before the game sees it.
 
 use super::*;
 

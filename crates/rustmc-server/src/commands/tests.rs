@@ -1,4 +1,6 @@
 //! Unit tests for `commands`: parsing of coordinates, selectors and arguments.
+//!
+//! Why: commands are typed by people, so odd input is normal.
 
 use super::*;
 

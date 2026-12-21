@@ -5,7 +5,7 @@
 //! the game loop only says "load", "save" and "remember".
 //! Done: column load and save grouped by region; the seed and clocks in
 //! `level.dat`. Player files are in `players`.
-//! Not done: other dimensions.
+//! TODO: other dimensions.
 //!
 //! Layout (observed in a 26.3 save, see docs/PROVENANCE.md):
 //! `dimensions/minecraft/overworld/region/r.X.Z.mca` and

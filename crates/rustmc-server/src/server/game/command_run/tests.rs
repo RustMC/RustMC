@@ -1,5 +1,7 @@
 //! Commands about players who are away, in online mode: the account is looked
 //! up first, and nothing changes unless it was found.
+//!
+//! Why: banning or promoting the wrong account cannot be made good.
 
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, sync_channel};

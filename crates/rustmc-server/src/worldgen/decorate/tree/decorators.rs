@@ -4,10 +4,11 @@
 //! tree and need its list of logs and leaves.
 //! Done: beehive, leave vine, trunk vine, cocoa, alter ground, attached to
 //! leaves, attached to logs, place on ground, shelf mushroom, pale moss and
-//! creaking heart. Not done: bees inside the nests (they are block entity
-//! data); unknown decorators are skipped. The official data gives the shelf
-//! mushroom only a chance: here each log draws it once for one random side,
-//! which matches how many pictures of poplars show.
+//! creaking heart.
+//! TODO: bees inside the nests (they are block entity data); unknown decorators
+//! are skipped. The official data gives the shelf mushroom only a chance: here
+//! each log draws it once for one random side, which matches how many pictures
+//! of poplars show.
 //!
 //! Sources: the official 26.3 tree features; minecraft.wiki `Tree
 //! definition`, `Bee Nest`, `Cocoa Beans`, `Pale Garden`, `Shelf Mushroom`.

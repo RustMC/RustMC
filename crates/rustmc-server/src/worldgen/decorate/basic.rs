@@ -3,7 +3,8 @@
 //! Why: grass, flowers, sugar cane, kelp, sand and clay patches and water
 //! springs are all made of these few shapes.
 //! Done: `simple_block`, `disk`, `spring_feature`, `block_column` and
-//! `block_blob`. Not done: scheduled ticks after placing.
+//! `block_blob`.
+//! TODO: scheduled ticks after placing.
 //!
 //! Sources: minecraft.wiki `Disk (feature)`, `Spring (feature)`, `Cave Vines
 //! (feature)`, `Forest Rock`; the older `vanilla::feature` engine.

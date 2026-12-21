@@ -1,5 +1,8 @@
 //! Bounded Bedrock unconnected discovery and offline RakNet handshake guard.
 //!
+//! Why: Bedrock players are to join the same world without a plugin or proxy,
+//! and this is the first step of their connection.
+//!
 //! Validates offline discovery pings, RakNet Open Connection Requests (1 and 2),
 //! and version compatibility. Connected frame sets (0x80..=0x8f) and subsequent
 //! game sessions are rejected at this offline boundary.

@@ -7,7 +7,7 @@
 //! trig matching Java 26.3 diagonal tie-breaking), 16-way standing rotation,
 //! standing/wall variant switching, single-block support checks, and all
 //! Part 1 state properties.
-//! Not done: snow layer stacking, candle/pickle/petal stacking, hanging-sign
+//! TODO: snow layer stacking, candle/pickle/petal stacking, hanging-sign
 //! `attached` under narrow ceilings, and redstone wire neighbour shapes.
 //!
 //! Sources: measured against the official 26.3 server (docs/PROVENANCE.md,

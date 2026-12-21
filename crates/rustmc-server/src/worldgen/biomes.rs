@@ -6,7 +6,7 @@
 //! per interval answers a whole column.
 //! Done: exact nearest rows with ties to the earlier row, whole columns at a
 //! time, and the blurred block-level lookup the game uses for surface blocks
-//! and features. Not done: nothing known.
+//! and features.
 //!
 //! Sources: minecraft.wiki `Biome` and `World generation` (fitness is the sum
 //! of squared distances to a row's intervals plus its squared offset; biome

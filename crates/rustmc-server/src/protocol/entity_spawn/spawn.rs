@@ -1,4 +1,6 @@
 //! Spawn Entity and Remove Entities packet codecs.
+//!
+//! Why: a client shows an entity only between these two packets.
 
 use super::velocity::{put_velocity, read_velocity};
 use super::*;

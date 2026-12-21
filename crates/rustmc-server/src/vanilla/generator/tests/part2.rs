@@ -1,4 +1,6 @@
 //! Unit tests, part 2 of 3.
+//!
+//! Why: remembered values must equal freshly computed ones.
 
 use super::*;
 

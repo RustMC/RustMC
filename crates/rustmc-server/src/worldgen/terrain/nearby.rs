@@ -2,7 +2,7 @@
 //!
 //! Why: surface rules ask for the biome of individual blocks, which comes
 //! from one of eight cells around them; most of the time all eight agree.
-//! Done: the chunk and its margin. Not done: nothing known.
+//! Done: the chunk and its margin.
 //!
 //! Sources: minecraft.wiki `Biome` (biome blending); see [`Blur`].
 

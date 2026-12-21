@@ -1,5 +1,8 @@
 //! Block-identity comparison: cave context, per-block reports, coverage
 //! accounting and the scored-source label.
+//!
+//! Why: a match rate needs the places that could not be compared next to it, or
+//! it says too much.
 
 use super::*;
 

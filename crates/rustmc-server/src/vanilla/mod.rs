@@ -1,5 +1,9 @@
 //! Data-driven vanilla-style terrain generation, implemented independently.
 //!
+//! Why: RustMC's worlds should look like the official ones. The server's fast
+//! engine, `worldgen`, takes its data, noise, random numbers and tags from here
+//! and is tested against the plain generator here.
+//!
 //! Numeric semantics of the noise core were established under the ADR-0014
 //! (as amended) knowledge-consultation policy by observing vanilla 26.3
 //! runtime behavior; the parity vectors asserted in tests are recorded as

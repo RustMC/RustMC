@@ -1,6 +1,9 @@
 //! Reading block loot tables, the predicates they reference and the item
 //! tags their tool tests name, from the official data directory.
 //!
+//! Why: mistakes in the data should stop the start with a file name, not show
+//! up as missing drops in play.
+//!
 //! Anything the evaluator would not handle exactly (an unknown entry,
 //! condition or modifier type, weighted or multi-entry pools) is a load
 //! error naming the file, never a silent approximation.

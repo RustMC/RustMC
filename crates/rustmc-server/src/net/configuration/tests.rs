@@ -1,4 +1,6 @@
 //! Unit tests for `net::configuration`.
+//!
+//! Why: a client that is told the wrong thing here never gets into the world.
 
 use super::*;
 

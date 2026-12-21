@@ -5,7 +5,8 @@
 //! height band; testing a block is a bit read.
 //! Done: the vein shape, the anchor test, air exposure and every rule test of
 //! the Overworld ores, bit for bit as the older `vanilla::feature` engine
-//! places them. Not done: `random_block_match`, which only structures use.
+//! places them.
+//! TODO: `random_block_match`, which only structures use.
 //!
 //! Sources: minecraft.wiki `Ore (feature)`, `Ore`; docs/PROVENANCE.md for the
 //! order of draws.

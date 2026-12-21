@@ -53,6 +53,7 @@ underscores (`online-mode` becomes `online_mode`).
 | `registry_table` | required | Block-state and biome id table prepared from the official reports. |
 | `registries_report` | required | The official `reports/registries.json` (item and entity ids). |
 | `item_components` | `minecraft/components/item` beside `registries_report` | The official per-item component reports; stack sizes come from here. |
+| `loot_data` | the `data` directory next to the reports | The official `data` directory with the loot tables; without them, broken blocks drop nothing. |
 | `bind_address` | `0.0.0.0` | Address to listen on. |
 | `port` | `25565` | TCP port; `0` picks a free one. |
 | `online_mode` | `true` | Verify players with the session server; `false` gives offline UUIDs. |
@@ -61,6 +62,7 @@ underscores (`online-mode` becomes `online_mode`).
 | `network_compression_threshold` | `256` | Packet size from which packets are compressed; a negative value disables compression. |
 | `view_distance` | `10` | Chunks around each player, 2 to 32; a client asking for less gets less. |
 | `game_mode` | `survival` | Game mode of new players: `survival`, `creative`, `adventure` or `spectator`. |
+| `difficulty` | `easy` | `peaceful`, `easy`, `normal` or `hard`. |
 | `worldgen_data` | the directory above `registries_report`'s | Where the generator finds `data/`, `reports/blocks.json` and the biome table. |
 | `seed` | `0` | Seed of a new world; a saved world keeps its own. |
 | `world_dir` | `world` | Directory of the saved world, in the 26.3 Anvil layout. |

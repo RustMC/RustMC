@@ -1,5 +1,8 @@
 //! Placement modifiers and placed features: where a configured feature
 //! is attempted inside a chunk.
+//!
+//! Why: how often and how high a feature is tried is what makes ores rare and
+//! grass common.
 
 use super::*;
 

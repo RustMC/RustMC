@@ -3,7 +3,7 @@
 //! Why: every stage reads and writes whole columns and sections, so one
 //! contiguous array in packet order beats any per-block structure.
 //! Done: terrain storage with the two heightmaps decoration starts from.
-//! Not done: dimensions other than the Overworld's 384 blocks from y -64.
+//! TODO: dimensions other than the Overworld's 384 blocks from y -64.
 
 use super::blocks::{AIR, State};
 

@@ -2,6 +2,9 @@
 //! reader of `level.dat` plus `data/minecraft/world_gen_settings.dat`, shared
 //! by the `inspect_vanilla_save` and `vanilla_oracle` tools.
 //!
+//! Why: two tools need the same facts, and reading them in one place keeps them
+//! from disagreeing.
+//!
 //! Only aggregate public facts (version name, world seed, overworld generator
 //! ids, enabled data packs, spawn position) are decoded and printed; no save
 //! content is copied into the repository. Format facts are documented at

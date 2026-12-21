@@ -2,6 +2,9 @@
 //! Format: publicly documented at <https://minecraft.wiki/w/Region_file_format>.
 //! Only chunk streams the user's own client produced are ever read; no Mojang
 //! data ships with RustMC.
+//!
+//! Why: the tools compare RustMC with worlds made by the official game. The
+//! server's own worlds go through `region_file`.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

@@ -1,4 +1,6 @@
 //! Unit tests for `storage::world_files`.
+//!
+//! Why: saving and loading must give the same world back.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 

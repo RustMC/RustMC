@@ -1,4 +1,7 @@
 //! Block-family census of save and generated chunks.
+//!
+//! Why: ores and plants can be right in number while they stand elsewhere, and
+//! counting shows that.
 
 use super::*;
 

@@ -1,6 +1,8 @@
 //! End-to-end loopback tests for XP orbs (`minecraft:experience_orb`) and
 //! `Set Experience` (packet `105`): spawning orbs on animal kills, exact 26.3
 //! orb metadata, orb pickup & experience bar gain, and restart persistence.
+//!
+//! Why: experience has to survive a restart like items do.
 
 use super::*;
 use crate::net::identity::uuid_text;

@@ -1,4 +1,7 @@
 //! Unit tests for `server::join`.
+//!
+//! Why: this packet puts the player in the world, and one wrong field
+//! disconnects them.
 
 use super::*;
 use crate::java_wire::{read_string, read_varint};

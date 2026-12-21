@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Documentation: the sources are split into one page per topic, and the README, guides and status pages describe the server as it is now.
 - Removed the last code of the early terrain that was not vanilla, with the old item and physics code nothing used. Tests stand on a small flat world.
 - Falling blocks come to rest on every block at the height of the official server, measured for all 35,723 block states. Before, flower pots, heads, lanterns, cactus and others were wrong.
 - The server does not start when the official block tags are missing, instead of guessing which blocks water washes away.
@@ -14,7 +15,7 @@
 - Removed the `terrain` setting and the simple hill generator: new worlds are always the vanilla Overworld. A `server.toml` that still sets `terrain` gets a clear error asking to delete the line.
 - Removed the `load_test` bots from `rustmc-tools`; they were a local benchmarking tool.
 - Worlds made with the old `terrain = "simple"` setting should be started fresh (a new `world_dir`): new chunks are vanilla and would not match the old ones.
-- Removed the early read-only terrain preview: `--run` with a `[listener]` table (the loopback discovery listener and its Java preview session), the `prepare_preview_cache` tool and the packet cache. `--run` now always starts the server and needs a `[server]` table; an old `[listener]` table is refused with a clear message. RustMC is server software like Paper and Folia, so the binary only runs the real server.
+- Removed the early read-only terrain preview: `--run` with a `[listener]` table (the loopback discovery listener and its Java preview session), the `prepare_preview_cache` tool and the packet cache. `--run` now always starts the server and needs a `[server]` table; an old `[listener]` table is refused with a clear message.
 - Renamed the tool `prepare_preview_registry` to `prepare_registry_manifest`, which is what it makes.
 - Removed `log_level` from `server.toml`: it was required but never had an effect. A file that still has it works and prints a notice.
 - An error before the port opens now exits with `4`, as documented, and a busy port is named in the message.
@@ -24,7 +25,6 @@
 ## 0.2.0 for Minecraft Java 26.3 (18 December 2026)
 
 Blocks you can use: crafting, chests and furnaces, and blocks placed the way you face.
-
 
 - Blocks are placed the way you face and click: logs, stairs, slabs, trapdoors, buttons, signs, torches on walls and the rest. Doors, beds and tall plants get both halves, and breaking one removes the other. Grass and similar plants are replaced.
 - Doors, trapdoors and fence gates open and close, levers switch, and buttons press and release, with the sounds of the official server. Sneaking with something in the hand places it instead.

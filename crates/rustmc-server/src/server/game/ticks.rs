@@ -9,7 +9,7 @@
 //! per-tick work limit (65,536 per queue), loaded-chunk guard, chunk NBT
 //! save/load/unload synchronization, neighbor scheduling from `set_block`,
 //! fluid tick execution, and falling-block tick execution.
-//! Not done: redstone, crops and other scheduled-tick blocks.
+//! TODO: redstone, crops and other blocks that act on scheduled ticks.
 //!
 //! Sources: minecraft.wiki `Tick#Scheduled tick` (ordering by trigger tick,
 //! priority and insertion order; 65,536 ticks per game tick limit; separate

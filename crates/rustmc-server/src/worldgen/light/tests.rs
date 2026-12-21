@@ -1,6 +1,9 @@
 //! The flood against a plain queue-based reference, against light measured on
 //! the official server, and speed measurements.
 //!
+//! Why: the fast flood has to give the light of a plain one that is easy to
+//! check.
+//!
 //! The reference uses the same block shapes as the flood, so it only proves the
 //! fast flood right. That the shapes are vanilla's is what the comparison with
 //! `testdata/official_26_3_partial_light.json` shows.

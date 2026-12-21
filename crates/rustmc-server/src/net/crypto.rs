@@ -7,7 +7,7 @@
 //!
 //! Done: 1024-bit key generation, DER public key, PKCS#1 v1.5 decryption,
 //! continuous AES-128/CFB8 in both directions, the signed SHA-1 hex digest.
-//! Not done: key rotation (one key per server run, as vanilla does).
+//! TODO: key rotation (one key per server run, as vanilla does).
 //!
 //! Source: minecraft.wiki `Java Edition protocol/Encryption` — "The server
 //! generates a 1024-bit RSA keypair on startup", the public key is "encoded in

@@ -1,5 +1,7 @@
 //! End-to-end loopback tests for hostile monsters (zombie, skeleton + bow/arrows,
 //! spider, creeper + fuse/EXPLODE), `/difficulty peaceful` despawning, and PvP melee.
+//!
+//! Why: fighting needs a monster, a player and their clients together.
 
 use super::*;
 use crate::net::identity::uuid_text;

@@ -4,8 +4,8 @@
 //!
 //! Why: the client shows the world only after this exact sequence; one typed
 //! builder keeps every field named instead of scattered byte literals.
-//! Done: survival and creative joins in the overworld. Not done: other
-//! dimensions, death locations, hardcore.
+//! Done: survival and creative joins in the overworld.
+//! TODO: other dimensions, death locations, hardcore.
 //!
 //! Field order follows the Login (play) layout sent to real 26.3 clients (`docs/PROVENANCE.md`), with names from minecraft.wiki
 //! `Java Edition protocol/Packets` (Login (play), Player Abilities, Set Center

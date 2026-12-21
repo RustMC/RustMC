@@ -7,9 +7,10 @@
 //! waits for a neighbour's decoration, nothing is decorated twice and the
 //! result does not depend on the order chunks are asked for.
 //! Done: reads and writes over the 3x3, live heightmaps, biome lookup, the
-//! write record and merging it. Not done: features of two neighbouring
-//! chunks cannot see each other, so overlapping ones resolve by the merge
-//! rule (logs win, then the chunk's own blocks).
+//! write record and merging it.
+//! TODO: features of two neighbouring chunks cannot see each other, so
+//! overlapping ones resolve by the merge rule (logs win, then the chunk's own
+//! blocks).
 
 use super::blocks::{AIR, BlockTable, State, StateSet};
 use super::chunk::{

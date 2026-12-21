@@ -5,7 +5,6 @@
 //! fixed points, and every later byte must pass through both layers in order.
 //! Done: incremental decoding of partial reads, retroactive decryption of
 //! bytes that arrived with the frame that enabled encryption, bounded buffers.
-//! Not done: nothing known.
 //!
 //! Source: minecraft.wiki `Java Edition protocol/Packets` ("Packet format",
 //! "With compression") and `Java Edition protocol/Encryption` ("everything is

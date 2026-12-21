@@ -1,4 +1,7 @@
 //! Checks that every dependency in Cargo.lock has a reviewed, compatible license; run by CI.
+//!
+//! Why: RustMC is given away as a program, which every library in it has to
+//! allow.
 
 use rustmc_tools::{REVIEWED, review_packages};
 use serde_json::Value;

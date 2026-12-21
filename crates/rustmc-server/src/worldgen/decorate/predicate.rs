@@ -3,9 +3,10 @@
 //! Why: "is this air", "is the block below podzol", "would a birch sapling
 //! live here" run for nearly every attempt, so each question is compiled to a
 //! state set or a flag read.
-//! Done: the predicates the Overworld uses. Not done: `unobstructed` always
-//! holds, because there are no entities during generation; sturdy faces and
-//! solidity use RustMC's block classes instead of exact shapes.
+//! Done: the predicates the Overworld uses.
+//! TODO: `unobstructed` always holds, because there are no entities during
+//! generation; sturdy faces and solidity use RustMC's block classes instead of
+//! exact shapes.
 //!
 //! Sources: the official 26.3 data files; minecraft.wiki `Block predicate`.
 

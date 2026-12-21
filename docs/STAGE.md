@@ -43,6 +43,7 @@ next version" are in the development branch but in no release yet.
 - [ ] Fences, walls, panes and stair corners that connect
 - [x] Chests, barrels, the crafting table and furnaces, saved in official chunks
 - [x] Water and lava flowing, sand and gravel falling (in the next version)
+- [ ] Writing on signs: they can be placed, but stay empty
 - [ ] Redstone, crops and growing trees
 
 ## Survival
@@ -52,7 +53,7 @@ next version" are in the development branch but in no release yet.
 - [x] The whole inventory, armor slots, off hand and throwing items
 - [x] Faster and slower tools that wear out (in the next version)
 - [x] Crafting in the 2x2 grid of the inventory and at a 3x3 crafting table, with the recipe book
-- [x] Furnaces, smokers and blast furnaces (smelting, fuel, progress, autonomous ticking and saving)
+- [x] Furnaces, smokers and blast furnaces that keep smelting while nobody looks
 - [x] Hunger, eating and experience (in the next version)
 - [x] Cows, pigs, sheep and chickens; zombies, skeletons, spiders and creepers, and fighting them (in the next version)
 - [ ] Enchanting, brewing, sleeping in beds and status effects

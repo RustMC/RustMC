@@ -6,7 +6,7 @@
 //! rather than fixed input-to-output tables.
 //! Done: `crafting_dye`, `crafting_imbue` (`tipped_arrow`), `repair_item`,
 //! `firework_star`, `firework_star_fade`, `firework_rocket`, and `book_cloning`.
-//! Not done: `banner_duplicate`, `shield_decoration`, `map_extending`, and
+//! TODO: `banner_duplicate`, `shield_decoration`, `map_extending`, and
 //! `decorated_pot`.
 //!
 //! Sources: Mojang's generated 26.3 recipe descriptors (`data/minecraft/recipe/`)

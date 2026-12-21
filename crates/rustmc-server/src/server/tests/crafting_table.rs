@@ -1,5 +1,7 @@
 //! End-to-end tests of the 3x3 crafting table window and recipe book over real
 //! loopback connections.
+//!
+//! Why: items in the grid must come back whichever way the window closes.
 
 use super::*;
 use crate::discovery_java::actions::{

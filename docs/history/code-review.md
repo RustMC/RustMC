@@ -1,5 +1,9 @@
 # Codebase review (Phase 0, 21 November 2026)
 
+> **Historical.** This describes the code of November 2026. Many files named here
+> have moved or are gone; [ARCHITECTURE.md](../ARCHITECTURE.md) describes the
+> server as it is.
+
 Purpose: map every module of the workspace, state whether a live server run
 reaches it, and record what Phase 0 does with it, so that later phases start
 from code that is either wired into play or deliberately kept for a named

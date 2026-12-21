@@ -1,5 +1,7 @@
 //! Record the commit the server is built from, for `--version` and
 //! `/version`.
+//!
+//! Why: a bug report is only useful when it names the exact code that ran.
 
 use std::process::Command;
 

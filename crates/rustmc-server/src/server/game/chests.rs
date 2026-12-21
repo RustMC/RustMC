@@ -12,8 +12,8 @@
 //! chest/barrel sounds, solid-block-above check for chests, breaking drops,
 //! distance/death/disconnect auto-close, crash-safe container journal and
 //! `block_entities` persistence with `kept` unread items.
-//! Not done: trapped chest redstone signal, loot tables rolled on first open,
-//! ender chests, custom container titles on `Open Screen` (default vanilla
+//! TODO: trapped chest redstone signal, loot tables rolled on first open, ender
+//! chests, custom container titles on `Open Screen` (default vanilla
 //! translation keys are sent).
 //!
 //! Sources: minecraft.wiki `Java Edition protocol/Packets` (Open Screen, Close

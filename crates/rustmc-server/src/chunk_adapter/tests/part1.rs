@@ -1,4 +1,7 @@
 //! Unit tests, part 1 of 2.
+//!
+//! Why: negative coordinates and the ends of the world are where positions go
+//! wrong.
 
 use super::*;
 

@@ -1,5 +1,7 @@
 //! End-to-end tests of switchable blocks (doors, trapdoors, fence gates,
 //! levers and buttons) over real loopback connections with two players.
+//!
+//! Why: both players must see the same door open.
 
 use super::*;
 use crate::discovery_java::actions::{UseItemOn, encode_use_item_on};

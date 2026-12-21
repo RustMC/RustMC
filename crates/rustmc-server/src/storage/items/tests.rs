@@ -1,5 +1,7 @@
 //! Unit tests for `storage::items`. The tags are those the official 26.3
 //! server wrote for the same items.
+//!
+//! Why: an item saved incompletely loses its name or enchantments for good.
 
 use super::*;
 

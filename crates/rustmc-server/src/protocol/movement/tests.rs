@@ -1,4 +1,6 @@
 //! Unit tests for `protocol::movement`.
+//!
+//! Why: "not a number" and huge positions must never reach the world.
 
 use super::*;
 

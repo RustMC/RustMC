@@ -3,9 +3,9 @@
 //! Why: the trunk gives every species its silhouette, from the straight
 //! birch to the forked acacia.
 //! Done: straight, fancy, forking, giant, mega jungle, dark oak, cherry,
-//! bending, upwards branching and poplar trunks. Not done: nothing the
-//! Overworld uses is missing. The poplar is rebuilt from pictures and the
-//! sizes the wiki lists; its branch length and draw order are RustMC's own.
+//! bending, upwards branching and poplar trunks.
+//! TODO: measure the poplar. It is rebuilt from pictures and the sizes the wiki
+//! lists; its branch length and draw order are RustMC's own.
 //!
 //! Sources: the official 26.3 tree features; minecraft.wiki `Tree
 //! definition` and the page of each tree; shapes checked against trees in

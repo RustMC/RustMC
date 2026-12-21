@@ -1,4 +1,6 @@
 //! Unit tests for the block table.
+//!
+//! Why: all of generation works with the numbers this table gives.
 
 use super::*;
 

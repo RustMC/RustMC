@@ -1,5 +1,7 @@
 //! Biome lookup for the generator: point queries, per-chunk biome volumes
 //! and the 3x3 region biome sets decoration needs.
+//!
+//! Why: decoration asks for the biomes of the chunks around it.
 
 use super::*;
 

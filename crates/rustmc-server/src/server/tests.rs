@@ -1,5 +1,8 @@
 //! End-to-end tests of the playable server over real loopback sockets, with
 //! a minimal client written from the same protocol facts.
+//!
+//! Why: parts that work alone can still fail together; these tests run the
+//! server a player would join.
 
 mod access;
 mod animals;

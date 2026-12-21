@@ -1,4 +1,7 @@
 //! Unit tests for starting in a folder.
+//!
+//! Why: this is the first thing a new server owner sees, and it edits a file of
+//! theirs.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};

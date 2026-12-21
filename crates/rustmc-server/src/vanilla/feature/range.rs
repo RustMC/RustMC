@@ -1,4 +1,6 @@
 //! Vertical anchors and integer/height range providers.
+//!
+//! Why: heights in the data are relative to the bottom, the top or sea level.
 
 use super::*;
 

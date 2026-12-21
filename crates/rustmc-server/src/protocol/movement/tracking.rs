@@ -1,5 +1,11 @@
 //! Clientbound position sync, the pending-teleport tracker and the
 //! per-player movement guard.
+//!
+//! Why: after a teleport a client keeps sending old positions until it
+//! confirms, and those must not count.
+//! TODO: only tests use this; the checks that run are in
+//! `server::game::movement`. Remove one of the two
+//! (<https://github.com/RustMC/RustMC/issues/232>).
 
 use super::*;
 

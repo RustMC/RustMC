@@ -4,7 +4,7 @@
 //! spreads the stages of all requested chunks over every core and hands back
 //! blocks and ready-to-send packets.
 //! Done: terrain, decoration, saved chunks in place of generated ones,
-//! light, encoding and delivery. Not done: nothing known.
+//! light, encoding and delivery.
 
 use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};

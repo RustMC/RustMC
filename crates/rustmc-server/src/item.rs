@@ -1,5 +1,8 @@
 //! A counted stack of one item kind, with invariants checked at construction
 //! and typed per-item data components.
+//!
+//! Why: items are lost or doubled when a stack may hold an impossible count, so
+//! no other code can make one.
 
 use std::collections::BTreeMap;
 use std::fmt;

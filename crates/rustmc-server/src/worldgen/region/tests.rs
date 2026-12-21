@@ -1,4 +1,6 @@
 //! Unit tests for the decoration region and merging.
+//!
+//! Why: a tree on the border of two chunks must come out whole.
 
 use std::sync::atomic::{AtomicU32, Ordering};
 

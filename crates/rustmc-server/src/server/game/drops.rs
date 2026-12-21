@@ -9,8 +9,8 @@
 //! outside the inventory, rate-limited as on the official server); pickup by
 //! Survival, Adventure and Creative players after a short delay into the first
 //! slots with room, with the Collect Item animation; despawn after five minutes.
-//! Not done: merging nearby stacks, block shapes other than the full cube,
-//! slippery ground, floating in water, hoppers.
+//! TODO: merging nearby stacks, block shapes other than the full cube, slippery
+//! ground, floating in water, hoppers.
 //!
 //! Sources: minecraft.wiki `Item (entity)` (gravity 0.04 blocks per tick
 //! squared, drag 0.98, pickup delay 10 ticks for block drops, despawn after

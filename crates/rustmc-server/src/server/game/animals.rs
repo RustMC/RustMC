@@ -14,8 +14,8 @@
 //! knockback, panic, death animation, and vanilla adult-only loot drops;
 //! natural passive spawning; spawn eggs & `/summon`; atomic `<world_dir>/animals.json`
 //! save/load across restarts.
-//! Not done: pig saddling/carrot-on-a-stick riding, fire-cooked meat drops,
-//! looting enchantments, and vanilla region entity NBT export.
+//! TODO: pig saddling/carrot-on-a-stick riding, fire-cooked meat drops, looting
+//! enchantments, and vanilla region entity NBT export.
 //!
 //! Sources: entity type IDs (`cow=30`, `pig=101`, `sheep=114`, `chicken=26`),
 //! `Set Entity Data` metadata bytes (health, `is_baby` index 16, sheep wool

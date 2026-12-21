@@ -6,7 +6,7 @@
 //! files focused and easy to test against captured Official 26.3 packets.
 //! Done: spawn, adult/baby/dying/sheep-wool metadata, position sync, head
 //! rotation, removal, and 26.3 interact/attack decoders with unit tests.
-//! Not done: delta-move packet compaction (`move_entity_pos_rot`).
+//! TODO: delta-move packet compaction (`move_entity_pos_rot`).
 //!
 //! Sources: Official Java 26.3 packet captures (`docs/PROVENANCE.md`).
 

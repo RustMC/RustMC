@@ -2,6 +2,8 @@
 //! connections: opening, two-player synchronization, Block Event lid counts,
 //! blocked lids, barrel `open` state, breaking drops, and persistence across
 //! restart.
+//!
+//! Why: two players in one chest are the usual way to double items.
 
 use super::*;
 use crate::discovery_java::actions::{

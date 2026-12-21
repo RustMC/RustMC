@@ -2,6 +2,8 @@
 //! `minecraft:simple_block`, `minecraft:block_column`, or
 //! `minecraft:would_survive` accepts a position.
 //!
+//! Why: a cactus on grass or a flower in the sea would be seen at once.
+//!
 //! Sources (all public):
 //! - Data-root 26.3 block tags under `data/minecraft/tags/block/`
 //!   (`supports_vegetation`, `supports_dry_vegetation`, `supports_sugar_cane`,

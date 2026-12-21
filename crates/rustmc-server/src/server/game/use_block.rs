@@ -8,9 +8,9 @@
 //! levers, wooden and stone buttons with delayed release (30 and 20 ticks),
 //! iron doors and trapdoors left closed to hand clicks, sneak bypass via
 //! `Player Input`, sound packets with actor exclusion matching vanilla.
-//! Not done: redstone signal propagation, arrow activation of wooden buttons,
-//! door/trapdoor swing animation broadcast, chests and crafting tables (handled
-//! in later parts).
+//! TODO: redstone signals, and arrows that press wooden buttons. Chests,
+//! crafting tables and furnaces open through `chests`, `crafting_table` and
+//! `furnaces`.
 //!
 //! Sources: minecraft.wiki `Java Edition protocol/Packets` (Player Input,
 //! Sound Effect); all block families, sound names, volumes, pitches, actor

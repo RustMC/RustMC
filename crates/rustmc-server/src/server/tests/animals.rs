@@ -1,6 +1,8 @@
 //! End-to-end loopback tests for `minecraft:cow`: summoning, spawn egg,
 //! exact 26.3 adult/baby metadata, wheat following, feeding & breeding,
 //! bucket milking, attacking, adult leather/beef drops, and baby 0-drops.
+//!
+//! Why: an animal is many systems at once: movement, food, drops and saving.
 
 use super::*;
 use crate::net::identity::uuid_text;

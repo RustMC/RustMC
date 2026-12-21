@@ -1,4 +1,7 @@
 //! Small repository tools; never linked into the RustMC server.
+//!
+//! Why: tools for developers do not belong in the program that server owners
+//! run.
 
 pub mod oracle;
 pub use rustmc_server::server::launch::tables as prepare;

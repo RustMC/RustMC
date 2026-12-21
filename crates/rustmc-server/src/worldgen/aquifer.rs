@@ -6,7 +6,7 @@
 //! its nearest points.
 //! Done: the full lookup for one chunk with every cell's point and level
 //! worked out at most once, and a direct answer for open air.
-//! Not done: marking fluids that should start to flow.
+//! TODO: marking fluids that should start to flow.
 //!
 //! Sources: minecraft.wiki `Aquifer`; behaviour checked against
 //! `crate::vanilla::aquifer`.

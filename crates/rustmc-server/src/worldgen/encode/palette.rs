@@ -4,8 +4,7 @@
 //! finding them is the bulk of encoding a chunk. A table with one entry per
 //! possible value answers "seen in this section, and as which number" with
 //! one read; stamping entries with a section counter makes clearing it free.
-//! Done: single-value, paletted and direct containers of any width. Not done:
-//! nothing known.
+//! Done: single-value, paletted and direct containers of any width.
 //! Sources: minecraft.wiki `Java Edition protocol/Chunk format` (fetched
 //! 2026-12-16) for the container forms and for entries never crossing words.
 

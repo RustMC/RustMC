@@ -7,7 +7,6 @@
 //! Done: the login hand-off, ordered framing switches, a read-rate limit,
 //! a login deadline, bounded outbound queues (a full queue disconnects the
 //! client instead of growing), clean close from either side.
-//! Not done: nothing known for Phase 1 A.
 
 use std::io::{self, Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpStream};

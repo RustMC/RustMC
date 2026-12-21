@@ -10,8 +10,8 @@
 //! recipe matching + remainders via `apply_crafting_click`, off-hand sync, and
 //! returning cursor + grid items in official order on close/death/leave/break/
 //! distance auto-close.
-//! Not done: progressive per-player recipe unlocking (all crafting recipes are
-//! sent unlocked in `recipe_book.rs`).
+//! TODO: progressive per-player recipe unlocking (all crafting recipes are sent
+//! unlocked in `recipe_book.rs`).
 //!
 //! Sources: minecraft.wiki `Java Edition protocol/Packets` (Open Screen, Click
 //! Container, Close Container), `Java Edition protocol/Inventory` (Crafting

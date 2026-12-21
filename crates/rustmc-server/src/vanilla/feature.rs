@@ -1,6 +1,9 @@
 //! Data-driven feature registry: the placement stage that runs after the
 //! surface and carving passes.
 //!
+//! Why: trees, ores and plants are described in the official data and placed in
+//! a fixed order.
+//!
 //! The registry is read from the operator-provisioned data pack exactly as
 //! the carver registry is — one entry per pack element, so its size is
 //! bounded by the pack rather than by the world. Identifiers the runtime

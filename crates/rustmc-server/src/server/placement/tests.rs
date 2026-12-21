@@ -1,5 +1,7 @@
 //! Unit tests for pure block-placement rules, pinned against values measured
 //! on the official Java 26.3 server.
+//!
+//! Why: builders notice a stair that faces the wrong way at once.
 
 use std::collections::HashMap;
 

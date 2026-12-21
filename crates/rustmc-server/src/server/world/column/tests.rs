@@ -1,4 +1,6 @@
 //! Unit tests for `server::world::column`.
+//!
+//! Why: every block read and write goes through this.
 
 use super::*;
 

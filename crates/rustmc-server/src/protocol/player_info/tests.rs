@@ -1,4 +1,6 @@
 //! Unit tests for `protocol::player_info`.
+//!
+//! Why: the fields depend on flags, which is easy to get wrong.
 
 use super::*;
 

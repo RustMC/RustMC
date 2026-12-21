@@ -1,5 +1,7 @@
 //! Decodes packets back and compares them with the blocks they came from and
 //! with `crate::chunk_adapter`, whose packets a 26.3 client accepts.
+//!
+//! Why: a wrong byte in a chunk disconnects the player.
 
 use std::time::Instant;
 

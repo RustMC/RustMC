@@ -1,5 +1,7 @@
 //! Block columns: top blocks, decorated chunks and the pre-decoration
 //! surface-rule descent of one column.
+//!
+//! Why: the comparison tools read single columns, not whole chunks.
 
 use super::*;
 

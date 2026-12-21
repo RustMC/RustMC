@@ -1,4 +1,6 @@
 //! Unit tests for command parsing.
+//!
+//! Why: the help text and what is accepted have to agree.
 
 use super::*;
 use crate::commands::Coordinate;

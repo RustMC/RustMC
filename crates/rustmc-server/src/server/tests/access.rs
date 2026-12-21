@@ -1,6 +1,8 @@
 //! End-to-end loopback tests for `whitelist.json`, `banned-players.json`,
 //! login disconnects, op whitelist bypass, and `/whitelist`, `/ban`, `/pardon`,
 //! `/banlist` commands.
+//!
+//! Why: a banned player must stay out also when the ban comes while they join.
 
 use super::*;
 use crate::net::identity::uuid_text;

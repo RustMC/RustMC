@@ -9,7 +9,7 @@
 //! records end with a commit record and are synced together, so startup
 //! replays only whole ticks and drops anything after the last commit; reset
 //! after a complete save.
-//! Not done: compaction between autosaves.
+//! TODO: compaction between autosaves.
 //!
 //! Sources: RustMC internal design modeled on `storage/journal.rs`.
 

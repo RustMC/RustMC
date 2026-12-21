@@ -3,7 +3,7 @@
 //! Why: neighbouring rows of a column share all horizontal work, and whole
 //! rows of values are computed by loops the compiler can vectorise.
 //! Done: flat values once per column, rows on demand, sign-only evaluation in
-//! open air. Not done: nothing known.
+//! open air.
 
 use std::ops::Range;
 

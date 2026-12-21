@@ -1,6 +1,9 @@
 #![forbid(unsafe_code)]
 
 //! Integration tests for the `rustmc-server` binary: CLI flags, config validation and exit codes.
+//!
+//! Why: panels and scripts depend on the options and exit codes of the built
+//! program.
 
 use std::{
     fs,

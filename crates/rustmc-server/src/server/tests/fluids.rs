@@ -1,6 +1,8 @@
 //! Real-connection tests for Part 2: water/lava flow, mixing with the fizz
 //! world event (1501), and Survival/Creative bucket fill, empty, waterlog and
 //! drain over loopback TCP sockets.
+//!
+//! Why: a bucket changes an item and the world together.
 
 use super::*;
 use crate::item::ItemStack;

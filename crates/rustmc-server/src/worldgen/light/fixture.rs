@@ -1,4 +1,6 @@
 //! Invented block tables and terrain for the light and packet tests.
+//!
+//! Why: tests in the repository cannot use the official block data.
 
 use crate::vanilla::feature::BlockTags;
 pub use crate::worldgen::blocks::AIR;

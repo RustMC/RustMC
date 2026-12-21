@@ -1,4 +1,7 @@
 //! Chat, chat command, signed chat command and system chat packet codecs.
+//!
+//! Why: signed and unsigned commands come in different packets but have to
+//! reach the same command code.
 
 use super::*;
 

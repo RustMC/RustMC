@@ -1,5 +1,7 @@
 //! Player inventory container and deterministic slot transactions.
 //!
+//! Why: items must never be lost or doubled, whatever a client clicks.
+//!
 //! Manages 41 slots:
 //! - 9 hotbar slots (`0..=8`)
 //! - 27 main inventory slots (`9..=35`)

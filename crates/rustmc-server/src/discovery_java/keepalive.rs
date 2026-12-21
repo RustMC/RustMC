@@ -1,5 +1,8 @@
 //! Java Edition keep-alive challenge-response tracking and disconnect framing.
 //!
+//! Why: a player whose connection died without a goodbye would otherwise stay
+//! in the world for ever.
+//!
 //! Implements latency measurement, timeout detection, and graceful disconnection
 //! protocols matching Minecraft Java 26.3 client specifications.
 //!

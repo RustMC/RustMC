@@ -5,7 +5,7 @@
 //! owns the account it names before it trusts the name and UUID.
 //! Done: the `hasJoined` request with a bounded timeout and response size,
 //! profile parsing, a trait so tests and offline runs need no network.
-//! Not done: the optional `ip` parameter (vanilla sends it only with
+//! TODO: the optional `ip` parameter (vanilla sends it only with
 //! `prevent-proxy-connections`), response caching.
 //!
 //! Source: minecraft.wiki `Java Edition protocol/Encryption`, Authentication >

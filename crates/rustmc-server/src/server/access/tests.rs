@@ -1,3 +1,8 @@
+//! Unit tests for the whitelist and ban files.
+//!
+//! Why: server owners edit these files by hand and bring them from other
+//! servers.
+
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::*;

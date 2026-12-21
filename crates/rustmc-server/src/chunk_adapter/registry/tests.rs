@@ -1,4 +1,7 @@
 //! Unit tests for `chunk_adapter::registry`.
+//!
+//! Why: a missing name must be an error; a silent wrong number would show wrong
+//! blocks.
 
 use super::*;
 

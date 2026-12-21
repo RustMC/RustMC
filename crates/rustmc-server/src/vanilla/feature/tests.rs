@@ -1,4 +1,6 @@
 //! Unit tests for `vanilla::feature`.
+//!
+//! Why: the shared helpers of the parts below.
 
 use super::*;
 use serde_json::json;

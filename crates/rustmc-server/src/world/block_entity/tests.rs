@@ -1,4 +1,6 @@
 //! Unit tests for `world::block_entity`.
+//!
+//! Why: sign text comes from players and is shown to others.
 
 use super::*;
 

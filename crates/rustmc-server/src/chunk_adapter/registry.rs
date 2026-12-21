@@ -1,5 +1,8 @@
 //! Versioned protocol-777 registry-ID tables for the vanilla chunk adapter.
 //!
+//! Why: a client knows blocks and biomes by number only, and one wrong number
+//! shows a wrong block or disconnects the player.
+//!
 //! Java chunk sections never carry block or biome *names*: every section slot
 //! holds a numeric index into two versioned registries (the static block-state
 //! registry and the `minecraft:worldgen/biome` dynamic registry). Those numbers

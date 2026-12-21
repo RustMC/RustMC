@@ -1,4 +1,7 @@
 //! Tests over the operator's official data, skipped without it.
+//!
+//! Why: only worlds made by the official server can show that the decoration is
+//! the same.
 
 use std::path::PathBuf;
 use std::sync::Arc;

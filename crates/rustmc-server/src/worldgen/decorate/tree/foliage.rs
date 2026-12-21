@@ -4,9 +4,9 @@
 //! flat; each placer is a list of square layers with rules for what to cut
 //! from their corners.
 //! Done: blob, fancy, bush, spruce, pine, mega pine, acacia, dark oak, mega
-//! jungle, random spread, cherry and poplar foliage. Not done: nothing the
-//! Overworld uses is missing. The poplar's layers are measured on the wiki's
-//! isometric render; what its side holes are drawn from is RustMC's own.
+//! jungle, random spread, cherry and poplar foliage.
+//! TODO: measure the poplar. Its layers come from the wiki's isometric render;
+//! what its side holes are drawn from is RustMC's own.
 //!
 //! Sources: the official 26.3 tree features; minecraft.wiki `Tree
 //! definition`, the page and render of each tree; shapes checked against

@@ -6,7 +6,7 @@
 //! Done: square view of the configured radius, nearest-first order with the
 //! direction of travel first, one batch in flight at a time sized by the
 //! client's reported rate, Forget Level Chunk for chunks that leave the view.
-//! Not done: per-player view distance changes after join.
+//! TODO: per-player view distance changes after join.
 //!
 //! Source: minecraft.wiki `Java Edition protocol/Packets` — Chunk Batch Start
 //! (no fields), Chunk Batch Finished (Batch Size VarInt), Chunk Batch

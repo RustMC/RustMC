@@ -2,7 +2,8 @@
 //! connections that feed it.
 //!
 //! Why: this is the server players share.
-//! Done: see submodules. Not done: see `docs/STAGE.md`.
+//! Done: see submodules.
+//! TODO: see `docs/STAGE.md` for what the game still misses.
 
 pub mod access;
 pub mod config;

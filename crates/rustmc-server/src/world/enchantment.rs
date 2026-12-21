@@ -1,5 +1,11 @@
 //! Data-driven vanilla enchantment definitions loaded from `data/<ns>/enchantment/*.json`.
 //!
+//! Why: which enchantments fit an item and exclude each other is in the
+//! official data. Item stacks already carry enchantments, and mining speed uses
+//! Efficiency.
+//! TODO: the server does not use this yet; it waits for the enchanting table
+//! and the anvil (<https://github.com/RustMC/RustMC/issues/232>).
+//!
 //! Schema and semantics follow minecraft.wiki `Enchantment definition` (revision 3843772):
 //! - `supported_items`: "Items on which this enchantment can be applied using an anvil or
 //!   using the `/enchant` command."

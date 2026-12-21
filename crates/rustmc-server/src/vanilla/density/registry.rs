@@ -1,5 +1,8 @@
 //! Compilation of density-function JSON into evaluation trees, with the
 //! shared noise engine and reference resolution.
+//!
+//! Why: the formulas refer to each other by name; that is settled once, when
+//! they are loaded.
 
 use super::*;
 

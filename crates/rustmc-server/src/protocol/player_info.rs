@@ -1,6 +1,9 @@
 //! Java Edition 26.3 PlayerInfoUpdate (packet 0x47, protocol 777) packet codec
 //! and player tab-list tracker.
 //!
+//! Why: the player list shows who is online, and a client draws another player
+//! only after it got their entry here.
+//!
 //! # Protocol Specification
 //!
 //! Under Minecraft Java Edition 26.3 (protocol 777), tab-list state and player presence

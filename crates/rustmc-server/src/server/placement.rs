@@ -18,10 +18,10 @@
 //!   when the second part has no room, removing the partner half when breaking
 //!   either half, and dropping once in Survival.
 //!
-//! Not done: neighbour connections (fences, walls, panes, bars, stair corners,
-//! double chests — Part 3); snow layer stacking, candle/pickle/petal stacking,
-//! hanging-sign `attached` under narrow supports, redstone wire neighbour
-//! shapes, and popping unsupported blocks off when their support breaks.
+//! TODO: neighbour connections (fences, walls, panes, bars, stair corners);
+//! snow layer, candle, pickle and petal stacking; hanging-sign `attached` under
+//! narrow supports; redstone wire shapes; and popping blocks off when their
+//! support breaks. Double chests are in `server::game::chests`.
 //!
 //! Sources: measured against the official 26.3 server (docs/PROVENANCE.md,
 //! block placement); official 26.3 `reports/blocks.json`, block tags and loot

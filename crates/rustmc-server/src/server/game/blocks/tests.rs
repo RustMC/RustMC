@@ -1,4 +1,6 @@
 //! Unit tests for the block-play geometry rules.
+//!
+//! Why: a block placed inside a player would trap them.
 
 use super::*;
 

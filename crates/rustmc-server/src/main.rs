@@ -2,6 +2,9 @@
 
 //! The `rustmc-server` binary: runs the server of the current folder, or a
 //! TOML configuration, until it is stopped.
+//!
+//! Why: server owners and panels start this program, so its options, messages
+//! and exit codes are the way they control it.
 
 use std::{
     cell::Cell,

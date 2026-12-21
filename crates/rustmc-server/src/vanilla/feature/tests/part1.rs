@@ -1,4 +1,6 @@
 //! Unit tests, part 1 of 5.
+//!
+//! Why: data that is not understood has to be reported.
 
 use super::*;
 

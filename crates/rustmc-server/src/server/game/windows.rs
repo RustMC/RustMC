@@ -8,7 +8,7 @@
 //! barrels, furnaces, smokers and blast furnaces; `Open Screen`, `Close Container`, `Set Container Content` and
 //! `Set Container Slot` encoders; per-tick reach and block validation;
 //! closing affected viewers when a block breaks.
-//! Not done: other workstations (anvils, looms, enchanting tables and so on).
+//! TODO: other workstations (anvils, looms, enchanting tables and so on).
 //!
 //! Sources: minecraft.wiki `Java Edition protocol/Packets` (Open Screen, Close
 //! Container, Set Container Content, Set Container Slot); auto-close distance

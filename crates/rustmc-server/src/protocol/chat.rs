@@ -1,5 +1,8 @@
 //! Serverbound chat packets, clientbound system chat messages, and JSON/NBT text components
 //! for Minecraft Java Edition.
+//!
+//! Why: chat is typed by players, so its length and characters are checked
+//! before anyone else sees it.
 
 use std::{error::Error, fmt};
 

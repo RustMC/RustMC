@@ -5,7 +5,6 @@
 //! once, recorded as the ellipsoids it carves, and shared by every chunk it
 //! passes through.
 //! Done: recording and stamping with the game's own order of random draws.
-//! Not done: nothing known.
 //!
 //! Sources: `crate::vanilla::carver` (RustMC's checked implementation).
 

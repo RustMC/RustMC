@@ -8,7 +8,7 @@
 //! Done: non-collidable block classifier (`is_passable_block`), full-footprint
 //! AABB clearance and ground-support queries, axis-separated X/Z sliding,
 //! vanilla `0.42` upward jump over 1-block ledges, gravity, and water buoyancy.
-//! Not done: fractional collision heights for slabs, stairs, and snow layers
+//! TODO: fractional collision heights for slabs, stairs, and snow layers
 //! `2..=7` (currently treated as full solid blocks).
 //!
 //! Sources: minecraft.wiki `Cow` (hitbox `0.9 x 1.4` adult, `0.45 x 0.7` baby),

@@ -1,5 +1,8 @@
 //! Minecraft Java Edition 26.3 entity spawning protocol packets and visual tracker.
 //!
+//! Why: everything that moves (players, animals, items, arrows) is shown to a
+//! client with these packets.
+//!
 //! Provides encoders, decoders, and deterministic distance-based visual tracking for:
 //! - `SpawnEntityPacket` (ID 0x01 in Java 26.3 protocol 777)
 //! - `SetEntityDataPacket` (ID 0x65 in Java 26.3 protocol 777)

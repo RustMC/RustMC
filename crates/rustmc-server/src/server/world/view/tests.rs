@@ -1,4 +1,6 @@
 //! Unit tests for `server::world::view`.
+//!
+//! Why: a client that gets chunks in the wrong order or too fast sees holes.
 
 use std::sync::mpsc::sync_channel;
 use std::time::Duration;

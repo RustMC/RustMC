@@ -7,11 +7,10 @@
 //! than [`MAX_MOVE`] blocks in one packet are undone with a teleport back;
 //! moves sent before the client confirmed a teleport are ignored; the view
 //! follows the player.
-//! Not done: collision with blocks. It needs each block state's collision
-//! shape (grass and flowers have none, slabs are half height), which the
-//! official data reports do not include; until RustMC has that data a
-//! check would refuse ordinary walking. Speed checks over time, fall damage
-//! and flight checks belong to the survival phase.
+//! TODO: collision with blocks. It needs each block state's collision shape
+//! (grass and flowers have none, slabs are half height), which the official
+//! data reports do not include; until RustMC has that data a check would refuse
+//! ordinary walking. Speed over time and flying are not checked either.
 //!
 //! Sources: minecraft.wiki `Java Edition protocol/Packets` (Set Player
 //! Position, Set Player Position and Rotation, Set Player Rotation,

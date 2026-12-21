@@ -1,4 +1,7 @@
 //! The carver registry and its JSON parsers.
+//!
+//! Why: the sizes and chances of caves come from the official data, not from
+//! this code.
 
 use super::*;
 

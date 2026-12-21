@@ -13,11 +13,11 @@
 //! conditions; `set_count`, `limit_count`, `apply_bonus` (all three
 //! formulas) and `explosion_decay` modifiers; constant, uniform and binomial
 //! numbers.
-//! Not done: `copy_components` and `copy_state` (block-entity data and states
+//! TODO: `copy_components` and `copy_state` (block-entity data and states
 //! copied into the item) are skipped, so such drops are plain items; the
-//! `dynamic` entry (block-entity contents) drops nothing (though its
-//! conditions still gate `alternatives` fallthrough); explosions do not exist
-//! yet, so explosion conditions pass. Tool harvest gating is applied by
+//! `dynamic` entry (block-entity contents) drops nothing (though its conditions
+//! still gate `alternatives` fallthrough); explosions do not exist yet, so
+//! explosion conditions pass. Tool harvest gating is applied by
 //! `server::game::digging` before rolling the table.
 //!
 //! Sources: minecraft.wiki `Loot table`, `Predicate` and `Item modifier`;

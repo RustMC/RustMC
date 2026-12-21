@@ -3,11 +3,11 @@
 //! Why: players expect to come back as they left, and a world moved here
 //! from the official server must keep what its players own.
 //! Done: position, rotation, game mode, flying, an unfinished fall, health,
-//! food, saturation, the selected slot, the inventory with armor and off
+//! food, saturation, experience, the selected slot, the inventory with armor and off
 //! hand. Every tag RustMC does not model is kept, and so is a stack it
 //! cannot read (see `items::Unread`).
-//! Not done: experience, effects, the ender chest and other dimensions;
-//! their tags stay as the official server wrote them.
+//! TODO: effects, the ender chest and other dimensions; their tags stay as the
+//! official server wrote them.
 //!
 //! Sources: files written by the official 26.3 server (docs/PROVENANCE.md,
 //! player files); minecraft.wiki `Player.dat format`.

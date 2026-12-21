@@ -1,4 +1,8 @@
 //! Read only comparison-critical metadata from a local Java 26.3 save.
+//!
+//! Why: two worlds can be compared only when seed, version and data packs are
+//! the same.
+//!
 //! Usage: inspect_vanilla_save WORLD_DIRECTORY
 //!
 //! The parsing itself lives in `rustmc_tools::save`, the single metadata

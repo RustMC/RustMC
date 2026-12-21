@@ -2,6 +2,9 @@
 //! vanilla saves and the writer used for RustMC's own chunk, player and level
 //! files. Only the tag kinds that appear in 26.3 storage are supported; the
 //! parser never allocates beyond the input size.
+//!
+//! Why: all of Minecraft's world files are NBT, and a broken file must give an
+//! error, not a crash.
 
 use std::collections::BTreeMap;
 
