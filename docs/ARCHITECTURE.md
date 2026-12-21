@@ -10,7 +10,7 @@ game on several threads; none of that is built.
 client ─ TCP ─ connection thread ─ intents ─> game loop (one thread, 20 ticks a second)
                       ^                           │        │
                       └──────── packets ──────────┘        ├─> chunk workers (generate, light, encode)
-                                                           └─> storage (region files, players, journals)
+                                                           └─> storage (region files, players, journal)
 ```
 
 - **Connections** (`net`, `server/connection.rs`) log players in, check the size
@@ -21,9 +21,10 @@ client ─ TCP ─ connection thread ─ intents ─> game loop (one thread, 20 
   also decodes and checks the packets of players in the world.
 - **Chunk workers** (`worldgen`, `server/world`) build chunks from the official
   data without holding up a tick.
-- **Storage** (`storage`) reads and writes Minecraft's own file formats. Block
-  edits and containers go through a journal first, so a crash loses
-  at most the tick in progress.
+- **Storage** (`storage`) reads and writes Minecraft's own file formats. The
+  blocks, containers and inventories that change in a tick go into one
+  journal together, so after a crash they agree and at most the tick in
+  progress is lost. Items on the ground are not saved yet.
 - **Rules from data** (`recipes`, `loot`, `item`): what the official data files
   define is read from them instead of being written into the code.
 

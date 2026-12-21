@@ -124,7 +124,6 @@ fn a_failed_write_refuses_changes_and_is_repeated_from_the_same_place() {
     // Half of the tick reached the file before the error.
     writable.seek(SeekFrom::End(0)).expect("seek");
     writable.write_all(&journal.tick[..9]).expect("half");
-    journal.file = writable;
     journal.sync().expect("writable again");
     write(&mut journal, &[block(4, 40)]);
     drop(journal);
@@ -249,4 +248,21 @@ fn the_journals_of_earlier_versions_are_taken_over_once() {
     assert!(!dir.0.join("journal.bin").exists());
     assert!(!dir.0.join("containers.journal").exists());
     assert_eq!(dir.open().1, expected, "they are in the new file now");
+}
+
+#[test]
+fn a_replaced_file_that_could_not_be_opened_is_opened_by_the_next_tick() {
+    let dir = Dir::new();
+    let (mut journal, _) = dir.open();
+    write(&mut journal, &[block(1, 10)]);
+    // As `retain` leaves it when the new file cannot be opened: the handle
+    // is still that of the file it replaced.
+    let old = open_for_writing(&dir.file()).expect("old");
+    journal.retain(|_| true).expect("replaced");
+    journal.file = old;
+    journal.stalled = true;
+    journal.sync().expect("nothing to write, but opened");
+    write(&mut journal, &[block(2, 20)]);
+    drop(journal);
+    assert_eq!(dir.open().1, [block(1, 10), block(2, 20)]);
 }

@@ -295,7 +295,7 @@ impl Game {
         }
     }
 
-    /// Replays recovered furnace edits from the shared container journal.
+    /// Replays a recovered furnace edit from the journal.
     pub(super) fn replay_furnace_edit(&mut self, edit: &Edit) -> Result<bool, StorageError> {
         match edit {
             Edit::Set { pos, tag } => {

@@ -310,12 +310,14 @@ impl Journal {
 
     /// Ends the tick: writes its changes, if any, and waits for the disk.
     pub fn sync(&mut self) -> io::Result<()> {
-        if self.tick.is_empty() {
+        if self.tick.is_empty() && !self.stalled {
             return Ok(());
         }
         let was_stalled = std::mem::replace(&mut self.stalled, true);
         if was_stalled {
-            // Part of the tick may be in the file already.
+            // Part of the tick may be in the file already, and the file may
+            // have been replaced since it was opened.
+            self.file = open_for_writing(&self.path)?;
             self.file.set_len(self.len)?;
         } else {
             encode_record(KIND_COMMIT, (0, 0, 0), &[], &mut self.tick)?;
@@ -369,9 +371,11 @@ impl Journal {
             encode_record(KIND_COMMIT, (0, 0, 0), &[], &mut kept)?;
         }
         replace_atomically(&self.path, &[&kept])?;
-        self.file = open_for_writing(&self.path)?;
         self.len = kept.len() as u64;
         self.tick.clear();
+        // Until it is open, writes would go to the file that was replaced.
+        self.stalled = true;
+        self.file = open_for_writing(&self.path)?;
         self.stalled = false;
         Ok(())
     }

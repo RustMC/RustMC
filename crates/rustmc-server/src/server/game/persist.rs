@@ -44,8 +44,8 @@ pub(super) struct JournalWork {
     containers: BTreeSet<BlockPos>,
     furnaces: BTreeSet<BlockPos>,
     players: BTreeSet<ConnectionId>,
-    /// A record was refused outside the tick's own write.
-    refused: bool,
+    /// A record is missing from the journal and no save made up for it yet.
+    unsaved_problem: bool,
     /// Tick of the last save forced by the journal.
     forced_save: Option<u64>,
 }
@@ -299,7 +299,7 @@ impl Game {
         self.journal_work.players.insert(id);
         if let Err(error) = self.flush_journal() {
             log::event("journal_sync_failed", &[("error", &error)]);
-            self.journal_work.refused = true;
+            self.journal_work.unsaved_problem = true;
         }
     }
 
@@ -308,8 +308,8 @@ impl Game {
     /// [`FORCED_SAVE_INTERVAL_TICKS`].
     pub(super) fn sync_journal(&mut self) {
         let mut result = self.flush_journal();
-        if std::mem::take(&mut self.journal_work.refused) && result.is_ok() {
-            result = Err("a player's record was refused".to_owned());
+        if std::mem::take(&mut self.journal_work.unsaved_problem) && result.is_ok() {
+            result = Err("an earlier record could not be written".to_owned());
         }
         if result.is_ok() && self.journal.len() > COMPACT_JOURNAL_BYTES {
             result = match self.journal.retain(|_| true) {
@@ -333,6 +333,8 @@ impl Game {
             );
             self.journal_work.forced_save = Some(self.tick);
             self.save_all();
+        } else {
+            self.journal_work.unsaved_problem = true;
         }
     }
 

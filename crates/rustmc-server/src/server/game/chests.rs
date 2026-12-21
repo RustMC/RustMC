@@ -10,7 +10,7 @@
 //! and barrels; `Open Screen`, `Set Container Content`, `Set Container Slot`,
 //! `Close Container`, `Block Event` lid counts, barrel `open` block state,
 //! chest/barrel sounds, solid-block-above check for chests, breaking drops,
-//! distance/death/disconnect auto-close, crash-safe container journal and
+//! distance/death/disconnect auto-close, crash-safe journal and
 //! `block_entities` persistence with `kept` unread items.
 //! TODO: trapped chest redstone signal, loot tables rolled on first open, ender
 //! chests, custom container titles on `Open Screen` (default vanilla
@@ -279,7 +279,7 @@ impl Game {
         }
     }
 
-    /// Replays recovered container and furnace journal edits on startup.
+    /// Replays recovered containers, furnaces and players from the journal.
     /// Fails, so the server does not start and the journal is kept, when a
     /// player file cannot be written or a chunk's contents cannot be read.
     pub(super) fn replay_container_edits(&mut self, edits: &[Edit]) -> Result<(), StorageError> {
