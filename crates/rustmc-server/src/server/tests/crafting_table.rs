@@ -7,7 +7,7 @@ use super::*;
 use crate::discovery_java::actions::{
     PlayerAction, PlayerActionStatus, UseItemOn, encode_player_action, encode_use_item_on,
 };
-use crate::storage::journal::{BlockEdit, Journal};
+use crate::storage::journal::{BlockEdit, Edit, Journal};
 
 fn ct_registry_table() -> (String, u32) {
     use crate::server::world::flat::Block;
@@ -126,16 +126,17 @@ fn start_ct_server(dir: &std::path::Path, table_pos: (i32, i32, i32)) -> TestSer
     let world_dir = dir.join("world");
     std::fs::create_dir_all(&world_dir).expect("world dir");
     {
-        let (mut journal, _) =
-            Journal::open(&crate::storage::world_files::WorldFiles::new(&world_dir).journal_path())
-                .expect("journal");
+        let (mut journal, _) = Journal::open(
+            &crate::storage::world_files::WorldFiles::new(&world_dir).journal_directory(),
+        )
+        .expect("journal");
         journal
-            .append(BlockEdit {
+            .append(&Edit::Block(BlockEdit {
                 x: table_pos.0,
                 y: table_pos.1,
                 z: table_pos.2,
                 state: ct_id,
-            })
+            }))
             .expect("append ct");
         journal.sync().expect("sync");
     }

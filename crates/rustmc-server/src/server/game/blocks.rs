@@ -34,7 +34,7 @@ use crate::server::connection::{ConnectionId, Outgoing};
 use crate::server::join::GameMode;
 use crate::server::placement::{self, BlockPos, Face, PlacementRequest};
 use crate::server::world::view::chunk_of;
-use crate::storage::journal::BlockEdit;
+use crate::storage::journal::{BlockEdit, Edit};
 use crate::world::inventory::{CreativeChange, HOTBAR_SLOTS, OFF_HAND_SLOT};
 
 /// Player hitbox width and height.
@@ -430,7 +430,10 @@ impl Game {
         if self.store.block(x, y, z).is_none() {
             return false;
         }
-        if let Err(error) = self.journal.append(BlockEdit { x, y, z, state }) {
+        if let Err(error) = self
+            .journal
+            .append(&Edit::Block(BlockEdit { x, y, z, state }))
+        {
             crate::server::log::event("journal_append_failed", &[("error", &error)]);
             return false;
         }

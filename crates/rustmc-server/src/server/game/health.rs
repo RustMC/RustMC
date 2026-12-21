@@ -255,6 +255,7 @@ impl Game {
             .flatten()
             .collect();
         player.inventory = crate::world::inventory::PlayerInventory::new();
+        player.recorded.forget_revision();
         player.sync_changed_slots(&before, &self.ids, &self.dynamic_ids);
         let at = player.position;
         let entity_id = player.entity_id;

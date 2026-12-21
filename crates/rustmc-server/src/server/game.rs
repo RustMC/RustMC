@@ -81,7 +81,6 @@ use crate::protocol::ids::{DynamicRegistryIds, ProtocolIds};
 use crate::protocol::movement::AcceptTeleportation;
 use crate::recipes::Recipes;
 use crate::registry_manifest::RegistryManifest;
-use crate::storage::container_journal::ContainerJournal;
 use crate::storage::journal::Journal;
 use crate::storage::players::{KeptStack, PlayerData};
 use crate::storage::world_files::LevelData;
@@ -155,6 +154,10 @@ struct Player {
     recipe_book: recipe_book::RecipeBookSettings,
     /// Saved stacks RustMC cannot read, written back unchanged.
     kept: Vec<KeptStack>,
+    /// The other tags of their file, for those RustMC does not model.
+    other_tags: Arc<std::collections::BTreeMap<String, crate::storage::nbt::Tag>>,
+    /// The items the journal or the player's file has.
+    recorded: persist::Recorded,
     view: View,
     entity_id: i32,
     on_ground: bool,
@@ -181,7 +184,6 @@ pub struct Game {
     source: Arc<ColumnSource>,
     store: ChunkStore,
     journal: Journal,
-    container_journal: ContainerJournal,
     journal_work: persist::JournalWork,
     containers: chests::Containers,
     furnaces: furnaces::Furnaces,
@@ -232,7 +234,6 @@ pub struct World {
     pub source: Arc<ColumnSource>,
     pub store: ChunkStore,
     pub journal: Journal,
-    pub container_journal: ContainerJournal,
     pub level: LevelData,
 }
 
@@ -267,7 +268,6 @@ impl Game {
             source,
             store,
             journal,
-            container_journal,
             level,
         } = world;
         let spawn = first_spawn(store.sea_level());
@@ -314,7 +314,6 @@ impl Game {
             source,
             store,
             journal,
-            container_journal,
             journal_work: persist::JournalWork::default(),
             containers: chests::Containers::default(),
             furnaces: furnaces::Furnaces::default(),
@@ -510,8 +509,10 @@ impl Game {
                 health: health::Health::restored(&data, position[1]),
                 hurt_ticks: 0,
                 xp: xp::PlayerXp::from_data(&data),
+                recorded: persist::Recorded::of(&data.inventory),
                 inventory: data.inventory,
                 kept: data.kept,
+                other_tags: data.other,
                 held: clicks::Held::default(),
                 window_state: 0,
                 open_window: None,

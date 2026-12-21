@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::net::identity::uuid_text;
-use crate::storage::journal::{BlockEdit, Journal};
+use crate::storage::journal::{BlockEdit, Edit, Journal};
 
 const ARROW_TYPE: u32 = 6;
 const CREEPER_TYPE: u32 = 32;
@@ -112,28 +112,29 @@ fn start_monster_server(dir: &std::path::Path, base_y: i32) -> TestServer {
     let air = crate::server::world::flat::Block::Air as u32;
     let stone = crate::server::world::flat::Block::Stone as u32;
     {
-        let (mut journal, _) =
-            Journal::open(&crate::storage::world_files::WorldFiles::new(&world_dir).journal_path())
-                .expect("journal");
+        let (mut journal, _) = Journal::open(
+            &crate::storage::world_files::WorldFiles::new(&world_dir).journal_directory(),
+        )
+        .expect("journal");
         for x in -12..=12 {
             for z in -12..=12 {
                 for y in base_y..=(base_y + 4) {
                     journal
-                        .append(BlockEdit {
+                        .append(&Edit::Block(BlockEdit {
                             x,
                             y,
                             z,
                             state: air,
-                        })
+                        }))
                         .expect("air");
                 }
                 journal
-                    .append(BlockEdit {
+                    .append(&Edit::Block(BlockEdit {
                         x,
                         y: base_y - 1,
                         z,
                         state: stone,
-                    })
+                    }))
                     .expect("floor");
             }
         }

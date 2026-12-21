@@ -327,9 +327,12 @@ impl ChunkStore {
         unloaded
     }
 
-    /// Whether a damaged column holds edits that only the journal records.
-    pub fn has_journal_only_edits(&self) -> bool {
-        self.columns.values().any(|stored| stored.journal_only)
+    /// Whether the column at `position` is damaged and has edits, which only
+    /// the journal records.
+    pub fn is_journal_only(&self, position: (i32, i32)) -> bool {
+        self.columns
+            .get(&position)
+            .is_some_and(|stored| stored.journal_only)
     }
 
     /// Whether a column is loaded or on its way.

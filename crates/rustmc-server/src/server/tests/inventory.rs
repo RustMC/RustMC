@@ -279,3 +279,95 @@ fn a_creative_player_fills_the_crafting_grid_directly() {
     let content = receive_until(&mut client, play::clientbound::CONTAINER_SET_CONTENT);
     assert_eq!(slots(&content)[2], Some(stone));
 }
+
+/// Copies a world as a crash would leave it: with whatever is on the disk.
+fn copy_world(from: &std::path::Path, to: &std::path::Path) {
+    std::fs::create_dir_all(to).expect("dir");
+    for entry in std::fs::read_dir(from).expect("read") {
+        let entry = entry.expect("entry");
+        let target = to.join(entry.file_name());
+        if entry.file_type().expect("type").is_dir() {
+            copy_world(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), target).expect("copy");
+        }
+    }
+}
+
+/// How many of `item` a file holds for `name`.
+fn saved_count(world: &std::path::Path, name: &str, item: &str) -> u32 {
+    let saved = crate::storage::world_files::WorldFiles::new(world)
+        .load_player(&offline_uuid(name), |_| Some(64))
+        .expect("load")
+        .expect("saved");
+    let stacks = saved.inventory.slots().iter().flatten();
+    stacks
+        .filter(|stack| stack.item() == item)
+        .map(|stack| u32::from(stack.count()))
+        .sum()
+}
+
+#[test]
+fn after_a_crash_blocks_inventories_and_the_cursor_agree() {
+    let dir = temp_dir();
+    let crashed = temp_dir();
+    let guard = (TempDir(dir.clone()), TempDir(crashed.clone()));
+    std::fs::create_dir_all(&dir).expect("dir");
+    let uuid = crate::net::identity::uuid_text(&offline_uuid("Builder"));
+    let ops =
+        format!(r#"[{{"uuid":"{uuid}","name":"Builder","level":4,"bypassesPlayerLimit":false}}]"#);
+    std::fs::write(dir.join("ops.json"), &ops).expect("ops");
+    let top = crate::server::world::flat::SURFACE_Y;
+    let server = start_in(&dir, false, None);
+    let mut client = join_playing(server.address, "Builder");
+    receive_until(&mut client, play::clientbound::CHUNK_BATCH_FINISHED);
+    run_command(&mut client, "gamemode survival");
+    run_command(&mut client, "give @s stone 10");
+    run_command(&mut client, "give @s dirt 7");
+    move_to(&mut client, [0.5, f64::from(top), 0.5], true);
+    client.send(
+        play::serverbound::USE_ITEM_ON,
+        &use_item_on((2, top - 1, 0), 1, 1),
+    );
+    receive_until(&mut client, play::clientbound::BLOCK_CHANGED_ACK);
+    // The dirt goes onto the cursor and stays there.
+    let mut click = Vec::new();
+    put_varint(0, &mut click); // window
+    put_varint(0, &mut click); // state
+    click.extend(37i16.to_be_bytes());
+    click.push(0); // left button
+    put_varint(0, &mut click); // pick up
+    put_varint(0, &mut click); // no changed slots claimed
+    click.push(0); // no cursor claimed
+    client.send(play::serverbound::CONTAINER_CLICK, &click);
+    // Two answers from the game loop: the tick with the click is over.
+    for _ in 0..2 {
+        run_command(&mut client, "version");
+        while !next_message(&mut client).starts_with("RustMC") {}
+        std::thread::sleep(Duration::from_millis(60));
+    }
+    copy_world(&dir.join("world"), &crashed.join("world"));
+    std::fs::write(crashed.join("ops.json"), &ops).expect("ops");
+
+    // It is stopped again at once: its first save takes in the journal.
+    drop(start_in(&crashed, false, None));
+    let world = crashed.join("world");
+    assert_eq!(saved_count(&world, "Builder", "minecraft:stone"), 9);
+    assert_eq!(
+        saved_count(&world, "Builder", "minecraft:dirt"),
+        7,
+        "the stack on the cursor is not lost"
+    );
+    let tables =
+        crate::chunk_adapter::RegistryTables::from_provisioned(&registry_table()).expect("tables");
+    let column = crate::storage::world_files::WorldFiles::new(&world)
+        .load_column(0, 0, &tables)
+        .expect("load")
+        .expect("saved");
+    assert_eq!(
+        column.get(2, top, 0),
+        Some(crate::server::world::flat::Block::Stone as u32),
+        "the block the tenth stone became"
+    );
+    drop((client, server, guard));
+}

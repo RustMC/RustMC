@@ -104,6 +104,7 @@ fn a_player_comes_back_as_they_left() {
     assert_eq!(back.inventory.held_slot(), 4);
     assert!(back.inventory.all_slots().eq(player.inventory.all_slots()));
     player.inventory = back.inventory.clone();
+    player.other = back.other.clone();
     assert_eq!(back, player);
 }
 
