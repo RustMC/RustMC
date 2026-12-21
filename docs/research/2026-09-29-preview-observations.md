@@ -16,8 +16,8 @@ evidence of rendering, not a timed throughput measurement.
 The first stream admitted one chunk and waited for an acknowledgement before
 sending the next. RustMC now sends up to 16 chunks per acknowledged batch within
 a 768 KiB encoded budget, updates the target center from validated movement,
-and forgets coordinates outside the 32-chunk radius. The [bounded-view unit
-tests](../../crates/rustmc-server/src/java_preview.rs) check a distant movement,
+and forgets coordinates outside the 32-chunk radius. The bounded-view unit
+tests (in `java_preview`, removed in December 2026 with the preview) checked a distant movement,
 then a one-chunk move that emits five forget packets and five replacement chunk
 packets for a radius-two view. A fresh session reproduces the same first batch.
 An assistant-controlled Java 26.3 flight moved from approximately X=96, Z=707

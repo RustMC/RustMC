@@ -1,4 +1,10 @@
-//! Validation for a local identifier-only manifest from the official 26.3 archive.
+//! The registry manifest: the identifiers and tags of the official 26.3
+//! registries, in the order the client expects them.
+//!
+//! Why: a joining client needs every registry entry and tag by name and index.
+//! RustMC may not ship Mojang's data, so the manifest is prepared on the
+//! operator's machine and checked here before anything uses it.
+//! Done: reading, size and count bounds, identifier and tag checks.
 
 use std::{fs::File, io::Read, path::Path};
 
@@ -27,46 +33,46 @@ fn valid_identifier(value: &str) -> bool {
 
 pub fn parse(input: &str) -> Result<RegistryManifest, String> {
     if input.len() > MAX_MANIFEST_BYTES {
-        return Err("preview registry manifest exceeds 1 MiB".to_owned());
+        return Err("registry manifest exceeds 1 MiB".to_owned());
     }
-    let value: toml::Value = toml::from_str(input)
-        .map_err(|_| "preview registry manifest is not valid TOML".to_owned())?;
+    let value: toml::Value =
+        toml::from_str(input).map_err(|_| "registry manifest is not valid TOML".to_owned())?;
     let table = value
         .as_table()
-        .ok_or_else(|| "preview registry manifest must be a TOML table".to_owned())?;
+        .ok_or_else(|| "registry manifest must be a TOML table".to_owned())?;
     if table.get("version").and_then(toml::Value::as_str) != Some("26.3") {
-        return Err("preview registry manifest must target Java 26.3".to_owned());
+        return Err("registry manifest must target Java 26.3".to_owned());
     }
     let entries = table
         .get("registries")
         .and_then(toml::Value::as_table)
-        .ok_or_else(|| "preview registry manifest needs a [registries] table".to_owned())?;
+        .ok_or_else(|| "registry manifest needs a [registries] table".to_owned())?;
     if entries.is_empty() || entries.len() > 64 {
-        return Err("preview registry count must be from 1 to 64".to_owned());
+        return Err("registry count must be from 1 to 64".to_owned());
     }
     let mut registries = Vec::with_capacity(entries.len());
     let mut total = 0usize;
     for (key, value) in entries {
         if !valid_identifier(key) {
-            return Err("preview registry key is invalid".to_owned());
+            return Err("registry key is invalid".to_owned());
         }
         let names = value
             .as_array()
-            .ok_or_else(|| "preview registry entries must be arrays".to_owned())?;
+            .ok_or_else(|| "registry entries must be arrays".to_owned())?;
         if names.len() > 512 {
-            return Err("preview registry has more than 512 entries".to_owned());
+            return Err("a registry has more than 512 entries".to_owned());
         }
         total += names.len();
         if total > 4096 {
-            return Err("preview registry manifest has too many entries".to_owned());
+            return Err("registry manifest has too many entries".to_owned());
         }
         let mut parsed = Vec::with_capacity(names.len());
         for name in names {
             let name = name
                 .as_str()
-                .ok_or_else(|| "preview registry entry is not a string".to_owned())?;
+                .ok_or_else(|| "registry entry is not a string".to_owned())?;
             if !valid_identifier(name) || parsed.iter().any(|prior| prior == name) {
-                return Err("preview registry entry is invalid or duplicated".to_owned());
+                return Err("registry entry is invalid or duplicated".to_owned());
             }
             parsed.push(name.to_owned());
         }
@@ -81,9 +87,7 @@ pub fn parse(input: &str) -> Result<RegistryManifest, String> {
             .iter()
             .any(|(name, values)| name == key && values.iter().any(|value| value == required))
         {
-            return Err(format!(
-                "preview registry manifest lacks required {key} entry"
-            ));
+            return Err(format!("registry manifest lacks required {key} entry"));
         }
     }
     let mut tags = Vec::new();
@@ -147,7 +151,7 @@ pub fn load(path: &Path) -> Result<RegistryManifest, String> {
             file.take(MAX_MANIFEST_BYTES as u64 + 1)
                 .read_to_string(&mut input)
         })
-        .map_err(|error| format!("could not read preview registry manifest: {error}"))?;
+        .map_err(|error| format!("could not read registry manifest: {error}"))?;
     parse(&input)
 }
 

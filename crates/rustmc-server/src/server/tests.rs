@@ -124,8 +124,6 @@ impl Drop for TestServer {
     }
 }
 
-/// Multiplier for the fixed waits in the end-to-end tests. Slow CI runners
-/// set `RUSTMC_TEST_TIME_SCALE` (3 on macOS); it is 1 everywhere else.
 /// Chunks per tick a test client asks for in `chunk_batch_received`.
 const CHUNK_BATCH_RATE: f32 = 64.0;
 
@@ -142,6 +140,8 @@ fn answer_like_a_client(client: &mut Client, packet: &Packet) {
     }
 }
 
+/// Multiplier for the fixed waits in the end-to-end tests. Slow CI runners set
+/// `RUSTMC_TEST_TIME_SCALE`; it is 1 everywhere else.
 fn time_scale() -> f64 {
     std::env::var("RUSTMC_TEST_TIME_SCALE")
         .ok()

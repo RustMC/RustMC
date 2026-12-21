@@ -320,13 +320,17 @@ fn zombie_skeleton_creeper_peaceful_and_pvp_combat_work_end_to_end() {
 
     // 4. Summon Spider, then `/difficulty peaceful` -> `CHANGE_DIFFICULTY` (0, 0) & spider removed!
     send_command(&mut hunter, &format!("summon spider 4.0 {base_y} 0.5"));
-    let pkts = collect_for(&mut hunter, Duration::from_millis(250));
-    assert!(
-        pkts.iter()
-            .any(|p| p.id == play::clientbound::ADD_ENTITY
-                && parse_add_entity(&p.body).1 == SPIDER_TYPE),
-        "spider spawned"
-    );
+    // Read until the spider appears: a busy runner can take longer than one
+    // short window to run the command.
+    let is_spider = |p: &Packet| {
+        p.id == play::clientbound::ADD_ENTITY && parse_add_entity(&p.body).1 == SPIDER_TYPE
+    };
+    let mut pkts = Vec::new();
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while !pkts.iter().any(is_spider) && std::time::Instant::now() < deadline {
+        pkts.extend(collect_for(&mut hunter, Duration::from_millis(250)));
+    }
+    assert!(pkts.iter().any(is_spider), "spider spawned");
     send_command(&mut hunter, "difficulty peaceful");
     let pkts = collect_for(&mut hunter, Duration::from_millis(300));
     assert!(

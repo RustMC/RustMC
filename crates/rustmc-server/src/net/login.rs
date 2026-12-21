@@ -33,7 +33,7 @@ use super::session_server::{SessionVerifier, VerifyError};
 use crate::discovery_java::{PROTOCOL, VERSION};
 use crate::java_packets::{configuration, handshake, intent, login, status};
 use crate::java_wire::{WireError, put_string, put_varint, read_string, read_varint};
-use crate::preview_data::RegistryManifest;
+use crate::registry_manifest::RegistryManifest;
 
 /// Longest server address a handshake may carry (`String(255)`).
 pub const MAX_HOST_BYTES: usize = 255;

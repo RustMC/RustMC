@@ -3,16 +3,17 @@
 **Stage: early, but playable.** You can join, build, mine and talk with friends
 in a world that looks like vanilla. It is not a full survival game yet.
 
-Version 0.2.0 for Minecraft Java 26.3. Last updated 18 December 2026.
+Version 0.2.0 for Minecraft Java 26.3. Last updated 22 December 2026; steps marked "in the
+next version" are in the development branch but in no release yet.
 
 | Step | | State |
 | ---: | --- | --- |
 | 1 | Join, build and play together | Done |
 | 2 | Vanilla-style terrain | Done, without structures |
 | 3 | Inventory, health and saving | Done |
-| 4 | Doors, chests, stairs, water and lava | **In progress**: doors, trapdoors, chests, barrels and placing blocks done |
-| 5 | Crafting, furnaces, tools and hunger | Started: crafting table, furnaces, smokers and blast furnaces |
-| 6 | Animals, then monsters and fighting | Planned |
+| 4 | Doors, chests, stairs, water and lava | **In progress**: water, lava and falling blocks in the next version; connected stairs, fences and walls are missing |
+| 5 | Crafting, furnaces, tools and hunger | **In progress**: crafting and furnaces done; tools, hunger and experience in the next version |
+| 6 | Animals, then monsters and fighting | Started: four animals and four monsters in the next version |
 | 7 | Villages and other structures | Planned |
 | 8 | The Nether, then the End | Planned |
 
@@ -41,7 +42,7 @@ Version 0.2.0 for Minecraft Java 26.3. Last updated 18 December 2026.
 - [x] Doors, trapdoors, gates, levers and buttons
 - [ ] Fences, walls, panes and stair corners that connect
 - [x] Chests, barrels, the crafting table and furnaces, saved in official chunks
-- [ ] Water and lava flowing, sand and gravel falling
+- [x] Water and lava flowing, sand and gravel falling (in the next version)
 - [ ] Redstone, crops and growing trees
 
 ## Survival
@@ -49,11 +50,13 @@ Version 0.2.0 for Minecraft Java 26.3. Last updated 18 December 2026.
 - [x] Health, fall damage, death and respawning
 - [x] Mined blocks drop items, and you pick them up
 - [x] The whole inventory, armor slots, off hand and throwing items
-- [ ] Faster and slower tools
+- [x] Faster and slower tools that wear out (in the next version)
 - [x] Crafting in the 2x2 grid of the inventory and at a 3x3 crafting table, with the recipe book
-- [x] Furnaces, smokers and blast furnaces (smelting, fuel, progress, autonomous ticking and saving; experience later)
-- [ ] Hunger, experience, enchanting and beds
-- [ ] Animals, monsters, villagers and fighting
+- [x] Furnaces, smokers and blast furnaces (smelting, fuel, progress, autonomous ticking and saving)
+- [x] Hunger, eating and experience (in the next version)
+- [x] Cows, pigs, sheep and chickens; zombies, skeletons, spiders and creepers, and fighting them (in the next version)
+- [ ] Enchanting, brewing, sleeping in beds and status effects
+- [ ] Villagers and every other animal and monster
 
 ## Playing together
 

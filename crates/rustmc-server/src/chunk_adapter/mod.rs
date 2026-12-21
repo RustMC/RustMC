@@ -3,9 +3,9 @@
 //! This is the wire half of vanilla terrain: it turns the generator's column
 //! data (block-state names from the material-rule descent plus biome
 //! identifiers) into the packet body a 26.3 client accepts, using the same
-//! field order, bit widths, and palette rules as the synthetic preview path
-//! (`crate::java_preview`), whose packet-ID and field-order provenance is
-//! logged in `docs/PROVENANCE.md`. The container, heightmap, and light facts
+//! field order, bit widths, and palette rules first measured for the early
+//! synthetic terrain, whose packet-ID and field-order provenance is logged in
+//! `docs/PROVENANCE.md`. The container, heightmap, and light facts
 //! this module adds on top are stated at each write site and are logged as
 //! `docs/PROVENANCE.md` Session 11, which also records the registry-count fact
 //! that was removed from a tracked comment rather than left in the code. Nothing
@@ -26,8 +26,9 @@
 //! # Deferred
 //!
 //! * Client observation: the tests below decode the encoded bytes back off the
-//!   wire, so they pin self-consistency and the preview's accepted shape. A
-//!   26.3 client has not yet been shown an adapter-built real column.
+//!   wire, so they pin self-consistency only. The server sends the chunks
+//!   `worldgen::encode` builds and uses only the registry tables from here; the
+//!   rest feeds the measuring tools.
 //! * Block entities: the list is always empty (VarInt 0). The vanilla
 //!   generator's decorations are not yet entities.
 //! * Border blocks: section containers hold only this chunk's 16x16 columns;
@@ -89,8 +90,7 @@ pub const BLOCK_PALETTE_MAX_BITS: usize = 8;
 pub const BIOME_PALETTE_MIN_BITS: usize = 1;
 /// Beyond this the biome container switches to the global (direct) palette.
 pub const BIOME_PALETTE_MAX_BITS: usize = 3;
-/// Per-batch chunk budget inherited from the accepted preview path; one chunk
-/// packet must fit inside it on its own.
+/// Largest chunk packet the encoder accepts.
 pub const MAX_CHUNK_PACKET_BYTES: usize = 768 * 1024;
 
 /// Everything that can stop a column from becoming a packet.
@@ -401,22 +401,6 @@ fn chunk_origin(chunk_x: i32, chunk_z: i32) -> Result<(i32, i32), EncodeError> {
     Ok((x, z))
 }
 
-/// Discards a partly built chunk when it is no longer useful to the caller.
-pub fn chunk_from_generator_cancellable(
-    generator: &VanillaGenerator,
-    chunk_x: i32,
-    chunk_z: i32,
-    tables: &RegistryTables,
-    mut should_cancel: impl FnMut() -> bool,
-) -> Result<Option<VanillaChunk>, EncodeError> {
-    match build_vanilla_chunk(generator, chunk_x, chunk_z, tables, || {
-        if should_cancel() { Err(()) } else { Ok(()) }
-    }) {
-        Ok(result) => result.map(Some),
-        Err(()) => Ok(None),
-    }
-}
-
 fn build_vanilla_chunk<C>(
     generator: &VanillaGenerator,
     chunk_x: i32,
@@ -689,8 +673,7 @@ fn write_light(
 
 /// Vertical skylight only: the column above a cell decides its level, leaves
 /// and fluid cost one level, anything else closes the column. Boundary layers
-/// above and below the buildable range are treated as air, matching the
-/// preview's accepted output.
+/// above and below the buildable range are treated as air.
 fn sky_layers(
     chunk: &VanillaChunk,
     tables: &RegistryTables,
