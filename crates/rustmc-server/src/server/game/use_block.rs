@@ -391,7 +391,12 @@ impl Game {
         if player.sneaking && holding_anything {
             return false;
         }
-        if !within_reach(player.position, player.game_mode, action.pos) {
+        if !within_reach(
+            player.position,
+            player.sneaking,
+            player.game_mode,
+            action.pos,
+        ) {
             return false;
         }
         let yaw = player.yaw;

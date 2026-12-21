@@ -1,4 +1,5 @@
-//! Prepare local-only identifier metadata from the licensed official 26.3 archive.
+//! Prepare the registry manifest (identifiers and tags) that a `server.toml`
+//! setup needs, from the official 26.3 server archive.
 use serde_json::Value;
 use std::{
     error::Error,
@@ -60,7 +61,7 @@ fn prepare(archive: &Path, output: &Path, report: &Path) -> Result<(), Box<dyn E
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<_> = std::env::args_os().collect();
     if args.len() != 4 {
-        return Err("usage: prepare_preview_registry OFFICIAL_SERVER_JAR LOCAL_OUTPUT_TOML OFFICIAL_REGISTRIES_REPORT".into());
+        return Err("usage: prepare_registry_manifest OFFICIAL_SERVER_JAR LOCAL_OUTPUT_TOML OFFICIAL_REGISTRIES_REPORT".into());
     }
     prepare(
         Path::new(&args[1]),

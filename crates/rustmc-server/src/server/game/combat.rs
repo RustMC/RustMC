@@ -21,7 +21,6 @@ use std::sync::Arc;
 
 use super::Game;
 use super::animals::{ATTACK_REACH, weapon_damage};
-use super::blocks::EYE_HEIGHT;
 use super::health::{Cause, takes_damage};
 use crate::item::ItemStack;
 use crate::java_packets::play::clientbound;
@@ -33,8 +32,6 @@ use crate::world::inventory::{
     CHEST_SLOT, FEET_SLOT, HEAD_SLOT, LEGS_SLOT, OFF_HAND_SLOT, PlayerInventory,
 };
 
-/// Sneaking eye height in blocks.
-const SNEAK_EYE_HEIGHT: f64 = 1.27;
 /// Invulnerability ticks after a player takes entity damage.
 pub const PLAYER_HURT_IMMUNITY_TICKS: u32 = 10;
 /// Knockback impulse applied on melee hits.
@@ -212,16 +209,7 @@ impl Game {
         let attacker_eid = attacker.entity_id;
         let attacker_name = attacker.profile.name.clone();
         let attacker_pos = attacker.position;
-        let eye = [
-            attacker_pos[0],
-            attacker_pos[1]
-                + if attacker.sneaking {
-                    SNEAK_EYE_HEIGHT
-                } else {
-                    EYE_HEIGHT
-                },
-            attacker_pos[2],
-        ];
+        let eye = super::reach::eye_position(attacker_pos, attacker.sneaking);
         let damage = weapon_damage(attacker.inventory.held_item().map(ItemStack::item));
         let Some(target) = self.players.get(&target_id) else {
             return true;

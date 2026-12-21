@@ -7,7 +7,8 @@
 //! duplicate-login replacement, keep-alive with timeout kicks, teleport
 //! confirmation, chunk streaming around each player, persistence (see
 //! `persist`), clean disconnect and save on shutdown.
-//! Not done: movement validation and block play (D), chat and commands (E).
+//! The rules themselves (blocks, chat, commands, mobs, fluids and the rest) are
+//! in the submodules, each with its own list of what is missing.
 
 mod about;
 mod animals;
@@ -37,6 +38,7 @@ mod later;
 mod monsters;
 mod movement;
 mod players;
+mod reach;
 mod recipe_book;
 mod stats;
 mod ticks;
@@ -74,10 +76,10 @@ use crate::net::crypto::random_bytes;
 use crate::net::framing::Packet;
 use crate::net::identity::{GameProfile, uuid_text};
 use crate::net::login::JoinRequest;
-use crate::preview_data::RegistryManifest;
 use crate::protocol::ids::{DynamicRegistryIds, ProtocolIds};
 use crate::protocol::movement::AcceptTeleportation;
 use crate::recipes::Recipes;
+use crate::registry_manifest::RegistryManifest;
 use crate::storage::container_journal::ContainerJournal;
 use crate::storage::journal::Journal;
 use crate::storage::players::{KeptStack, PlayerData};

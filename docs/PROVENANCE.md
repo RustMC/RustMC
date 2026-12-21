@@ -24,7 +24,7 @@ No game data, protocol fixtures, or generated assets are distributed in M0. Depe
 
 M2's checked-in test bytes are independently constructed protocol probes, not captured client assets. Java 26.3 status was observed in the owner's running client on 29 September 2026. Bedrock discovery text still needs real-client observation before compatibility is marked tested. No new Cargo dependency was added for M2 discovery; the existing locked license policy remains unchanged.
 
-The opt-in Java preview uses `uuid` 1.28.0 (initially added at 1.26.1) to assign a fresh connection-scoped v4 session ID without implementing custom randomness. Its `getrandom` 0.4.3 dependency obtains entropy from the operating system; `cfg-if` 1.0.5 and target-specific `r-efi` 6.0.0 are transitive support packages. Their locked metadata declares `Apache-2.0 OR MIT`, `MIT OR Apache-2.0`, `MIT OR Apache-2.0`, and `MIT OR Apache-2.0 OR LGPL-2.1-or-later` respectively, so an Apache-2.0 option is available for each. The policy gate checks exact declarations and requires review on change. This is a metadata review, not a binary-distribution notice audit or security audit.
+The opt-in Java preview, removed in December 2026 together with this dependency, used `uuid` 1.28.0 (initially added at 1.26.1) to assign a fresh connection-scoped v4 session ID without implementing custom randomness. Its `getrandom` 0.4.3 dependency obtains entropy from the operating system; `cfg-if` 1.0.5 and target-specific `r-efi` 6.0.0 are transitive support packages. Their locked metadata declares `Apache-2.0 OR MIT`, `MIT OR Apache-2.0`, `MIT OR Apache-2.0`, and `MIT OR Apache-2.0 OR LGPL-2.1-or-later` respectively, so an Apache-2.0 option is available for each. The policy gate checks exact declarations and requires review on change. This is a metadata review, not a binary-distribution notice audit or security audit.
 
 ## License and locked Cargo dependency review
 
@@ -1452,7 +1452,7 @@ Where `minecraft.wiki` pages disagree (such as `Item modifier` vs. `Fortune` on 
 - `Java Edition protocol/Data types` (revision `3855787`) in [`slot.rs`](../crates/rustmc-server/src/protocol/slot.rs), [`chat.rs`](../crates/rustmc-server/src/protocol/chat.rs), [`entity_spawn.rs`](../crates/rustmc-server/src/protocol/entity_spawn.rs), and [`player_info.rs`](../crates/rustmc-server/src/protocol/player_info.rs)
 - `Java Edition protocol/Registries` (revision `3886333`) in [`ids.rs`](../crates/rustmc-server/src/protocol/ids.rs)
 - `Java Edition protocol/Inventory` (revision `3201379`) in [`inventory.rs`](../crates/rustmc-server/src/world/inventory.rs) and [`discovery_java.rs`](../crates/rustmc-server/src/discovery_java.rs) (also cited in [`brewing.rs`](https://github.com/RustMC/RustMC/blob/16d8900/crates/rustmc-server/src/world/brewing.rs))
-- `Java Edition protocol/Packets` (revision `3868170`) in [`inventory.rs`](../crates/rustmc-server/src/world/inventory.rs), [`discovery_java.rs`](../crates/rustmc-server/src/discovery_java.rs), [`furnace.rs`](https://github.com/RustMC/RustMC/blob/16d8900/crates/rustmc-server/src/world/furnace.rs), [`brewing.rs`](https://github.com/RustMC/RustMC/blob/16d8900/crates/rustmc-server/src/world/brewing.rs), [`container_data.rs`](https://github.com/RustMC/RustMC/blob/16d8900/crates/rustmc-server/src/world/container_data.rs), [`events.rs`](../crates/rustmc-server/src/world/events.rs), [`entity/item.rs`](../crates/rustmc-server/src/entity/item.rs), [`chat.rs`](../crates/rustmc-server/src/protocol/chat.rs), [`entity_spawn.rs`](../crates/rustmc-server/src/protocol/entity_spawn.rs), and [`player_info.rs`](../crates/rustmc-server/src/protocol/player_info.rs)
+- `Java Edition protocol/Packets` (revision `3868170`) in [`inventory.rs`](../crates/rustmc-server/src/world/inventory.rs), [`discovery_java.rs`](../crates/rustmc-server/src/discovery_java.rs), [`furnace.rs`](https://github.com/RustMC/RustMC/blob/16d8900/crates/rustmc-server/src/world/furnace.rs), [`brewing.rs`](https://github.com/RustMC/RustMC/blob/16d8900/crates/rustmc-server/src/world/brewing.rs), [`container_data.rs`](https://github.com/RustMC/RustMC/blob/16d8900/crates/rustmc-server/src/world/container_data.rs), [`events.rs`](https://github.com/RustMC/RustMC/blob/f66f622/crates/rustmc-server/src/world/events.rs), [`entity/item.rs`](../crates/rustmc-server/src/entity/item.rs), [`chat.rs`](../crates/rustmc-server/src/protocol/chat.rs), [`entity_spawn.rs`](../crates/rustmc-server/src/protocol/entity_spawn.rs), and [`player_info.rs`](../crates/rustmc-server/src/protocol/player_info.rs)
 - Additional `Data component format` (revision `3903955`) subpages: `Data component format/damage` (revision `3536877`), `Data component format/max damage` (revision `3389861`), `Data component format/custom name` (revision `3863465`), `Data component format/item name` (revision `3728022`), `Data component format/enchantments` (revision `3849825`), `Data component format/stored enchantments` (revision `3849830`), `Data component format/repair cost` (revision `2710067`), `Data component format/potion contents` (revision `3676971`, with `Entity format/potion contents` revision `3620348`), `Data component format/trim` (revision `3685746`), `Data component format/suspicious stew effects` (revision `3277335`), `Data component format/instrument` (revision `3685633`), and `Data component format/ominous bottle amplifier` (revision `3277333`), alongside `Text component format` (revision `3862222`), `Enchantment` (revision `3902233`), `Anvil` (revision `3902804`), and `Java Edition 1.21.9` (`3880956`) / `Java Edition 25w34a` (`3601201`), across [`item.rs`](../crates/rustmc-server/src/item.rs), [`slot.rs`](../crates/rustmc-server/src/protocol/slot.rs), [`anvil.rs`](https://github.com/RustMC/RustMC/blob/16d8900/crates/rustmc-server/src/world/anvil.rs), [`brewing.rs`](https://github.com/RustMC/RustMC/blob/16d8900/crates/rustmc-server/src/world/brewing.rs), [`recipe_data.rs`](https://github.com/RustMC/RustMC/blob/16d8900/crates/rustmc-server/src/world/recipe_data.rs), and [`loot.rs`](https://github.com/RustMC/RustMC/blob/16d8900/crates/rustmc-server/src/world/loot.rs)
 
 Documented choices where `minecraft.wiki` pages or sections disagree:
@@ -1766,13 +1766,34 @@ Onlooker packets for remote player appearance were captured live on the official
     type `2` for `13` ticks with a wooden spear, whose item report has
     `attack_animation` `stab`, `13`.
   - A successful use (chest, crafting table, furnace, trapdoor, fence gate,
-    barrel, button, oak door) or placement sends the swing twice at the same
-    moment. An iron door and an empty off hand send none.
+    barrel, oak door, button, also one that is already pressed) or placement
+    sends the swing twice at the same moment. An iron door and an empty off hand send none.
 - **Live comparison against official 26.3 (17 December).**
   - 10 live checks (two `Client Information` skin/hand updates, sneak on/off,
     `PUNCH` arm swing, equipping all 6 slots, hotbar switch to empty, hand
     swap `Entity Event 55`, late-joining viewer spawn metadata and equipment):
     **10 / 10 matched (0 differences)**.
+
+## Block reach distance (17 December 2026)
+
+Measured directly on the official Java 26.3 server with a test client sending
+`player_action` and `use_item_on` packets:
+
+- **AABB reach boundaries.** With a target block at `(10, 101, 5)` and player
+  standing on `y = 100`, Survival accepted `x = 4.51` (distance `5.49` to AABB)
+  and rejected `x = 4.49` (`5.51`); Creative accepted `x = 4.01` (`5.99`) and
+  rejected `x = 3.99` (`6.01`). This confirms Euclidean distance from the eye
+  to the target's unit AABB against `block_interaction_range + 1.0` (`5.5`
+  Survival, `6.0` Creative).
+- **Sneaking eye height.** Overhead target at `y = 107` from `y = 100` was
+  reachable while standing (`eye = 101.62`, distance `5.38`) and rejected while
+  sneaking (`eye = 101.27`, distance `5.73`), while `y = 106` succeeded while
+  sneaking.
+- **No line-of-sight check (#174).** Official 26.3 does not test for walls
+  between the player and the block: a modified client can break or place
+  blocks behind a 3x3 stone wall within distance. RustMC matches this and
+  checks distance only (`server/game/reach.rs`).
+
 ## Survival digging, tools and harvest drops (17 December 2026)
 
 All 1,280 non-air, non-fluid blocks of Minecraft Java 26.3 were measured live

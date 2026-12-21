@@ -219,7 +219,11 @@ fn onlookers_see_sneak_swing_held_items_armor_and_skin_layers_live_and_on_join()
             play::clientbound::SWING_ANIMATION => break,
             play::clientbound::SET_EQUIPMENT => panic!("equipment sent again unchanged"),
             play::clientbound::SET_ENTITY_DATA => {
-                assert_ne!(entity_id(&packet.body), eid, "entity data sent again unchanged");
+                assert_ne!(
+                    entity_id(&packet.body),
+                    eid,
+                    "entity data sent again unchanged"
+                );
             }
             _ => {}
         }
