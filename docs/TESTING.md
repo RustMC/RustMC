@@ -25,8 +25,8 @@ CI runs them on Linux, Windows and macOS. Slow runners set
 
 These are marked `#[ignore]` because the official files may not be
 redistributed. Prepare the data as [DEVELOPMENT.md](DEVELOPMENT.md) describes,
-then run them with `cargo test -- --ignored`. The reason on each `#[ignore]`
-says what it needs, for example:
+then run them with `cargo test -- --ignored`. They find it through these
+variables; a test that misses one says which:
 
 | Variable | Points at |
 | --- | --- |

@@ -63,7 +63,7 @@ pub fn parse_config(input: &str) -> Result<Config, String> {
             ),
             "listener" => {
                 return Err(
-                    "`listener` belonged to the removed terrain preview; configure `[server]` instead"
+                    "`[listener]` belonged to the removed terrain preview; delete that table and configure `[server]`"
                         .to_owned(),
                 );
             }

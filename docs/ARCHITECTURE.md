@@ -1,8 +1,8 @@
 # RustMC architecture
 
-One process runs one shared world. The first two sections describe the server as
-it is. From "Correctness contract" on, the page is a **proposal** for running the
-game on several threads; none of that part is built.
+One process runs one shared world. "How the server works now" describes the
+server as it is. Everything after it is a **proposal**, mainly for running the
+game on several threads; none of that is built.
 
 ## How the server works now
 
@@ -13,15 +13,17 @@ client ─ TCP ─ connection thread ─ intents ─> game loop (one thread, 20 
                                                            └─> storage (region files, players, journals)
 ```
 
-- **Connections** (`net`, `server/connection.rs`) log players in, decode and
-  check packets, and pass on what the player wants. They never change the world.
+- **Connections** (`net`, `server/connection.rs`) log players in, check the size
+  and rate of what they send, and pass their packets on. They never change the
+  world.
 - **The game loop** (`server/game.rs`) is the only owner of the world and the
-  players, so changes happen in one defined order and need no locks.
+  players, so changes happen in one defined order and need no locks. It
+  also decodes and checks the packets of players in the world.
 - **Chunk workers** (`worldgen`, `server/world`) build chunks from the official
   data without holding up a tick.
 - **Storage** (`storage`) reads and writes Minecraft's own file formats. Block
-  edits and containers go through a journal first, so a crash does not undo
-  them.
+  edits and containers go through a journal first, so a crash loses
+  at most the tick in progress.
 - **Rules from data** (`recipes`, `loot`, `item`): what the official data files
   define is read from them instead of being written into the code.
 

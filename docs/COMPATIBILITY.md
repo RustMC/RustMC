@@ -32,7 +32,7 @@ within the limits given.
 | Overworld | Tested, partial | No structures; about 98% of blocks equal in the measured worlds |
 | Nether and End | Missing | |
 | Breaking, placing and using blocks | Tested, partial | No redstone; see PARITY.md for each kind of block |
-| Inventory, crafting, furnaces, chests | Tested, partial | No enchanting, brewing, anvils, smithing or stonecutting in play. Rules for several of these exist as library code that the server does not use yet |
+| Inventory, crafting, furnaces, chests | Tested, partial | No enchanting, brewing, anvils, grindstones, smithing or stonecutting |
 | Survival: health, hunger, tools, experience | Tested, partial | See PARITY.md |
 | Animals and monsters | Tested, partial | Eight kinds |
 | Commands and chat | Tested, partial | [COMMANDS.md](COMMANDS.md) lists the commands; chat is not signed |

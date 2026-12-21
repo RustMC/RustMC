@@ -1,13 +1,12 @@
 # Commands
 
-The commands the server accepts, typed by players (with or without `/`) or at
-the server console.
+The commands the server accepts, typed by players with `/` or at the server
+console with or without it.
 
 ## The playable server
 
 The playable server ([SERVER.md](SERVER.md)) runs its own commands against the
-shared world, typed by players (with or without `/`) or at the server
-console. Players have their level from `ops.json` (0 if they are not an
+shared world. Players have their level from `ops.json` (0 if they are not an
 operator); the console has level 4. Levels follow the vanilla command pages
 on minecraft.wiki.
 

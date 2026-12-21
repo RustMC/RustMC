@@ -6,7 +6,9 @@ schema_version = 1
 # server.properties (online-mode becomes online_mode). Three local files are
 # required: the identifier manifest of the official 26.3
 # registries (prepare_registry_manifest), the 26.3 block-state and biome id
-# table (prepare_chunk_registry) and the official registries.json report.
+# table (prepare_chunk_registry) and the official registries.json report. The
+# official data/ directory must lie next to reports/; docs/DEVELOPMENT.md shows
+# how to make all of them.
 [server]
 registry_manifest = "/path/to/registries.toml"
 registry_table = "/path/to/chunk-registry-26.3.json"

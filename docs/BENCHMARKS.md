@@ -10,7 +10,7 @@ These are **development-listener bind timings, not Minecraft server startup or f
 
 Historical method: the M1 measurement script requested `POSIX_FADV_DONTNEED` for the executable before each `cold_hint` launch, then immediately ran a `warm_repeat` launch. The kernel may retain cached pages, so `cold_hint` is **not a verified cold OS-cache condition**. `code_entry_to_bound_ms` is the monotonic interval from the beginning of Rust `main` to successful local bind, reported by the process. `parent_spawn_to_bound_ms` was measured by the parent process from just before process creation until its `listener_bound` line was read; it includes process creation, scheduling, and pipe delivery. Each child received SIGTERM and exited cleanly. No high-percentile or capacity claim follows from these ten samples. The historical script was retired when developer tools moved to Rust; do not treat the new method as a reproduction of its cache hint.
 
-For new warm-only samples, run `cargo build --release --workspace --locked`, then `cargo run -p rustmc-tools --bin measure_startup --locked -- --pairs 5`. This Rust tool emits first/warm-repeat pairs without a cache-drop request. Record its raw output and host details separately before comparing runs.
+The tool that took these samples measured the removed preview listener and is gone. A new one has to time the real server, up to its `Done (` line.
 
 | Cycle | Mode | Cache-drop requested | Code entry to bind (ms) | Parent spawn to bound (ms) |
 | --- | --- | --- | ---: | ---: |

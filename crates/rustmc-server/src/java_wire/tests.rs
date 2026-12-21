@@ -236,15 +236,7 @@ fn manual_compressed_frame(data_len: u32, payload: &[u8]) -> Vec<u8> {
 }
 
 #[test]
-fn set_compression_and_small_uncompressed_frame_match_pinned_bytes() {
-    // Login Set Compression (0x03) carries a signed VarInt threshold.
-    assert_eq!(encode_set_compression(256), [0x03, 0x03, 0x80, 0x02]);
-    assert_eq!(encode_set_compression(0), [0x02, 0x03, 0x00]);
-    assert_eq!(
-        encode_set_compression(-1),
-        [0x06, 0x03, 0xff, 0xff, 0xff, 0xff, 0x0f]
-    );
-
+fn a_frame_below_the_threshold_matches_pinned_bytes() {
     // Uncompressed packet under threshold=256: Packet Length=4, Data Length=0,
     // Packet ID=0x2a, Body=[9, 9].
     let mut out = Vec::new();

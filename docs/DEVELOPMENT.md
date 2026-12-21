@@ -1,6 +1,6 @@
 # Development
 
-Linux/Fedora is the initially tested environment. Install Git and rustup from trusted sources; `rust-toolchain.toml` pins Rust 1.98.1 with rustfmt and clippy. Other platforms are unverified. Direct libraries include `toml` for configuration parsing, `signal-hook` for Unix shutdown signals, `uuid` for player and entity ids, and `rustc-hash` for bounded generator coordinate caches; see [provenance](PROVENANCE.md) for locked licenses and review scope. Do not update dependencies or toolchain merely to hide a failing check.
+Linux/Fedora is the initially tested environment. Install Git and rustup from trusted sources; `rust-toolchain.toml` pins Rust 1.98.1 with rustfmt and clippy. Other platforms are unverified. Direct libraries include `toml` for configuration parsing, `signal-hook` for Unix shutdown signals, and `rustc-hash` for bounded generator coordinate caches; see [provenance](PROVENANCE.md) for locked licenses and review scope. Do not update dependencies or toolchain merely to hide a failing check.
 
 From the repository root:
 
@@ -49,7 +49,7 @@ or redistributed assets.
 rustmc_data_dir="$HOME/.cache/rustmc-data"
 mkdir -p "$rustmc_data_dir/reports"
 curl --fail --location --output "$rustmc_data_dir/server-26.3.jar"   https://piston-data.mojang.com/v1/objects/33680f5f2ac32864d6d7cf5e56a705fdb3e05f4c/server.jar
-(cd "$rustmc_data_dir/reports" &&   java -DbundlerMainClass=net.minecraft.data.Main -jar "$rustmc_data_dir/server-26.3.jar" --reports)
+(cd "$rustmc_data_dir/reports" &&   java -DbundlerMainClass=net.minecraft.data.Main -jar "$rustmc_data_dir/server-26.3.jar" --reports --server)
 cargo run -p rustmc-tools --bin prepare_registry_manifest --locked --   "$rustmc_data_dir/server-26.3.jar"   "$rustmc_data_dir/registries.toml"   "$rustmc_data_dir/reports/generated/reports/registries.json"
 ```
 
@@ -61,6 +61,10 @@ cargo run -p rustmc-tools --bin prepare_chunk_registry --locked -- \
   "$rustmc_data_dir/registries.toml" \
   "$rustmc_data_dir/chunk-registry-26.3.json"
 ```
+
+The generator also writes `data/` next to `reports/`, which the terrain is made
+from. Leave the two side by side; the server finds them through
+`registries_report`, or set `worldgen_data` to the directory that holds both.
 
 Keep the generated files outside Git. These three are the `registry_manifest`,
 `registry_table` and (from the reports) `registries_report` inputs of
@@ -79,14 +83,11 @@ the default preset merely because its client version matches.
 
 ## Vanilla 26.3 rule data root
 
-The recipe (crafting, cooking, stonecutting, transmute, item repair, brewing,
-and smithing), fuel, anvil, enchanting table, grindstone, enchantment, item
-default component, tool rule, loot table (block, entity, chest, gameplay, and
-archaeology), and static protocol ID loaders read Java 26.3 data and reports at
-runtime from an operator-provisioned directory. The server uses the recipe,
-smelting, fuel, block loot, item component and id loaders. The enchanting,
-anvil, grindstone, brewing, smithing and stonecutting rules are library code
-that the server does not use yet.
+The loaders for crafting and cooking recipes, fuels, enchantment definitions,
+item components, tool rules, block and entity loot tables and protocol ids read
+Java 26.3 data and reports at runtime from a directory the operator prepares.
+Stonecutting and smithing recipes are skipped, and there are no rules yet for
+anvils, grindstones, brewing or the enchanting table.
 
 In addition to recipes, tags, loot tables, and enchantments, the data root
 needs `data/minecraft/instrument`, `data/minecraft/tags/instrument`, and

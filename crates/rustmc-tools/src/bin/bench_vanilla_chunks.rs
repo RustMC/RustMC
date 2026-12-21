@@ -269,7 +269,8 @@ fn run(args: &[String]) -> Result<(), String> {
 
 /// A joining player's view, cold: every worker owns a generator
 /// and takes the next chunk of the spawn view from one shared queue, then
-/// builds and encodes it as the server's chunk workers do. Prints the load
+/// builds and encodes it. This is the older generator of the measuring tools, not
+/// the `worldgen` engine the server runs. Prints the load
 /// time, the square's chunks per second, and per-chunk percentiles.
 fn measure_throughput(config: &Config) -> Result<(), String> {
     let text = std::fs::read_to_string(&config.registry)

@@ -746,7 +746,7 @@ fn rejects_unsupported_or_removed_components_truncated_input_and_oversized_count
 
 /// `RUSTMC_VANILLA_DATA=<root> cargo test -p rustmc-server --lib -- --ignored vanilla_registries_round_trip_slot_with_all_components`
 #[test]
-#[ignore]
+#[ignore = "needs RUSTMC_VANILLA_DATA"]
 fn vanilla_registries_round_trip_slot_with_all_components() {
     let root = std::env::var("RUSTMC_VANILLA_DATA")
         .expect("set RUSTMC_VANILLA_DATA to the provisioned 26.3 data root");

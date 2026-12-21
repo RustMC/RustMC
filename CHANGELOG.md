@@ -10,7 +10,7 @@
 - Renamed the tool `prepare_preview_registry` to `prepare_registry_manifest`, which is what it makes.
 - Removed `log_level` from `server.toml`: it was required but never had an effect. A file that still has it works and prints a notice.
 - An error before the port opens now exits with `4`, as documented, and a busy port is named in the message.
-- Removed world code that only the preview used.
+- Removed world code that only the preview used, the `uuid` dependency and the `measure_startup` tool, which timed the preview.
 - Rewrote the architecture, compatibility and testing pages for the server as it is now.
 
 ## 0.2.0 for Minecraft Java 26.3 (18 December 2026)

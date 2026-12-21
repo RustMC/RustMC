@@ -27,7 +27,8 @@
 //!
 //! * Client observation: the tests below decode the encoded bytes back off the
 //!   wire, so they pin self-consistency only. The server sends the chunks
-//!   `worldgen::encode` builds; this adapter feeds the measuring tools.
+//!   `worldgen::encode` builds and uses only the registry tables from here; the
+//!   rest feeds the measuring tools.
 //! * Block entities: the list is always empty (VarInt 0). The vanilla
 //!   generator's decorations are not yet entities.
 //! * Border blocks: section containers hold only this chunk's 16x16 columns;
@@ -398,22 +399,6 @@ fn chunk_origin(chunk_x: i32, chunk_z: i32) -> Result<(i32, i32), EncodeError> {
         return Err(overflow());
     }
     Ok((x, z))
-}
-
-/// Discards a partly built chunk when it is no longer useful to the caller.
-pub fn chunk_from_generator_cancellable(
-    generator: &VanillaGenerator,
-    chunk_x: i32,
-    chunk_z: i32,
-    tables: &RegistryTables,
-    mut should_cancel: impl FnMut() -> bool,
-) -> Result<Option<VanillaChunk>, EncodeError> {
-    match build_vanilla_chunk(generator, chunk_x, chunk_z, tables, || {
-        if should_cancel() { Err(()) } else { Ok(()) }
-    }) {
-        Ok(result) => result.map(Some),
-        Err(()) => Ok(None),
-    }
 }
 
 fn build_vanilla_chunk<C>(
