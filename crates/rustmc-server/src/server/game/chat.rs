@@ -203,6 +203,16 @@ impl Game {
     /// again, since the sender may have lost it or left in the meantime.
     pub(super) fn profile_looked_up(&mut self, answer: Answer) {
         let Answer { request, account } = answer;
+        if let Sender::Player(id) = request.sender
+            && !self.players.contains_key(&id)
+        {
+            // Nobody is left to tell, so the log says that it did not happen.
+            log::event(
+                "command_dropped",
+                &[("command", &request.line), ("reason", &"the sender left")],
+            );
+            return;
+        }
         match account {
             Ok(Some(account)) => {
                 self.profiles.remember(account);
