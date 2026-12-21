@@ -7,6 +7,7 @@ use crate::storage::journal::{BlockEdit, Journal};
 
 const ARROW_TYPE: u32 = 6;
 const CREEPER_TYPE: u32 = 32;
+const PLAYER_TYPE: u32 = 159;
 const XP_ORB_TYPE: u32 = 50;
 const SKELETON_TYPE: u32 = 118;
 const SPIDER_TYPE: u32 = 127;
@@ -167,24 +168,6 @@ fn start_monster_server(dir: &std::path::Path, base_y: i32) -> TestServer {
     }
 }
 
-fn collect_for(client: &mut Client, duration: Duration) -> Vec<Packet> {
-    let mut out = Vec::new();
-    let deadline = std::time::Instant::now() + duration.mul_f64(time_scale());
-    let _ = client
-        .stream
-        .set_read_timeout(Some(Duration::from_millis(30)));
-    while std::time::Instant::now() < deadline {
-        if let Some(packet) = client.try_recv() {
-            answer_like_a_client(client, &packet);
-            out.push(packet);
-        }
-    }
-    let _ = client
-        .stream
-        .set_read_timeout(Some(Duration::from_secs(10)));
-    out
-}
-
 fn send_command(client: &mut Client, cmd: &str) {
     let mut body = Vec::new();
     put_string(cmd, &mut body);
@@ -221,7 +204,13 @@ fn zombie_skeleton_creeper_peaceful_and_pvp_combat_work_end_to_end() {
     // 1. Summon Zombie right next to Hunter -> zombie attacks Hunter (`SET_HEALTH` < 20),
     //    then Hunter kills Zombie with 3 diamond-sword hits -> XP orbs + death!
     send_command(&mut hunter, &format!("summon zombie 1.8 {base_y} 0.5"));
-    let pkts = collect_for(&mut hunter, Duration::from_millis(900));
+    let is_hurt = |p: &Packet| {
+        p.id == play::clientbound::SET_HEALTH
+            && f32::from_be_bytes(p.body[..4].try_into().expect("hp")) < 20.0
+    };
+    let pkts = collect_until(&mut hunter, Duration::from_millis(900), |seen| {
+        !added_entities(seen, ZOMBIE_TYPE).is_empty() && seen.iter().any(is_hurt)
+    });
     let zombie_eid = pkts
         .iter()
         .find_map(|p| {
@@ -231,10 +220,7 @@ fn zombie_skeleton_creeper_peaceful_and_pvp_combat_work_end_to_end() {
                 .map(|(eid, _)| eid)
         })
         .expect("zombie spawned");
-    let hurt_by_zombie = pkts.iter().any(|p| {
-        p.id == play::clientbound::SET_HEALTH
-            && f32::from_be_bytes(p.body[..4].try_into().expect("hp")) < 20.0
-    });
+    let hurt_by_zombie = pkts.iter().any(is_hurt);
     assert!(hurt_by_zombie, "zombie must hit nearby Survival player");
 
     // Hit until the zombie dies: a hit inside its hurt immunity (10 ticks) is
@@ -256,7 +242,12 @@ fn zombie_skeleton_creeper_peaceful_and_pvp_combat_work_end_to_end() {
 
     // 2. Summon Skeleton 7 blocks away -> spawns with bow `SET_EQUIPMENT` & shoots an Arrow!
     send_command(&mut hunter, &format!("summon skeleton 7.5 {base_y} 0.5"));
-    let pkts = collect_for(&mut hunter, Duration::from_millis(1_100));
+    let pkts = collect_until(&mut hunter, Duration::from_millis(1_100), |seen| {
+        !added_entities(seen, SKELETON_TYPE).is_empty()
+            && seen
+                .iter()
+                .any(|p| p.id == play::clientbound::SET_EQUIPMENT)
+    });
     let skel_eid = pkts
         .iter()
         .find_map(|p| {
@@ -332,7 +323,14 @@ fn zombie_skeleton_creeper_peaceful_and_pvp_combat_work_end_to_end() {
     }
     assert!(pkts.iter().any(is_spider), "spider spawned");
     send_command(&mut hunter, "difficulty peaceful");
-    let pkts = collect_for(&mut hunter, Duration::from_millis(300));
+    let pkts = collect_until(&mut hunter, Duration::from_millis(300), |seen| {
+        [
+            play::clientbound::CHANGE_DIFFICULTY,
+            play::clientbound::REMOVE_ENTITIES,
+        ]
+        .iter()
+        .all(|&id| seen.iter().any(|p| p.id == id))
+    });
     assert!(
         pkts.iter()
             .any(|p| p.id == play::clientbound::CHANGE_DIFFICULTY && p.body == vec![0, 0]),
@@ -351,22 +349,23 @@ fn zombie_skeleton_creeper_peaceful_and_pvp_combat_work_end_to_end() {
     // 5. PvP melee: second player joins right at spawn, Hunter attacks them -> Rival loses health!
     let mut rival = join_playing(server.address, "Rival");
     receive_until(&mut rival, play::clientbound::CHUNK_BATCH_FINISHED);
-    let pkts = collect_for(&mut hunter, Duration::from_millis(250));
+    let pkts = collect_until(&mut hunter, Duration::from_millis(250), |seen| {
+        !added_entities(seen, PLAYER_TYPE).is_empty()
+    });
     let rival_eid = pkts
         .iter()
         .find_map(|p| {
             (p.id == play::clientbound::ADD_ENTITY)
                 .then(|| parse_add_entity(&p.body))
-                .filter(|(_, et)| *et == 159)
+                .filter(|(_, et)| *et == PLAYER_TYPE)
                 .map(|(eid, _)| eid)
         })
         .expect("hunter sees rival player entity");
     send_attack(&mut hunter, rival_eid);
-    let rival_pkts = collect_for(&mut rival, Duration::from_millis(300));
-    let rival_hurt = rival_pkts.iter().any(|p| {
-        p.id == play::clientbound::SET_HEALTH
-            && f32::from_be_bytes(p.body[..4].try_into().expect("hp")) < 20.0
+    let rival_pkts = collect_until(&mut rival, Duration::from_millis(300), |seen| {
+        seen.iter().any(is_hurt)
     });
+    let rival_hurt = rival_pkts.iter().any(is_hurt);
     assert!(rival_hurt, "PvP melee attack must damage rival player");
 
     drop(rival);
