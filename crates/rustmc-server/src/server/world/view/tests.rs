@@ -95,3 +95,32 @@ fn batches_send_generated_chunks_nearest_first_one_batch_at_a_time() {
         "every chunk already sent"
     );
 }
+
+#[test]
+fn moving_view_keeps_square_shells_and_prefers_travel_direction() {
+    let east = ordered_view((0, 0), 3, (1, 0));
+    let west = ordered_view((0, 0), 3, (-1, 0));
+    assert_eq!(east.len(), 49);
+    assert_eq!(east[0], (0, 0));
+    assert_eq!(east[1], (1, -1));
+    assert_eq!(west[1], (-1, -1));
+    assert!(
+        east.windows(2).all(
+            |pair| pair[0].0.abs().max(pair[0].1.abs()) <= pair[1].0.abs().max(pair[1].1.abs())
+        )
+    );
+    assert_eq!(
+        east.iter()
+            .copied()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        49
+    );
+    assert_eq!(
+        west.iter()
+            .copied()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        49
+    );
+}

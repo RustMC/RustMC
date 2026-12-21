@@ -4,12 +4,11 @@ version = "0.2.0"
 edition = "2024"
 publish = false
 license = "Apache-2.0"
-description = "RustMC local development runtime"
+description = "RustMC, server software for Minecraft Java Edition"
 
 [dependencies]
 toml = "=1.2.3"
 signal-hook = { version = "=0.4.6", default-features = false }
-uuid = { version = "=1.29.3", default-features = false, features = ["v4"] }
 md-5 = { version = "=0.11.0", default-features = false }
 serde_json = "=1.0.157"
 jiff = { version = "=1.1.1", default-features = false, features = ["std", "tz-system"] }

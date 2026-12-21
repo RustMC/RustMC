@@ -26,7 +26,7 @@ use jiff::tz::TimeZone;
 use serde_json::{Map, Value, json};
 
 use crate::java_wire::{WireError, put_nbt_string_payload};
-use crate::net::identity::{GameProfile, uuid_text};
+use crate::net::identity::{GameProfile, parse_uuid, uuid_text};
 use crate::net::login::AccessCheck;
 use crate::server::log;
 use crate::storage::region_file::replace_atomically;
@@ -626,14 +626,6 @@ fn write_list(path: &Path, list: &[Value]) -> Result<(), AccessError> {
     let text = serde_json::to_string_pretty(list)
         .map_err(|e| AccessError::Malformed(path.to_path_buf(), e.to_string()))?;
     replace_atomically(path, &[text.as_bytes()]).map_err(|e| AccessError::Io(path.to_path_buf(), e))
-}
-
-/// A UUID in any form the `uuid` crate reads (hyphenated, simple, braced,
-/// URN); anything else, including signs or non-ASCII text, is refused.
-fn parse_uuid(text: &str) -> Option<[u8; 16]> {
-    uuid::Uuid::try_parse(text)
-        .ok()
-        .map(|uuid| *uuid.as_bytes())
 }
 
 /// Reads vanilla's `yyyy-MM-dd HH:mm:ss Z` (such as `2026-12-17 21:28:07 +0530`).

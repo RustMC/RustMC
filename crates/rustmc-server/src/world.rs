@@ -1,4 +1,10 @@
-//! Original coordinate-derived preview terrain; no vanilla generation parity.
+//! Containers, inventories, physics and other world rules, and the prototype
+//! terrain generator.
+//!
+//! Why: these rules work on plain data, without packets or sockets.
+//! TODO: remove the prototype terrain (`Generator`, `Terrain`, `Block`). It is
+//! not vanilla and a released server never uses it; only tests and measuring
+//! tools still do (issue #226).
 
 pub mod container;
 
@@ -6,50 +12,24 @@ pub mod container;
 mod tests_container;
 
 pub mod physics;
-pub mod time_weather;
 
 pub mod block_entity;
-pub mod interaction;
+pub mod direction;
 
 pub use block_entity::*;
 
-pub mod entity_tracker;
-
-pub use entity_tracker::{
-    EntityId, EntityType, SpatialEntityTracker, TrackedEntity, TrackingError, TrackingEvent,
-    try_chunk_coords,
-};
-
-#[cfg(test)]
-mod tests_entity_tracker;
-
-pub mod journal;
-pub use journal::{MAX_MUTATIONS_PER_TICK, WorldJournal};
 #[cfg(test)]
 mod tests_interaction;
 #[cfg(test)]
 mod tests_inventory;
-#[cfg(test)]
-mod tests_persistence;
-#[cfg(test)]
-mod tests_time_weather;
 
-pub use interaction::*;
+pub use direction::Direction;
 
 pub use physics::{
     Aabb, PhysicsBody, SimpleVoxelWorld, StepResult, WorldCollisionView, compute_fall_damage,
     compute_fall_damage_f32,
 };
 
-pub mod events;
-pub use events::{
-    AcknowledgeBlockChangePacket, BlockBreakEvent, BlockBreakOutcome, BlockPlaceEvent,
-    BlockPlaceOutcome, BlockPlaceRequest, BlockUpdatePacket, BreakRollback, Cancellable,
-    ContainerSetSlotPacket, DispatchError, Event, EventBus, EventPriority, InteractAction,
-    InteractionHand, PlaceRollback, PlayerInteractEvent, UnresolvedItemId, apply_block_break,
-    apply_block_place, rollback_break, rollback_break_explicit, rollback_break_with_ack,
-    rollback_place, rollback_place_explicit, rollback_place_with_ack,
-};
 pub mod enchantment;
 
 pub mod inventory;
@@ -729,9 +709,6 @@ impl Generator {
         chunk
     }
 }
-
-mod state;
-pub use state::*;
 
 #[cfg(test)]
 mod tests;

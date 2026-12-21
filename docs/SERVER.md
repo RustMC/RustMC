@@ -2,7 +2,7 @@
 
 The playable server is the shared multiplayer world: login (offline or
 online mode), terrain streaming, saving, block play, other players, chat and
-commands. It is configured by a `[server]` table instead of `[listener]`.
+commands. With a TOML configuration it is configured by a `[server]` table.
 What it does and does not do yet is tracked in [STAGE.md](STAGE.md) and
 [PARITY.md](PARITY.md).
 
@@ -14,9 +14,9 @@ configuration instead.
 
 The server reads ids and item facts from files generated locally from the
 official Java 26.3 server, never from the repository. Follow the preparation
-steps in [DEVELOPMENT.md](DEVELOPMENT.md) (the preview section) to produce:
+steps in [DEVELOPMENT.md](DEVELOPMENT.md#preparing-the-official-data-by-hand) to produce:
 
-- the registry manifest (`preview-registries.toml`);
+- the registry manifest (`registries.toml`);
 - the chunk registry table (`chunk-registry-26.3.json`, from
   `prepare_chunk_registry`);
 - the data generator's reports directory, which holds `registries.json` and
@@ -26,14 +26,13 @@ steps in [DEVELOPMENT.md](DEVELOPMENT.md) (the preview section) to produce:
 
 ```toml
 schema_version = 1
-log_level = "info"
 
 [server]
 bind_address = "0.0.0.0"
 port = 25565
 online_mode = true
 max_players = 20
-registry_manifest = "/path/to/preview-registries.toml"
+registry_manifest = "/path/to/registries.toml"
 registry_table = "/path/to/chunk-registry-26.3.json"
 registries_report = "/path/to/reports/generated/reports/registries.json"
 world_dir = "world"

@@ -93,10 +93,10 @@ fn empty_game(
     block_tags: BlockTags,
     chunks: &[(i32, i32)],
 ) -> (Game, PathBuf) {
-    let id = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .expect("time")
-        .as_nanos();
+    // A counter, not the clock: parallel tests can read the same time (macOS
+    // clocks tick in microseconds) and would then share, and delete, one folder.
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let dir = std::env::temp_dir().join(format!("rustmc-falling-test-{}-{id}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("temp dir");
     let manifest_path = dir.join("registries.toml");
@@ -113,7 +113,7 @@ fn empty_game(
     .expect("manifest");
     std::fs::write(dir.join("ops.json"), "[]").expect("ops");
 
-    let manifest = Arc::new(crate::preview_data::load(&manifest_path).expect("manifest"));
+    let manifest = Arc::new(crate::registry_manifest::load(&manifest_path).expect("manifest"));
     let ids = Arc::new(
         ProtocolIds::from_json_str(
             std::path::Path::new("r.json"),

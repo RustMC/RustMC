@@ -1,7 +1,4 @@
 //! Java Edition wire encoders and decoders shared by RustMC packet code.
-//!
-//! Cached preview chunk packets are built with these functions, so this file is
-//! part of the packet-cache fingerprint in `build.rs`.
 
 use std::io::Write;
 
@@ -236,49 +233,6 @@ pub fn frame_compressed(
 ) -> Result<(), WireError> {
     let (id_bytes, id_len) = encode_varint_bytes(id);
     frame_compressed_parts([&id_bytes[..id_len], body], threshold, out)
-}
-
-/// Re-frame an uncompressed-framed packet (`[VarInt(len), VarInt(id), body...]`)
-/// into `out` using the post-`Set Compression` format (`threshold`).
-///
-/// Leaves `out` unmodified on error.
-pub fn reframe_compressed(
-    uncompressed_frame: &[u8],
-    threshold: usize,
-    out: &mut Vec<u8>,
-) -> Result<(), WireError> {
-    let Some((len, prefix)) = read_varint(uncompressed_frame)? else {
-        return Err(WireError::Truncated);
-    };
-    let len = len as usize;
-    if len == 0 || prefix + len != uncompressed_frame.len() {
-        return Err(WireError::InvalidCompression);
-    }
-    frame_compressed_parts([&uncompressed_frame[prefix..], &[]], threshold, out)
-}
-
-/// Encode the login-phase `Set Compression` clientbound packet (`0x03`).
-///
-/// Sent in the uncompressed packet format before `Login Success`; compression
-/// applies to all packets following `Set Compression` when `threshold >= 0`.
-///
-/// Follows `https://minecraft.wiki/w/Java_Edition_protocol/Packets`
-/// (revision 3868170, section "Set Compression") and
-/// `https://minecraft.wiki/w/Java_Edition_protocol/Data_types` (revision 3855787):
-///
-/// | Field Name | Field Type | Notes |
-/// | --- | --- | --- |
-/// | Threshold | VarInt | Maximum size of a packet before it is compressed. |
-///
-/// Negative values disable compression. Packet ID comes from
-/// [`crate::java_packets::login::clientbound::SET_COMPRESSION`].
-pub fn encode_set_compression(threshold: i32) -> Vec<u8> {
-    let mut body = Vec::with_capacity(MAX_VARINT_BYTES);
-    put_varint(threshold as u32, &mut body);
-    frame(
-        crate::java_packets::login::clientbound::SET_COMPRESSION,
-        &body,
-    )
 }
 
 /// Inflate a complete zlib stream (`compressed`) into `out`, enforcing exact
@@ -625,13 +579,6 @@ pub(crate) fn read_i32_be(input: &[u8]) -> Result<(i32, &[u8]), WireError> {
 pub(crate) fn read_i64_be(input: &[u8]) -> Result<(i64, &[u8]), WireError> {
     let (bytes, rest) = input.split_first_chunk::<8>().ok_or(WireError::Truncated)?;
     Ok((i64::from_be_bytes(*bytes), rest))
-}
-
-/// Decode a big-endian `u64`, returning the value and the remaining slice.
-#[inline]
-pub(crate) fn read_u64_be(input: &[u8]) -> Result<(u64, &[u8]), WireError> {
-    let (bytes, rest) = input.split_first_chunk::<8>().ok_or(WireError::Truncated)?;
-    Ok((u64::from_be_bytes(*bytes), rest))
 }
 
 /// Decode a big-endian `f32`, returning the value and the remaining slice.

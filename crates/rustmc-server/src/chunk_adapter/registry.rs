@@ -4,7 +4,7 @@
 //! holds a numeric index into two versioned registries (the static block-state
 //! registry and the `minecraft:worldgen/biome` dynamic registry). Those numbers
 //! are Mojang-derived, so RustMC never commits them: an operator provisions a
-//! versioned table at runtime (the same policy as the local preview manifest,
+//! versioned table at runtime (the same policy as the registry manifest,
 //! see `docs/PROVENANCE.md` and ADR-0014 as amended) and this
 //! module turns it into the lookup the adapter needs.
 //!
@@ -108,7 +108,7 @@ impl StateKind {
 
     /// Skylight levels removed when light passes straight down through this
     /// state. Air passes, leaves and fluid cost one level, solids close the
-    /// column; this is the same vertical model the accepted preview uses.
+    /// column.
     pub fn sky_attenuation(self) -> u8 {
         match self {
             Self::Air => 0,

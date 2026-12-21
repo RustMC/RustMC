@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-use crate::preview_data::RegistryManifest;
+use crate::registry_manifest::RegistryManifest;
 
 /// Maximum `reports/registries.json` payload size accepted when loading static IDs.
 pub const MAX_REGISTRIES_JSON_BYTES: usize = 16 * 1024 * 1024;

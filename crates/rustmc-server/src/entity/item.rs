@@ -48,7 +48,7 @@ pub const PICKUP_REACH_HORIZONTAL: f64 = 1.0;
 /// Vertical pickup box expansion around collector hitbox (minecraft.wiki `Item_(entity)` rev 3816775: 0.5 blocks).
 pub const PICKUP_REACH_VERTICAL: f64 = 0.5;
 
-/// Void removal height: preview world minimum Y (0) minus 64 (minecraft.wiki `Item_(entity)` rev 3816775).
+/// Height at which a falling item is removed (minecraft.wiki `Item_(entity)` rev 3816775).
 pub const VOID_DESPAWN_Y: f64 = -64.0;
 
 /// Width and depth of dropped item entity bounding box in blocks (minecraft.wiki `Item_(entity)` rev 3816775).

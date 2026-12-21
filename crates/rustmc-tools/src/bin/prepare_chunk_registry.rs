@@ -1,6 +1,6 @@
 //! Build a local-only Java 26.3 chunk ID table from official data reports.
 //!
-//! Usage: prepare_chunk_registry BLOCKS_REPORT PREVIEW_MANIFEST OUTPUT_JSON
+//! Usage: prepare_chunk_registry BLOCKS_REPORT REGISTRY_MANIFEST OUTPUT_JSON
 //! The reports and output are operator-provisioned game data; keep them out of Git.
 
 use std::{error::Error, fs, path::Path};
@@ -21,7 +21,7 @@ fn prepare(blocks: &Path, manifest: &Path, output: &Path) -> Result<(), Box<dyn 
 fn main() {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
     if args.len() != 3 {
-        eprintln!("usage: prepare_chunk_registry BLOCKS_REPORT PREVIEW_MANIFEST OUTPUT_JSON");
+        eprintln!("usage: prepare_chunk_registry BLOCKS_REPORT REGISTRY_MANIFEST OUTPUT_JSON");
         std::process::exit(2);
     }
     if let Err(error) = prepare(

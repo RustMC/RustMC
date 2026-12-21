@@ -1,5 +1,8 @@
 # Entity tracking limits
 
+*Historical: the module measured here was never used by the server and was
+removed in December 2026.*
+
 Separates RustMC's policy values in `crates/rustmc-server/src/world/entity_tracker.rs` from facts about Java 26.3. Checked 7 November 2026. Public statements below come from the community Minecraft Wiki, a secondary source not pinned to 26.3. No value has been observed against a real client or official server.
 
 ## RustMC policy
