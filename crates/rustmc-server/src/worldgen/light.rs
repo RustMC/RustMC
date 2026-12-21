@@ -9,8 +9,10 @@
 //! sideways and crosses chunk borders; block light from every emitting state;
 //! directional face occlusion for slabs, stairs, farmland, dirt paths and snow
 //! layers (including paired partial blocks); one layer below and above the
-//! world. Not done: relighting after a single edit; opacities other than 0, 1
-//! and 15, which no vanilla block has (2 to 14 count as 1).
+//! world. Opacities other than 0, 1 and 15 count as 1; no vanilla block has
+//! them.
+//! TODO: relighting after a single edit; the partial blocks [`occlusion`] still
+//! lists.
 //! Sources: the level rules on minecraft.wiki `Light` (fetched 2026-12-16);
 //! the bit-row flood is RustMC's own design.
 //!
