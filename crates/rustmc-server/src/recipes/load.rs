@@ -10,7 +10,7 @@
 //! plus nested `#tag` resolution with cycle depth bounds and shaped/shapeless/
 //! transmute index construction.
 //! TODO: banner duplicate, shield decoration, map extending, decorated pot, and
-//! non-crafting workstation recipes (smelting, stonecutting, smithing).
+//! campfire, stonecutting and smithing recipes.
 //!
 //! Sources: Mojang's generated 26.3 `data/minecraft/recipe/*.json`,
 //! `data/minecraft/tags/item/*.json`, and

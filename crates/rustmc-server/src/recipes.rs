@@ -16,8 +16,7 @@
 //! TODO: `crafting_special_bannerduplicate`,
 //! `crafting_special_shielddecoration`, `crafting_special_mapextending`,
 //! `crafting_decorated_pot` (their item components and map world state are not
-//! modeled yet), and non-crafting workstation recipes (smelting, blasting,
-//! smoking, campfire, stonecutting, smithing).
+//! modeled yet), and campfire, stonecutting and smithing recipes.
 //!
 //! Sources: Mojang's generated 26.3 `data/minecraft/recipe/*.json` and
 //! `data/minecraft/tags/item/*.json`, minecraft.wiki `Crafting`, and live
