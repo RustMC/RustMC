@@ -53,7 +53,7 @@ underscores (`online-mode` becomes `online_mode`).
 | `registry_table` | required | Block-state and biome id table prepared from the official reports. |
 | `registries_report` | required | The official `reports/registries.json` (item and entity ids). |
 | `item_components` | `minecraft/components/item` beside `registries_report` | The official per-item component reports; stack sizes come from here. |
-| `loot_data` | `../data` beside `registries_report` | The official `data` directory with the loot tables; without them, broken blocks drop nothing. |
+| `loot_data` | the `data` directory next to the reports | The official `data` directory with the loot tables; without them, broken blocks drop nothing. |
 | `bind_address` | `0.0.0.0` | Address to listen on. |
 | `port` | `25565` | TCP port; `0` picks a free one. |
 | `online_mode` | `true` | Verify players with the session server; `false` gives offline UUIDs. |
