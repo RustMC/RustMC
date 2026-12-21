@@ -46,6 +46,12 @@ const PING_PAYLOAD_BYTES: usize = 8;
 /// Bytes of the UUID that follows the name in Login Start.
 const UUID_BYTES: usize = 16;
 
+/// Policy check run once the player's identity is known (bans, whitelist).
+/// Returns a JSON text component for `login_disconnect` when login is refused.
+pub trait AccessCheck: Send + Sync {
+    fn check_login(&self, profile: &GameProfile) -> Option<String>;
+}
+
 /// Settings and shared services every login on this server uses.
 pub struct LoginContext {
     pub online_mode: bool,
@@ -57,6 +63,7 @@ pub struct LoginContext {
     pub manifest: Arc<RegistryManifest>,
     pub key: Arc<ServerKey>,
     pub verifier: Arc<dyn SessionVerifier>,
+    pub access: Arc<dyn AccessCheck>,
 }
 
 /// What the client told the server about itself during configuration.
@@ -395,6 +402,10 @@ impl Login {
         profile: GameProfile,
         mut actions: Vec<Action>,
     ) -> Result<(State, Vec<Action>), LoginError> {
+        if let Some(reason_json) = self.context.access.check_login(&profile) {
+            actions.extend(disconnect_json(&reason_json));
+            return Ok((State::Finished, actions));
+        }
         if let Some(threshold) = self.context.compression_threshold {
             let mut body = Vec::new();
             put_varint(threshold as u32, &mut body);
@@ -427,6 +438,20 @@ fn client_settings(body: &[u8]) -> Result<ClientSettings, LoginError> {
         locale: locale.to_owned(),
         view_distance,
     })
+}
+
+/// A login-phase disconnect carrying a raw JSON text component (such as
+/// vanilla's `translate` payloads for bans and whitelist).
+fn disconnect_json(component: &str) -> Vec<Action> {
+    let mut body = Vec::new();
+    put_string(component, &mut body);
+    vec![
+        Action::Send(Packet {
+            id: login::clientbound::LOGIN_DISCONNECT,
+            body,
+        }),
+        Action::Close,
+    ]
 }
 
 /// A login-phase disconnect (`login_state`) or configuration-phase one.

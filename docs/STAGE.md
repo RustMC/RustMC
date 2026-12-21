@@ -22,7 +22,7 @@ next version" are in the development branch but in no release yet.
 - [x] Shows up in the server list
 - [x] Join with the normal client, in offline mode
 - [ ] Join with a checked Minecraft account: built, but not tried with a real one
-- [ ] Whitelist and bans
+- [x] Whitelist and player bans (in the next version; bans by IP address are missing)
 - [ ] Bedrock Edition
 
 ## World

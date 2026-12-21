@@ -10,10 +10,11 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::ops::RangeInclusive;
 use std::path::PathBuf;
 
+use super::access::{DEFAULT_BANNED_PLAYERS_FILE, DEFAULT_WHITELIST_FILE};
 use super::game::Difficulty;
 use super::join::GameMode;
 use crate::java_wire::MAX_PACKET_WIRE_BYTES;
-use crate::net::session_server::MOJANG_SESSION_SERVER;
+use crate::net::session_server::{MOJANG_PROFILE_SERVER, MOJANG_SESSION_SERVER};
 
 /// Vanilla's default `server-port`.
 pub const DEFAULT_PORT: u16 = 25565;
@@ -109,6 +110,17 @@ pub struct ServerConfig {
     pub loot_data: PathBuf,
     /// The operator list, in vanilla's `ops.json` format.
     pub ops_file: PathBuf,
+    /// Whether only whitelisted players (and operators) may join.
+    pub whitelist: bool,
+    /// When true, `/whitelist on` or `reload` kicks non-whitelisted online players.
+    pub enforce_whitelist: bool,
+    /// The whitelist file, in vanilla's `whitelist.json` format.
+    pub whitelist_file: PathBuf,
+    /// The player-ban file, in vanilla's `banned-players.json` format.
+    pub banned_players_file: PathBuf,
+    /// The `server.properties` the settings came from, if any; `/whitelist
+    /// on` and `off` write `white-list` back to it, as the official server does.
+    pub properties_file: Option<PathBuf>,
     /// Read commands from standard input; set by the binary, not the file.
     pub console: bool,
     /// World seed.
@@ -125,6 +137,8 @@ pub struct ServerConfig {
     pub world_dir: PathBuf,
     pub autosave_interval_seconds: u64,
     pub session_server: String,
+    /// Where names of players who are not online are looked up.
+    pub profile_server: String,
     pub max_packet_bytes: usize,
     pub read_bytes_per_second: usize,
     pub login_timeout_ms: u64,
@@ -164,12 +178,18 @@ impl ServerConfig {
             terrain: TerrainKind::default(),
             registries_report,
             ops_file: PathBuf::from(DEFAULT_OPS_FILE),
+            whitelist: false,
+            enforce_whitelist: false,
+            whitelist_file: PathBuf::from(DEFAULT_WHITELIST_FILE),
+            banned_players_file: PathBuf::from(DEFAULT_BANNED_PLAYERS_FILE),
+            properties_file: None,
             console: false,
             seed: 0,
             generation_workers: default_workers(),
             world_dir: PathBuf::from(DEFAULT_WORLD_DIR),
             autosave_interval_seconds: DEFAULT_AUTOSAVE_INTERVAL_SECONDS,
             session_server: MOJANG_SESSION_SERVER.to_owned(),
+            profile_server: MOJANG_PROFILE_SERVER.to_owned(),
             max_packet_bytes: MAX_PACKET_WIRE_BYTES,
             read_bytes_per_second: DEFAULT_READ_BYTES_PER_SECOND,
             login_timeout_ms: DEFAULT_LOGIN_TIMEOUT_MS,
@@ -186,7 +206,7 @@ pub fn default_workers() -> usize {
         .clamp(*GENERATION_WORKERS.start(), *GENERATION_WORKERS.end())
 }
 
-const KEYS: [&str; 25] = [
+const KEYS: [&str; 30] = [
     "worldgen_data",
     "bind_address",
     "port",
@@ -206,8 +226,13 @@ const KEYS: [&str; 25] = [
     "item_components",
     "loot_data",
     "ops_file",
+    "whitelist",
+    "enforce_whitelist",
+    "whitelist_file",
+    "banned_players_file",
     "autosave_interval_seconds",
     "session_server",
+    "profile_server",
     "max_packet_bytes",
     "read_bytes_per_second",
     "login_timeout_ms",
@@ -308,6 +333,28 @@ pub fn parse_server(value: &toml::Value) -> Result<ServerConfig, String> {
         }
         config.ops_file = PathBuf::from(file);
     }
+    if let Some(value) = table.get("whitelist") {
+        config.whitelist = value
+            .as_bool()
+            .ok_or_else(|| "`server.whitelist` must be true or false".to_owned())?;
+    }
+    if let Some(value) = table.get("enforce_whitelist") {
+        config.enforce_whitelist = value
+            .as_bool()
+            .ok_or_else(|| "`server.enforce_whitelist` must be true or false".to_owned())?;
+    }
+    if let Some(file) = text(table, "whitelist_file")? {
+        if file.is_empty() {
+            return Err("`server.whitelist_file` must not be empty".to_owned());
+        }
+        config.whitelist_file = PathBuf::from(file);
+    }
+    if let Some(file) = text(table, "banned_players_file")? {
+        if file.is_empty() {
+            return Err("`server.banned_players_file` must not be empty".to_owned());
+        }
+        config.banned_players_file = PathBuf::from(file);
+    }
     config.autosave_interval_seconds = integer(
         table,
         "autosave_interval_seconds",
@@ -362,11 +409,16 @@ pub fn parse_server(value: &toml::Value) -> Result<ServerConfig, String> {
             "`server.difficulty` must be peaceful, easy, normal or hard".to_owned()
         })?;
     }
-    if let Some(url) = text(table, "session_server")? {
-        if !(url.starts_with("https://") || url.starts_with("http://")) {
-            return Err("`server.session_server` must be an http(s) URL".to_owned());
+    for (key, target) in [
+        ("session_server", &mut config.session_server),
+        ("profile_server", &mut config.profile_server),
+    ] {
+        if let Some(url) = text(table, key)? {
+            if !(url.starts_with("https://") || url.starts_with("http://")) {
+                return Err(format!("`server.{key}` must be an http(s) URL"));
+            }
+            url.clone_into(target);
         }
-        config.session_server = url.to_owned();
     }
     config.max_packet_bytes = integer(
         table,

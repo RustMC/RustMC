@@ -473,3 +473,24 @@ fn zip_bomb_inflating_past_declared_length_is_rejected_without_overallocation() 
         Err(WireError::DecompressedSizeMismatch { declared })
     );
 }
+
+#[test]
+fn nbt_translate_encodes_a_compound_with_one_translate_string() {
+    let mut out = vec![0xaa];
+    put_nbt_translate("multiplayer.disconnect.banned", &mut out).expect("encode");
+    let mut expected = vec![0xaa, 10, 8, 0, 9];
+    expected.extend_from_slice(b"translate");
+    expected.extend_from_slice(&[0, 29]);
+    expected.extend_from_slice(b"multiplayer.disconnect.banned");
+    expected.push(0);
+    assert_eq!(out, expected);
+
+    let mut out = vec![0xaa];
+    let too_long = "x".repeat(70_000);
+    assert!(put_nbt_translate(&too_long, &mut out).is_err());
+    assert_eq!(
+        out,
+        vec![0xaa],
+        "a failed write leaves the buffer unchanged"
+    );
+}
