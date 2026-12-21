@@ -82,6 +82,8 @@ pub struct BlockTable {
     flags: Vec<u16>,
     /// Light emitted (high nibble) and absorbed (low nibble) per state.
     light: Vec<u8>,
+    /// Directional 6-face light occlusion for partial blocks (slabs, stairs, etc.).
+    occlusion: Vec<crate::worldgen::light::occlusion::FaceOcclusion>,
     tags: BlockTags,
 }
 
@@ -109,6 +111,7 @@ impl BlockTable {
             owner: vec![0; count],
             flags: vec![0; count],
             light: vec![0; count],
+            occlusion: vec![crate::worldgen::light::occlusion::FaceOcclusion::NONE; count],
             tags,
         };
         for (name, block) in object {
@@ -187,8 +190,20 @@ impl BlockTable {
         for offset in 0..states.len() {
             let state = first + offset as State;
             let key = self.key(state);
-            self.flags[usize::from(state)] = self.classify(name, &key);
+            let flags = self.classify(name, &key);
+            self.flags[usize::from(state)] = flags;
             self.light[usize::from(state)] = self.light_class(name, state);
+            // Blocks absorbing all light need no face shapes.
+            self.occlusion[usize::from(state)] = if self.opacity(state) == 15 {
+                crate::worldgen::light::occlusion::FaceOcclusion::NONE
+            } else {
+                crate::worldgen::light::occlusion::FaceOcclusion::for_block_state(
+                    name,
+                    &key,
+                    &self.tags,
+                    |property| self.highest_number(state, property),
+                )?
+            };
         }
         Ok(())
     }
@@ -237,9 +252,32 @@ impl BlockTable {
         flags
     }
 
+    /// Snow at its highest `layers` value. Measured on official 26.3 it
+    /// absorbs all light like a full cube; only lighting treats it so (it is
+    /// not a solid opaque block for world generation).
+    fn is_full_snow(&self, name: &str, state: State) -> bool {
+        if name != "minecraft:snow" {
+            return false;
+        }
+        let highest = self.highest_number(state, "layers");
+        let layers = self
+            .property(state, "layers")
+            .and_then(|v| v.parse::<u8>().ok());
+        layers.is_some() && layers == highest
+    }
+
+    /// The highest value of a numeric property of `state`'s block.
+    fn highest_number(&self, state: State, property: &str) -> Option<u8> {
+        self.block(state)
+            .properties
+            .iter()
+            .find(|(key, _, _)| key == property)
+            .and_then(|(_, values, _)| values.iter().filter_map(|v| v.parse::<u8>().ok()).max())
+    }
+
     fn light_class(&self, name: &str, state: State) -> u8 {
         let flags = self.flags[usize::from(state)];
-        let absorbed = if flags & FLAG_OPAQUE != 0 {
+        let absorbed = if flags & FLAG_OPAQUE != 0 || self.is_full_snow(name, state) {
             15
         } else if flags & (FLAG_WATER | FLAG_LAVA | FLAG_LEAVES) != 0
             || matches!(
@@ -558,6 +596,12 @@ impl BlockTable {
     #[inline]
     pub fn emission(&self, state: State) -> u8 {
         self.light[usize::from(state)] >> 4
+    }
+
+    /// Directional face occlusion of `state` (`NONE` for full cubes and open blocks).
+    #[inline]
+    pub fn occlusion(&self, state: State) -> crate::worldgen::light::occlusion::FaceOcclusion {
+        self.occlusion[usize::from(state)]
     }
 }
 

@@ -3,14 +3,19 @@
 //! Why: light loses one level per step, so the blocks of level `n - 1` are
 //! exactly the unlit neighbours of the blocks of level `n`. With x rows as
 //! bits those neighbours are two shifts and four ORs for a whole row, with no
-//! queue and no branch per block.
-//! Done: skylight and block light for the centre of 3x3 chunks. Not done:
-//! wider vector instructions, which would need unsafe calls.
+//! queue and no branch per block. Rows touching directional partial blocks
+//! (slabs, stairs, farmland, dirt paths, snow layers) mask each of the six
+//! incoming directions with precomputed bit planes, keeping the fast path
+//! untouched for ordinary terrain.
+//! Done: skylight and block light for the centre of 3x3 chunks, including
+//! directional face occlusion. Wider vector instructions are left out: they
+//! would need unsafe calls.
 //!
 //! The window is 48x48 columns with the centre chunk at 16..32. Light of level
 //! `n` can still reach the centre from `n - 1` blocks away, so the z range
 //! shrinks by one on each side per level.
 
+use super::occlusion::{Dir, FaceOcclusion};
 use super::shade::{Rows, Shade};
 use super::{LAYER_BYTES, LIGHT_LAYERS, Layer, MAX_LEVEL};
 use crate::worldgen::chunk::HEIGHT;
@@ -32,6 +37,15 @@ const LEVEL_BITS: usize = 4;
 /// One layer of blocks in the window: a word of x per z.
 type Plane = [u64; SIDE];
 const DARK: Plane = [0; SIDE];
+const OPEN_PLANE: Plane = [WHOLE; SIDE];
+
+/// Indices into per-row incoming-direction allow masks.
+const FROM_WEST: usize = 0; // neighbor at x - 1 stepping East into x
+const FROM_EAST: usize = 1; // neighbor at x + 1 stepping West into x
+const FROM_NORTH: usize = 2; // neighbor at z - 1 stepping South into z
+const FROM_SOUTH: usize = 3; // neighbor at z + 1 stepping North into z
+const FROM_BELOW: usize = 4; // neighbor at row - 1 stepping Up into row
+const FROM_ABOVE: usize = 5; // neighbor at row + 1 stepping Down into row
 
 /// The levels of one layer of centre blocks, one bit row per level bit.
 type Levels = [Rows; LEVEL_BITS];
@@ -60,7 +74,27 @@ pub struct LightScratch {
     next_live: Vec<bool>,
     levels: Vec<Levels>,
     seeds: [Vec<Seed>; MAX_LEVEL as usize + 1],
+    /// Sparse per-row directional shapes `(x, z, shape)` in window coordinates.
+    row_shapes: Vec<Vec<(u8, u8, FaceOcclusion)>>,
+    /// Whether `row` has directional edge blocking (`allow_from[row]` is active).
+    row_shaped: Vec<bool>,
+    /// Incoming-direction allow masks `[FROM_WEST..=FROM_ABOVE]` per row.
+    allow_from: Vec<[Plane; 6]>,
+    /// Rows touched during the last `prepare_shapes`, for fast reset.
+    dirty_shape_rows: Vec<usize>,
+    /// Rows that hold shaped cells, sorted, for one ascending pass.
+    shape_rows: Vec<usize>,
+    /// Dense `SIDE * SIDE` shape grids of three consecutive rows (slot
+    /// `row % 3`), so a neighbour lookup is one index. Only the cells written
+    /// are cleared again, which keeps the work linear in shaped cells.
+    dense: [Vec<FaceOcclusion>; 3],
+    /// The row each `dense` slot holds, `NO_ROW` if none.
+    dense_row: [usize; 3],
+    has_shapes: bool,
 }
+
+/// `dense_row` value of an empty slot.
+const NO_ROW: usize = usize::MAX;
 
 impl Default for LightScratch {
     fn default() -> Self {
@@ -78,6 +112,14 @@ impl LightScratch {
             next_live: vec![false; ROWS + 2],
             levels: vec![UNLIT; ROWS],
             seeds: Default::default(),
+            row_shapes: vec![Vec::new(); ROWS],
+            row_shaped: vec![false; ROWS],
+            allow_from: vec![[OPEN_PLANE; 6]; ROWS],
+            dirty_shape_rows: Vec::new(),
+            shape_rows: Vec::new(),
+            dense: std::array::from_fn(|_| vec![FaceOcclusion::NONE; SIDE * SIDE]),
+            dense_row: [NO_ROW; 3],
+            has_shapes: false,
         }
     }
 
@@ -92,6 +134,12 @@ impl LightScratch {
 
         let mut direct = [WHOLE; SIDE];
         for row in (0..rows).rev() {
+            if self.has_shapes && self.row_shaped[row] {
+                let from_above = &self.allow_from[row][FROM_ABOVE];
+                for (d, allow) in direct.iter_mut().zip(from_above) {
+                    *d &= *allow;
+                }
+            }
             if let Some(world_row) = world_row(row) {
                 let mut any = 0;
                 for (z, (direct, dim)) in direct
@@ -166,7 +214,8 @@ impl LightScratch {
         self.pack(first, last, &Layer::Empty)
     }
 
-    /// Clears the rows `first..last` and marks what light can enter.
+    /// Clears the rows `first..last`, marks open cells, and builds directional
+    /// occlusion allow masks for any rows touching partial blocks.
     fn prepare(&mut self, around: &[&Shade; REGION_CHUNKS], first: usize, last: usize) {
         // Including the planes on either side, which are read but never lit.
         for planes in [&mut self.front, &mut self.next] {
@@ -183,6 +232,148 @@ impl LightScratch {
                 let opaque = join(around, world_row, |shade, row| &shade.opaque[row]);
                 for (open, opaque) in open.iter_mut().zip(opaque) {
                     *open = WHOLE & !opaque;
+                }
+            }
+        }
+        self.prepare_shapes(around, first, last);
+    }
+
+    /// Populates `allow_from` bitmasks only for rows adjacent to shaped blocks.
+    ///
+    /// Linear in the number of shaped cells: rows are visited once in
+    /// ascending order and neighbour shapes are read from three dense row
+    /// grids (see `dense`).
+    fn prepare_shapes(&mut self, around: &[&Shade; REGION_CHUNKS], first: usize, last: usize) {
+        // Empty the dense slots while their rows' cell lists still exist.
+        for slot in 0..3 {
+            unload_dense(
+                &mut self.dense[slot],
+                &mut self.dense_row[slot],
+                &self.row_shapes,
+            );
+        }
+        for row in self.dirty_shape_rows.drain(..) {
+            self.row_shapes[row].clear();
+            self.row_shaped[row] = false;
+            self.allow_from[row] = [OPEN_PLANE; 6];
+        }
+        self.shape_rows.clear();
+        self.has_shapes = false;
+
+        if around.iter().all(|s| s.shaped.is_empty()) {
+            return;
+        }
+        let min_row = first.saturating_sub(1);
+        let max_row = (last + 1).min(ROWS);
+        for (slot, shade) in around.iter().enumerate() {
+            if shade.shaped.is_empty() {
+                continue;
+            }
+            let (dx, dz) = ((slot % 3 * 16) as u8, (slot / 3 * 16) as u8);
+            for cell in &shade.shaped {
+                let row = usize::from(cell.row) + LAYER_ROWS;
+                if row < min_row || row >= max_row {
+                    continue;
+                }
+                if self.row_shapes[row].is_empty() {
+                    self.shape_rows.push(row);
+                    if !self.row_shaped[row] {
+                        self.dirty_shape_rows.push(row);
+                    }
+                }
+                self.row_shapes[row].push((dx + cell.x, dz + cell.z, cell.shape));
+                self.has_shapes = true;
+            }
+        }
+        if !self.has_shapes {
+            return;
+        }
+        self.shape_rows.sort_unstable();
+
+        for index in 0..self.shape_rows.len() {
+            let row = self.shape_rows[index];
+            let lowest = row.saturating_sub(1);
+            let highest = (row + 1).min(ROWS - 1);
+            for near in lowest..=highest {
+                if !self.row_shaped[near] {
+                    if self.row_shapes[near].is_empty() {
+                        self.dirty_shape_rows.push(near);
+                    }
+                    self.row_shaped[near] = true;
+                }
+                let slot = near % 3;
+                if self.dense_row[slot] != near {
+                    unload_dense(
+                        &mut self.dense[slot],
+                        &mut self.dense_row[slot],
+                        &self.row_shapes,
+                    );
+                    for &(x, z, shape) in &self.row_shapes[near] {
+                        self.dense[slot][usize::from(z) * SIDE + usize::from(x)] = shape;
+                    }
+                    self.dense_row[slot] = near;
+                }
+            }
+            let at = |dense: &[Vec<FaceOcclusion>; 3], r: usize, x: usize, z: usize| {
+                dense[r % 3][z * SIDE + x]
+            };
+            for cell in 0..self.row_shapes[row].len() {
+                let (x, z, shape) = self.row_shapes[row][cell];
+                let (ux, uz) = (usize::from(x), usize::from(z));
+                // Check all 6 neighbours for both leaving `shape` and entering `shape`.
+                if ux > 0 {
+                    let nb = at(&self.dense, row, ux - 1, uz);
+                    if shape.blocks_step(nb, Dir::West) {
+                        self.allow_from[row][FROM_EAST][uz] &= !(1u64 << (ux - 1));
+                    }
+                    if nb.blocks_step(shape, Dir::East) {
+                        self.allow_from[row][FROM_WEST][uz] &= !(1u64 << ux);
+                    }
+                }
+                if ux + 1 < SIDE {
+                    let nb = at(&self.dense, row, ux + 1, uz);
+                    if shape.blocks_step(nb, Dir::East) {
+                        self.allow_from[row][FROM_WEST][uz] &= !(1u64 << (ux + 1));
+                    }
+                    if nb.blocks_step(shape, Dir::West) {
+                        self.allow_from[row][FROM_EAST][uz] &= !(1u64 << ux);
+                    }
+                }
+                if uz > 0 {
+                    let nb = at(&self.dense, row, ux, uz - 1);
+                    if shape.blocks_step(nb, Dir::North) {
+                        self.allow_from[row][FROM_SOUTH][uz - 1] &= !(1u64 << ux);
+                    }
+                    if nb.blocks_step(shape, Dir::South) {
+                        self.allow_from[row][FROM_NORTH][uz] &= !(1u64 << ux);
+                    }
+                }
+                if uz + 1 < SIDE {
+                    let nb = at(&self.dense, row, ux, uz + 1);
+                    if shape.blocks_step(nb, Dir::South) {
+                        self.allow_from[row][FROM_NORTH][uz + 1] &= !(1u64 << ux);
+                    }
+                    if nb.blocks_step(shape, Dir::North) {
+                        self.allow_from[row][FROM_SOUTH][uz] &= !(1u64 << ux);
+                    }
+                }
+                if row > 0 {
+                    let nb = at(&self.dense, row - 1, ux, uz);
+                    if shape.blocks_step(nb, Dir::Down) {
+                        self.allow_from[row - 1][FROM_ABOVE][uz] &= !(1u64 << ux);
+                    }
+                    if nb.blocks_step(shape, Dir::Up) {
+                        self.allow_from[row][FROM_BELOW][uz] &= !(1u64 << ux);
+                    }
+                }
+                if row + 1 < ROWS {
+                    let nb = at(&self.dense, row + 1, ux, uz);
+                    if shape.blocks_step(nb, Dir::Up) {
+                        self.allow_from[row + 1][FROM_BELOW][uz] &= !(1u64 << ux);
+                    }
+                    if nb.blocks_step(shape, Dir::Down) {
+                        self.allow_from[row][FROM_ABOVE][uz] &= !(1u64 << ux);
+                    }
                 }
             }
         }
@@ -203,12 +394,22 @@ impl LightScratch {
                 }
                 continue;
             }
-            let any = spread_row(
-                [&self.front[at - 1], &self.front[at], &self.front[at + 1]],
-                &mut self.open[row],
-                &mut self.next[at],
-                range.clone(),
-            );
+            let any = if self.has_shapes && self.row_shaped[row] {
+                spread_row_shaped(
+                    [&self.front[at - 1], &self.front[at], &self.front[at + 1]],
+                    &self.allow_from[row],
+                    &mut self.open[row],
+                    &mut self.next[at],
+                    range.clone(),
+                )
+            } else {
+                spread_row(
+                    [&self.front[at - 1], &self.front[at], &self.front[at + 1]],
+                    &mut self.open[row],
+                    &mut self.next[at],
+                    range.clone(),
+                )
+            };
             self.next_live[at] = any;
             if any {
                 lit = true;
@@ -263,6 +464,21 @@ impl LightScratch {
     }
 }
 
+/// Clears the cells a dense slot holds (only those written) and marks it empty.
+fn unload_dense(
+    dense: &mut [FaceOcclusion],
+    held: &mut usize,
+    row_shapes: &[Vec<(u8, u8, FaceOcclusion)>],
+) {
+    if *held == NO_ROW {
+        return;
+    }
+    for &(x, z, _) in &row_shapes[*held] {
+        dense[usize::from(z) * SIDE + usize::from(x)] = FaceOcclusion::NONE;
+    }
+    *held = NO_ROW;
+}
+
 /// The z columns from which light of `level` still reaches the centre chunk.
 fn reach(level: u8) -> std::ops::Range<usize> {
     let distance = usize::from(level) - 1;
@@ -291,7 +507,7 @@ fn join<'a>(
     plane
 }
 
-/// Lights one plane from the planes below, at and above it.
+/// Lights one plane from the planes below, at and above it (no directional shapes).
 #[inline]
 fn spread_row(
     [below, here, above]: [&Plane; 3],
@@ -310,6 +526,33 @@ fn spread_row(
         let lit = (here << 1 | here >> 1 | north | south | below | above) & *open;
         *open &= !lit;
         *out = lit;
+        any |= lit;
+    }
+    any != 0
+}
+
+/// Lights one plane touching directional partial blocks, masking each incoming
+/// direction by its precomputed face-occlusion allow mask.
+#[inline]
+fn spread_row_shaped(
+    [below, here, above]: [&Plane; 3],
+    allow: &[Plane; 6],
+    open: &mut Plane,
+    out: &mut Plane,
+    range: std::ops::Range<usize>,
+) -> bool {
+    let mut any = 0;
+    for z in range {
+        let from_west = (here[z] << 1) & allow[FROM_WEST][z];
+        let from_east = (here[z] >> 1) & allow[FROM_EAST][z];
+        let from_north = here[z - 1] & allow[FROM_NORTH][z];
+        let from_south = here[z + 1] & allow[FROM_SOUTH][z];
+        let from_below = below[z] & allow[FROM_BELOW][z];
+        let from_above = above[z] & allow[FROM_ABOVE][z];
+        let lit =
+            (from_west | from_east | from_north | from_south | from_below | from_above) & open[z];
+        open[z] &= !lit;
+        out[z] = lit;
         any |= lit;
     }
     any != 0

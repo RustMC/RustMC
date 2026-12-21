@@ -325,6 +325,9 @@ impl Game {
         }
         player.health = super::health::Health::default();
         player.flying = false;
+        // Official 26.3 forgets the sneaking key until the client reports it.
+        player.sneaking = false;
+        player.pose = super::appearance::POSE_STANDING;
         let Ok(packet) = respawn(player.game_mode, sea_level, &self.manifest) else {
             return;
         };
@@ -349,6 +352,7 @@ impl Game {
         for packet in packets {
             player.handle.send(Outgoing::Packet(packet));
         }
+        self.send_own_entity_data(id);
         // Respawn resets the client's inventory.
         self.send_inventory(id);
         self.send_experience(id);

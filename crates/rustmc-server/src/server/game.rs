@@ -12,6 +12,7 @@
 
 mod about;
 mod animals;
+mod appearance;
 mod blocks;
 mod chat;
 mod chests;
@@ -24,6 +25,8 @@ mod crafting;
 mod crafting_table;
 mod digging;
 mod drops;
+#[cfg(test)]
+pub(crate) use drops::CREATIVE_DROP_COST;
 mod eating;
 mod falling;
 mod fluids;
@@ -130,6 +133,16 @@ struct Player {
     flying: bool,
     /// Sneaking now, as the client last reported via `Player Input`.
     sneaking: bool,
+    /// Displayed skin layers, as the client last sent them.
+    skin_parts: u8,
+    /// Main arm (`0` left, `1` right), as the client last sent it.
+    main_hand: u8,
+    /// Pose others see; follows sneaking and flying one tick later.
+    pose: u8,
+    /// Entity data as last sent to this player and their viewers.
+    synced: appearance::PlayerEntityData,
+    /// Last broadcast visible equipment `[main, off, feet, legs, chest, head]`.
+    last_equipment: [Option<crate::item::ItemStack>; appearance::EQUIPMENT_SLOTS],
     /// Sprinting now, as reported via `Player Command` (cleared at food <= 6).
     sprinting: bool,
     inventory: PlayerInventory,
@@ -504,6 +517,11 @@ impl Game {
                 game_mode: data.game_mode,
                 flying: data.flying,
                 sneaking: false,
+                skin_parts: join.settings.skin_parts,
+                main_hand: join.settings.main_hand,
+                pose: appearance::POSE_STANDING,
+                synced: appearance::PlayerEntityData::DEFAULTS,
+                last_equipment: appearance::visible_equipment(&data.inventory),
                 sprinting: false,
                 health: health::Health::restored(&data, position[1]),
                 hurt_ticks: 0,
@@ -528,6 +546,10 @@ impl Game {
         self.online.store(self.players.len(), Ordering::Relaxed);
         self.announce(id);
         self.send_permission_level(id);
+        self.send_own_entity_data(id);
+        if let Some(player) = self.players.get_mut(&id) {
+            player.synced = appearance::PlayerEntityData::of(player);
+        }
         self.send_inventory(id);
         self.send_health(id);
         self.send_experience(id);
@@ -543,6 +565,8 @@ impl Game {
             serverbound::PLAYER_ACTION => Some(self.player_action(id, body)),
             serverbound::PLAYER_COMMAND => Some(self.player_command(id, body)),
             serverbound::PLAYER_INPUT => Some(self.player_input(id, body)),
+            serverbound::PUNCH => Some(self.punch(id, body)),
+            serverbound::CLIENT_INFORMATION => Some(self.client_information(id, body)),
             serverbound::USE_ITEM_ON => Some(self.use_item_on(id, body)),
             serverbound::MOVE_PLAYER_POS
             | serverbound::MOVE_PLAYER_POS_ROT
@@ -656,7 +680,11 @@ impl Game {
         for (id, text) in dropped {
             self.remove_player(id, text);
         }
+        // Changes go to those who already see a player before new viewers
+        // get the player whole.
+        self.sync_entity_data();
         self.track_players();
+        self.sync_equipment();
         self.tick_digging();
         self.tick_consuming();
         self.tick_scheduled();

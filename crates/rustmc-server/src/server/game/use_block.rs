@@ -359,7 +359,8 @@ pub(super) fn sound_packet(
 }
 
 impl Game {
-    /// Serverbound `Player Input`: records whether the player is sneaking.
+    /// Serverbound `Player Input`: records whether the player is sneaking;
+    /// the tick's entity data sync sends the change.
     pub(super) fn player_input(
         &mut self,
         id: ConnectionId,
