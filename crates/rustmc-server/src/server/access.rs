@@ -9,8 +9,7 @@
 //! skipped, as vanilla does; timed bans and their expiry; the 26.3 login
 //! disconnect components, also as network NBT for a refusal at join;
 //! operator whitelist bypass; sharing between login threads and the game loop.
-//! Not done: IP bans (`banned-ips.json`) and the Mojang profile lookup that
-//! lets vanilla name offline players in online mode.
+//! TODO: IP bans (`banned-ips.json`, `/ban-ip`, `/pardon-ip`).
 //!
 //! Sources: `whitelist.json`, `banned-players.json`, login disconnect JSON
 //! payloads, op whitelist bypass, and command replies measured directly on the
@@ -19,7 +18,7 @@
 use std::collections::HashSet;
 use std::fmt;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 
 use jiff::Timestamp;
 use jiff::fmt::strtime;
@@ -350,29 +349,42 @@ impl AccessControl {
 
 /// Shared handle used by both login threads (`AccessCheck`) and the game loop.
 ///
-/// Only the game loop changes the lists. A change is planned under a read
-/// lock, written to disk without any lock, and then swapped in, so logins
-/// never wait for the disk.
+/// A change to a list is planned under a read lock, written to disk, and then
+/// swapped in, so logins never wait for the disk. Changes take turns, so two
+/// at once cannot undo each other.
 #[derive(Debug, Clone)]
-pub struct SharedAccess(Arc<RwLock<AccessControl>>);
+pub struct SharedAccess {
+    lists: Arc<RwLock<AccessControl>>,
+    changing: Arc<Mutex<()>>,
+}
 
 impl SharedAccess {
     pub fn new(control: AccessControl) -> Self {
-        Self(Arc::new(RwLock::new(control)))
+        Self {
+            lists: Arc::new(RwLock::new(control)),
+            changing: Arc::new(Mutex::new(())),
+        }
+    }
+
+    /// Held from planning a change to a list until it is swapped in.
+    fn change_lock(&self) -> MutexGuard<'_, ()> {
+        // The guarded value is empty, so a panic cannot leave it half changed.
+        self.changing.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     pub fn read<R>(&self, f: impl FnOnce(&AccessControl) -> R) -> R {
-        let guard = self.0.read().unwrap_or_else(|e| e.into_inner());
+        let guard = self.lists.read().unwrap_or_else(|e| e.into_inner());
         f(&guard)
     }
 
     pub fn write<R>(&self, f: impl FnOnce(&mut AccessControl) -> R) -> R {
-        let mut guard = self.0.write().unwrap_or_else(|e| e.into_inner());
+        let mut guard = self.lists.write().unwrap_or_else(|e| e.into_inner());
         f(&mut guard)
     }
 
     /// Adds a player to `whitelist.json`; returns `false` if already listed.
     pub fn whitelist_add(&self, uuid: [u8; 16], name: &str) -> Result<bool, AccessError> {
+        let _turn = self.change_lock();
         let plan = self.read(|c| {
             (!c.whitelist.iter().any(|e| e.uuid == uuid)).then(|| {
                 let mut next = c.whitelist.clone();
@@ -394,6 +406,7 @@ impl SharedAccess {
     /// Removes every whitelist entry for `uuid`; returns the stored name if
     /// one was removed.
     pub fn whitelist_remove(&self, uuid: [u8; 16]) -> Result<Option<String>, AccessError> {
+        let _turn = self.change_lock();
         let plan = self.read(|c| {
             let removed = c.whitelist.iter().find(|e| e.uuid == uuid)?.name.clone();
             let next: Vec<_> = c
@@ -414,6 +427,7 @@ impl SharedAccess {
 
     /// Reloads `whitelist.json` from disk (problems are logged, as at start).
     pub fn whitelist_reload(&self) {
+        let _turn = self.change_lock();
         let path = self.read(|c| c.whitelist_path.clone());
         let next = load_list(&path, parse_whitelist_entry);
         self.write(|c| c.whitelist = next);
@@ -429,6 +443,7 @@ impl SharedAccess {
         reason: Option<String>,
     ) -> Result<bool, AccessError> {
         let now = Timestamp::now();
+        let _turn = self.change_lock();
         let plan = self.read(|c| {
             if c.find_active_ban(&uuid, now).is_some() {
                 return None;
@@ -458,6 +473,7 @@ impl SharedAccess {
     /// active ban was among them.
     pub fn ban_remove(&self, uuid: [u8; 16]) -> Result<Option<String>, AccessError> {
         let now = Timestamp::now();
+        let _turn = self.change_lock();
         let plan = self.read(|c| {
             let removed = c.find_active_ban(&uuid, now)?.name.clone();
             let next: Vec<_> = c.bans.iter().filter(|e| e.uuid != uuid).cloned().collect();

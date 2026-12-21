@@ -54,10 +54,16 @@ on minecraft.wiki.
 | `stop` | 4 | none | Saves and shuts the server down |
 
 Selectors: `@a`, `@s`, `@p`, `@r` and player names; selector arguments such
-as `@a[distance=..5]` are not supported yet. In online mode, `ban` and
-`whitelist add` name players who are online; `pardon` and `whitelist remove`
-also find players stored in the list. Looking up other players at Mojang, as
-vanilla does, is not done yet, so those names give `That player does not
-exist`. IP bans (`ban-ip`, `pardon-ip`) are not done yet. The client is told which commands the player
-may use, so it suggests and colours them while they are typed.
+as `@a[distance=..5]` are not supported yet. The client is told which commands
+the player may use, so it suggests and colours them while they are typed.
+
+`ban`, `pardon`, `whitelist add`, `whitelist remove`, `op` and `deop` also work
+for players who are not online. In online mode the server then asks Mojang whose
+name it is, unless the player has joined since the start or is on the list; the
+reply comes when Mojang answers, and the game goes on meanwhile. If Mojang
+cannot be reached, nothing changes and the reply says so.
+
+`whitelist on` and `off` are saved in `server.properties`. A server started with
+a TOML file keeps them only until it stops, and the reply names the setting to
+change. IP bans (`ban-ip`, `pardon-ip`) are not done yet.
 

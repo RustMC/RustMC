@@ -39,6 +39,7 @@ max_connection_lifetime_ms = 10000
 # view_distance = 10
 # game_mode = "survival"                # survival, creative, adventure, spectator
 # session_server = "https://sessionserver.mojang.com"
+# profile_server = "https://api.minecraftservices.com"
 # max_packet_bytes = 2097151            # one serverbound packet, decompressed
 # read_bytes_per_second = 1048576       # per connection
 # login_timeout_ms = 30000

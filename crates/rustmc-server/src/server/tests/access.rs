@@ -90,6 +90,10 @@ fn whitelist_and_bans_enforce_logins_kick_online_players_and_persist() {
 
     send_command(&mut admin, "whitelist on");
     assert_eq!(next_system_chat(&mut admin), "Whitelist is now turned on");
+    assert_eq!(
+        next_system_chat(&mut admin),
+        "This lasts until the server stops. Set `whitelist = true` in its configuration file to keep it"
+    );
 
     send_command(&mut admin, "whitelist on");
     assert_eq!(
@@ -127,6 +131,10 @@ fn whitelist_and_bans_enforce_logins_kick_online_players_and_persist() {
     assert_eq!(next_system_chat(&mut admin), "Reloaded the whitelist");
     send_command(&mut admin, "whitelist off");
     assert_eq!(next_system_chat(&mut admin), "Whitelist is now turned off");
+    assert_eq!(
+        next_system_chat(&mut admin),
+        "This lasts until the server stops. Set `whitelist = false` in its configuration file to keep it"
+    );
 
     // 2. Ban online player -> kicked immediately and blocked on reconnect with 26.3 JSON.
     let mut guest = join_playing(server.address, "Guest");
@@ -298,6 +306,28 @@ fn whitelist_on_and_off_are_saved_in_server_properties() {
         "# panel\nwhite-list=false\nmotd=test\n"
     );
 
+    drop(admin);
+    drop(server);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_whitelist_switch_that_cannot_be_saved_says_so() {
+    let dir = temp_dir();
+    std::fs::create_dir_all(&dir).expect("dir");
+    make_operator(&dir, "Admin");
+    let server = start_in_with(&dir, false, None, |config| {
+        // A folder cannot be read or replaced as a file.
+        config.properties_file = Some(dir.clone());
+    });
+    let mut admin = join_playing(server.address, "Admin");
+    receive_until(&mut admin, play::clientbound::CHUNK_BATCH_FINISHED);
+    send_command(&mut admin, "whitelist on");
+    assert_eq!(next_system_chat(&mut admin), "Whitelist is now turned on");
+    assert_eq!(
+        next_system_chat(&mut admin),
+        "This lasts until the server stops: server.properties could not be saved"
+    );
     drop(admin);
     drop(server);
     let _ = std::fs::remove_dir_all(&dir);

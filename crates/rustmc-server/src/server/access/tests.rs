@@ -307,3 +307,34 @@ fn stored_names_find_their_uuid_for_commands() {
     assert_eq!(access.read(|c| c.whitelisted_uuid("Other")), None);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Without turns, a change planned before another is written would put the
+/// old list back.
+#[test]
+fn changes_made_at_the_same_time_are_all_kept() {
+    let dir = std::env::temp_dir().join(format!("rustmc-access-turns-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("dir");
+    let (whitelist, bans) = (dir.join("whitelist.json"), dir.join("banned-players.json"));
+    let shared = SharedAccess::new(AccessControl::load(&whitelist, &bans, false, false, []));
+    let writers: Vec<_> = (0..4u8)
+        .map(|writer| {
+            let shared = shared.clone();
+            std::thread::spawn(move || {
+                for number in 0..8u8 {
+                    let name = format!("p{writer}_{number}");
+                    let uuid = crate::net::identity::offline_uuid(&name);
+                    shared.whitelist_add(uuid, &name).expect("whitelist");
+                    shared.ban_add(uuid, &name, "Server", None).expect("ban");
+                }
+            })
+        })
+        .collect();
+    for writer in writers {
+        writer.join().expect("writer");
+    }
+    assert_eq!(shared.read(|access| access.whitelist_names().len()), 32);
+    let saved = AccessControl::load(&whitelist, &bans, false, false, []);
+    assert_eq!(saved.whitelist_names().len(), 32);
+    assert_eq!(saved.active_bans().len(), 32);
+    let _ = std::fs::remove_dir_all(&dir);
+}

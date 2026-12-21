@@ -2,11 +2,10 @@
 //!
 //! Why: parsing is pure and testable on its own; running a command needs
 //! the world and players, which only the game loop owns.
-//! Done: `help`, `list`, `say`, `gamemode`, `tp`/`teleport`, `give`,
-//! `time`, `kick`, `op`, `deop`, `stop`, each with vanilla's permission level,
-//! and RustMC's own `version`.
-//! Not done: selector arguments such as `@a[distance=..5]`, the other
-//! vanilla commands.
+//! Done: the commands in [`COMMANDS`], each with vanilla's permission level;
+//! `version` is RustMC's own, as other server software has one.
+//! TODO: selector arguments such as `@a[distance=..5]`, the other vanilla
+//! commands, several players at once for `ban`, `op` and the whitelist.
 //!
 //! Sources: minecraft.wiki `Commands` and the page of each command (syntax
 //! and required permission level), `Permission level`.

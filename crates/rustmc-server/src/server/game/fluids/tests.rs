@@ -164,6 +164,7 @@ fn make_game(
             loot: None,
             block_tags,
             recipes: None,
+            profiles: crate::server::profiles::Profiles::unanswered(),
             access: crate::server::access::SharedAccess::new(
                 crate::server::access::AccessControl::load(
                     &dir.join("whitelist.json"),

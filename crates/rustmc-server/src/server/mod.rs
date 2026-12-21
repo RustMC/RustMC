@@ -17,6 +17,7 @@ pub mod listener;
 pub mod log;
 pub mod ops;
 pub mod placement;
+pub mod profiles;
 pub mod world;
 
 use std::fmt;
@@ -63,7 +64,7 @@ pub enum ServerError {
     Storage(StorageError),
     /// The operator list could not be read.
     Ops(String),
-    /// The whitelist or player-ban file could not be read.
+    /// The encryption key for online mode could not be made.
     Key(crate::net::crypto::CryptoError),
     Bind(std::io::Error),
     Accept(std::io::Error),
@@ -217,8 +218,12 @@ pub fn run(
         _ => crate::vanilla::feature::BlockTags::load(&config.worldgen_data).unwrap_or_default(),
     };
     let key = Arc::new(ServerKey::generate().map_err(ServerError::Key)?);
-    let verifier =
-        verifier.unwrap_or_else(|| Arc::new(HttpSessionServer::new(&config.session_server)));
+    let verifier = verifier.unwrap_or_else(|| {
+        Arc::new(HttpSessionServer::new(
+            &config.session_server,
+            &config.profile_server,
+        ))
+    });
     let online = Arc::new(AtomicUsize::new(0));
     let config = Arc::new(config);
     let context = Arc::new(LoginContext {
@@ -229,11 +234,13 @@ pub fn run(
         online_players: Arc::clone(&online),
         manifest: Arc::clone(&manifest),
         key,
-        verifier,
+        verifier: Arc::clone(&verifier),
         access: Arc::new(access.clone()),
     });
     let (events, queue) = sync_channel(config.max_players * EVENTS_PER_PLAYER);
     let results = events.clone();
+    let profiles =
+        profiles::Profiles::spawn(verifier, events.clone()).map_err(ServerError::Bind)?;
     // Loaded before the port opens: nobody can connect to a server that then
     // fails to start, and an error leaves no thread behind that listens.
     #[cfg(test)]
@@ -283,6 +290,7 @@ pub fn run(
         game::Rules {
             ops,
             access,
+            profiles,
             items,
             loot,
             block_tags,

@@ -5,7 +5,7 @@
 //! run one, should be able to run RustMC without reading a manual.
 //! Done: the EULA question, `server.properties`, preparing the official data
 //! on the first start, and the command line options `nogui` and `--port`.
-//! Not done: a graphical window; `whitelist.json` and the ban lists.
+//! TODO: a graphical window; until then `nogui` changes nothing.
 //!
 //! Sources: minecraft.wiki `Server.properties` and `Tutorial:Setting up a
 //! Java Edition server` (the two files, `nogui`, `--port`).
@@ -84,8 +84,8 @@ fn agreed(folder: &Path) -> Result<bool, String> {
         fs::write(&path, EULA_TEXT).map_err(|error| format!("{EULA_FILE}: {error}"))?;
         return Ok(false);
     }
-    let text = fs::read_to_string(&path).map_err(|error| format!("{EULA_FILE}: {error}"))?;
-    Ok(properties::value(&properties::parse(&text), "eula").eq_ignore_ascii_case("true"))
+    let file = fs::read(&path).map_err(|error| format!("{EULA_FILE}: {error}"))?;
+    Ok(properties::value(&properties::parse(&file), "eula").eq_ignore_ascii_case("true"))
 }
 
 /// Gets `folder` ready and returns what to run.

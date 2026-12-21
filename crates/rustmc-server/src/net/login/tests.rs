@@ -19,6 +19,10 @@ impl SessionVerifier for FakeVerifier {
             .push((name.to_owned(), hash.to_owned()));
         Ok(self.answer.clone())
     }
+
+    fn account_named(&self, _name: &str) -> Result<Option<GameProfile>, VerifyError> {
+        unreachable!("a login does not look names up")
+    }
 }
 
 /// Lets everyone in, so these tests see the login flow itself.

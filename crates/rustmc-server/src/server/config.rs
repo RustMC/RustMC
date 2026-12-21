@@ -14,7 +14,7 @@ use super::access::{DEFAULT_BANNED_PLAYERS_FILE, DEFAULT_WHITELIST_FILE};
 use super::game::Difficulty;
 use super::join::GameMode;
 use crate::java_wire::MAX_PACKET_WIRE_BYTES;
-use crate::net::session_server::MOJANG_SESSION_SERVER;
+use crate::net::session_server::{MOJANG_PROFILE_SERVER, MOJANG_SESSION_SERVER};
 
 /// Vanilla's default `server-port`.
 pub const DEFAULT_PORT: u16 = 25565;
@@ -137,6 +137,8 @@ pub struct ServerConfig {
     pub world_dir: PathBuf,
     pub autosave_interval_seconds: u64,
     pub session_server: String,
+    /// Where names of players who are not online are looked up.
+    pub profile_server: String,
     pub max_packet_bytes: usize,
     pub read_bytes_per_second: usize,
     pub login_timeout_ms: u64,
@@ -187,6 +189,7 @@ impl ServerConfig {
             world_dir: PathBuf::from(DEFAULT_WORLD_DIR),
             autosave_interval_seconds: DEFAULT_AUTOSAVE_INTERVAL_SECONDS,
             session_server: MOJANG_SESSION_SERVER.to_owned(),
+            profile_server: MOJANG_PROFILE_SERVER.to_owned(),
             max_packet_bytes: MAX_PACKET_WIRE_BYTES,
             read_bytes_per_second: DEFAULT_READ_BYTES_PER_SECOND,
             login_timeout_ms: DEFAULT_LOGIN_TIMEOUT_MS,
@@ -203,7 +206,7 @@ pub fn default_workers() -> usize {
         .clamp(*GENERATION_WORKERS.start(), *GENERATION_WORKERS.end())
 }
 
-const KEYS: [&str; 29] = [
+const KEYS: [&str; 30] = [
     "worldgen_data",
     "bind_address",
     "port",
@@ -229,6 +232,7 @@ const KEYS: [&str; 29] = [
     "banned_players_file",
     "autosave_interval_seconds",
     "session_server",
+    "profile_server",
     "max_packet_bytes",
     "read_bytes_per_second",
     "login_timeout_ms",
@@ -405,11 +409,16 @@ pub fn parse_server(value: &toml::Value) -> Result<ServerConfig, String> {
             "`server.difficulty` must be peaceful, easy, normal or hard".to_owned()
         })?;
     }
-    if let Some(url) = text(table, "session_server")? {
-        if !(url.starts_with("https://") || url.starts_with("http://")) {
-            return Err("`server.session_server` must be an http(s) URL".to_owned());
+    for (key, target) in [
+        ("session_server", &mut config.session_server),
+        ("profile_server", &mut config.profile_server),
+    ] {
+        if let Some(url) = text(table, key)? {
+            if !(url.starts_with("https://") || url.starts_with("http://")) {
+                return Err(format!("`server.{key}` must be an http(s) URL"));
+            }
+            url.clone_into(target);
         }
-        config.session_server = url.to_owned();
     }
     config.max_packet_bytes = integer(
         table,

@@ -152,10 +152,10 @@ fn one_setting_is_written_back_and_the_rest_of_the_file_kept() {
     );
     let fresh = folder.0.join("fresh.properties");
     properties::set_value(&fresh, "motd", " a=b:c#d\\e").expect("new file");
-    let text = fs::read_to_string(&fresh).expect("read");
+    let text = folder.read("fresh.properties");
     assert!(text.ends_with("motd=\\ a\\=b\\:c\\#d\\\\e\n"), "{text}");
     assert_eq!(
-        properties::value(&properties::parse(&text), "motd"),
+        properties::value(&properties::parse(text.as_bytes()), "motd"),
         " a=b:c#d\\e"
     );
     assert!(
@@ -164,4 +164,35 @@ fn one_setting_is_written_back_and_the_rest_of_the_file_kept() {
             .properties_file
             .is_some()
     );
+}
+
+#[test]
+fn writing_a_setting_keeps_bytes_that_are_not_utf_8() {
+    let folder = Folder::new();
+    let path = folder.0.join(PROPERTIES_FILE);
+    // A MOTD saved as Latin-1, as Java servers did before 1.20.
+    fs::write(&path, b"motd=Caf\xe9 \xa7a!\nwhite-list=false\nlast=\xff").expect("write");
+    properties::set_value(&path, "white-list", "true").expect("set");
+    assert_eq!(
+        fs::read(&path).expect("read"),
+        b"motd=Caf\xe9 \xa7a!\nwhite-list=true\nlast=\xff"
+    );
+}
+
+#[test]
+fn a_value_can_go_on_in_the_next_line() {
+    let file = b"motd=two \\\r\n   lines\n# no \\\nwhite-list=\\\n  false\npath=C:\\\\\nlast=end\\";
+    let read = properties::parse(file);
+    assert_eq!(properties::value(&read, "motd"), "two lines");
+    assert_eq!(properties::value(&read, "white-list"), "false");
+    assert_eq!(properties::value(&read, "path"), "C:\\");
+    assert_eq!(properties::value(&read, "last"), "end");
+
+    // Both lines of the old value go.
+    let folder = Folder::new();
+    let path = folder.0.join(PROPERTIES_FILE);
+    fs::write(&path, file).expect("write");
+    properties::set_value(&path, "white-list", "true").expect("set");
+    let text = folder.read(PROPERTIES_FILE);
+    assert!(text.contains("# no \\\nwhite-list=true\npath="), "{text}");
 }

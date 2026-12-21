@@ -42,6 +42,7 @@ mod use_block;
 mod windows;
 mod xp;
 
+pub use chat::Sender;
 pub use hunger::Difficulty;
 pub use players::PLAYER_ENTITY_TYPE;
 mod persist;
@@ -60,6 +61,7 @@ use super::join::GameMode;
 use super::join::{Spawn, ability, join_packets};
 use super::log;
 use super::ops::Ops;
+use super::profiles::{Account, Profiles};
 use super::world::store::ChunkStore;
 #[cfg(test)]
 use super::world::terrain::surface_y;
@@ -176,6 +178,7 @@ pub struct Game {
     player_entity_type: Option<u32>,
     ops: Ops,
     access: SharedAccess,
+    profiles: Profiles,
     items: ItemTable,
     block_tags: crate::vanilla::feature::BlockTags,
     /// Set by `/stop`; the loop then shuts the server down.
@@ -224,6 +227,7 @@ pub struct World {
 pub struct Rules {
     pub ops: Ops,
     pub access: SharedAccess,
+    pub profiles: Profiles,
     pub items: ItemTable,
     pub loot: Option<LootTables>,
     pub block_tags: BlockTags,
@@ -279,6 +283,7 @@ impl Game {
             player_entity_type,
             ops: rules.ops,
             access: rules.access,
+            profiles: rules.profiles,
             items: rules.items,
             block_tags: rules.block_tags,
             stop_requested: false,
@@ -393,6 +398,7 @@ impl Game {
             Event::Joined { handle, join } => self.join(handle, *join),
             Event::Packet { id, packet } => self.packet(id, packet),
             Event::Console(line) => self.run_command(chat::Sender::Console, &line),
+            Event::ProfileLookedUp(answer) => self.profile_looked_up(*answer),
             Event::Left { id, reason } => {
                 if let Some(player) = self.take_leaving_player(id) {
                     log::event(
@@ -413,6 +419,11 @@ impl Game {
             disconnect_refused(&handle, &refusal);
             return;
         }
+        // Commands about this player then work after they have left, too.
+        self.profiles.remember(Account {
+            uuid: profile.uuid,
+            name: profile.name.clone(),
+        });
         let duplicates: Vec<ConnectionId> = self
             .players
             .iter()

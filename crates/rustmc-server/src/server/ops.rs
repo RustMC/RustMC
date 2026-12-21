@@ -87,6 +87,14 @@ impl Ops {
         self.operators.iter().map(|op| op.uuid).collect()
     }
 
+    /// The UUID of the operator listed as `name`, in any case.
+    pub fn uuid_of(&self, name: &str) -> Option<[u8; 16]> {
+        self.operators
+            .iter()
+            .find(|op| op.name.eq_ignore_ascii_case(name))
+            .map(|op| op.uuid)
+    }
+
     /// Makes `uuid` an operator at the default level; `false` if it already
     /// was one.
     pub fn grant(&mut self, uuid: [u8; 16], name: &str) -> Result<bool, OpsError> {

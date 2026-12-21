@@ -417,6 +417,10 @@ impl SessionVerifier for AcceptingVerifier {
             properties: Vec::new(),
         }))
     }
+
+    fn account_named(&self, _name: &str) -> Result<Option<GameProfile>, VerifyError> {
+        Ok(None)
+    }
 }
 
 #[test]

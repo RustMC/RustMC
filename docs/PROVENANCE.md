@@ -1763,6 +1763,11 @@ and raw login probes:
   whitelist are checked again when a player finishes configuration; in-game
   kicks use `multiplayer.disconnect.banned` and
   `multiplayer.disconnect.not_whitelisted`.
+- **Players who are away (22 December 2026).** The name lookup of
+  minecraft.wiki `Mojang API` was tried against the live service: `GET
+  https://api.minecraftservices.com/minecraft/profile/lookup/name/<name>`
+  answers `{"id", "name"}` with 200, and 404 for a name nobody has. The words of
+  the replies for a failed lookup and an unsaved whitelist switch are RustMC's.
 
 ## Block reach distance (17 December 2026)
 

@@ -69,6 +69,7 @@ underscores (`online-mode` becomes `online_mode`).
 | `autosave_interval_seconds` | `300` | Seconds between saves, 10 to 3,600; edits in between are kept by the journal. |
 | `generation_workers` | cores minus one | Chunk generation threads, 1 to 64. |
 | `session_server` | Mojang's | Session server base URL for online mode. |
+| `profile_server` | Mojang's | Where online mode looks up the names of players who are away. |
 | `max_packet_bytes` | protocol maximum | Largest serverbound packet after decompression, from 1,024. |
 | `read_bytes_per_second` | `1048576` | Read rate allowed per connection, 4,096 to 16,777,216. |
 | `login_timeout_ms` | `30000` | Time from first byte to joining, 1,000 to 120,000. |
