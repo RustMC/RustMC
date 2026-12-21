@@ -5,10 +5,9 @@ use std::time::Duration;
 
 use super::*;
 use crate::server::connection::Event;
-use crate::server::world::terrain::TerrainPalette;
+use crate::server::world::flat::Flat;
 use crate::server::world::workers::{ChunkWorkers, ColumnSource};
 use crate::storage::world_files::WorldFiles;
-use crate::world::Generator;
 
 fn ids(out: &[Outgoing]) -> Vec<u32> {
     out.iter()
@@ -59,13 +58,12 @@ fn the_client_rate_sizes_later_batches_within_bounds() {
 
 #[test]
 fn batches_send_generated_chunks_nearest_first_one_batch_at_a_time() {
-    let tables = Arc::new(crate::server::world::terrain::tests::tables());
-    let palette = TerrainPalette::resolve(&tables).expect("palette");
+    let tables = Arc::new(crate::server::world::flat::tables());
+    let flat = Flat::resolve(&tables).expect("flat ground");
     let world = std::env::temp_dir().join(format!("rustmc-view-test-{}", std::process::id()));
     let source = Arc::new(ColumnSource {
         files: WorldFiles::new(&world),
-        generator: Generator::new(1),
-        palette,
+        flat,
         tables: Arc::clone(&tables),
     });
     let (results, inbox) = sync_channel(64);

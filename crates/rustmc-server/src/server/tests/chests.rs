@@ -11,7 +11,7 @@ use crate::java_wire::unpack_block_position;
 use crate::storage::journal::{BlockEdit, Journal};
 
 fn chest_registry_table() -> (String, std::collections::HashMap<String, u32>) {
-    use crate::world::{Biome, Block};
+    use crate::server::world::flat::Block;
     let mut states = serde_json::Map::new();
     let mut ids = std::collections::HashMap::new();
     let mut next_id: u32 = 0;
@@ -33,11 +33,7 @@ fn chest_registry_table() -> (String, std::collections::HashMap<String, u32>) {
         ids.insert(name.to_owned(), next_id);
         next_id += 1;
     }
-    let biomes: serde_json::Map<String, serde_json::Value> = Biome::ALL
-        .iter()
-        .enumerate()
-        .map(|(id, b)| (b.identifier().to_owned(), serde_json::json!(id)))
-        .collect();
+    let biomes = crate::server::world::flat::biome_ids();
     let json = serde_json::json!({
         "version": crate::chunk_adapter::SUPPORTED_VERSION,
         "protocol": crate::chunk_adapter::SUPPORTED_PROTOCOL,
@@ -229,7 +225,7 @@ fn chests_sync_between_two_players_block_lids_persist_and_drop_on_break() {
     std::fs::create_dir_all(&dir).expect("dir");
     let _cleanup = TempDir(dir.clone());
     let (_, ids) = chest_registry_table();
-    let y = crate::server::world::terrain::surface_y(crate::world::Generator::new(0), 0, 0);
+    let y = crate::server::world::flat::SURFACE_Y;
     let single_pos = (2, y, 0);
     let blocked_pos = (2, y, 2);
     let double_right = (1, y, 2);

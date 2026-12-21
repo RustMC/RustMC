@@ -26,11 +26,7 @@ fn put_creative(
 }
 
 fn digging_registry_table() -> String {
-    use crate::world::{Biome, Block};
-    let mut states: serde_json::Map<String, serde_json::Value> = Block::ALL
-        .iter()
-        .map(|b| (b.state_name().to_owned(), serde_json::json!(*b as u32)))
-        .collect();
+    let mut states = crate::server::world::flat::state_ids();
     let mut next = states.len() as u32;
     let mut add = |name: &str| {
         if !states.contains_key(name) {
@@ -40,11 +36,7 @@ fn digging_registry_table() -> String {
     };
     add("minecraft:torch");
     add("minecraft:cobblestone");
-    let biomes: serde_json::Map<String, serde_json::Value> = Biome::ALL
-        .iter()
-        .enumerate()
-        .map(|(id, b)| (b.identifier().to_owned(), serde_json::json!(id)))
-        .collect();
+    let biomes = crate::server::world::flat::biome_ids();
     serde_json::json!({
         "version": crate::chunk_adapter::SUPPORTED_VERSION,
         "protocol": crate::chunk_adapter::SUPPORTED_PROTOCOL,
@@ -203,32 +195,29 @@ fn survival_digging_validates_time_broadcasts_cracks_gates_drops_and_breaks_tool
     let bedrock_id = tables.state("minecraft:bedrock").expect("bedrock").id;
     let air_id = tables.air_state();
 
-    let generator = crate::world::Generator::new(0);
-    let top0 = crate::server::world::terrain::surface_y(generator, 2, 0);
-    let top1 = crate::server::world::terrain::surface_y(generator, 2, 1);
-    let top2 = crate::server::world::terrain::surface_y(generator, 2, 2);
-    let pos1 = (2, top0, 0);
-    let pos2 = (2, top1, 1);
-    let pos_bed = (2, top2, 2);
+    let top = crate::server::world::flat::SURFACE_Y;
+    let pos1 = (2, top, 0);
+    let pos2 = (2, top, 1);
+    let pos_bed = (2, top, 2);
 
     // Place two stone blocks and one bedrock in Creative.
-    move_to(&mut miner, [0.5, f64::from(top0), 0.5], true);
-    move_to(&mut watcher, [0.5, f64::from(top0), 3.5], true);
+    move_to(&mut miner, [0.5, f64::from(top), 0.5], true);
+    move_to(&mut watcher, [0.5, f64::from(top), 3.5], true);
     put_creative(&mut miner, &ids, &dynamic, 36, "minecraft:stone", 64, 64);
     miner.send(
         play::serverbound::USE_ITEM_ON,
-        &use_item_on((2, top0 - 1, 0), 1, 1),
+        &use_item_on((2, top - 1, 0), 1, 1),
     );
     let _ = receive_until(&mut miner, play::clientbound::BLOCK_CHANGED_ACK);
     miner.send(
         play::serverbound::USE_ITEM_ON,
-        &use_item_on((2, top1 - 1, 1), 1, 2),
+        &use_item_on((2, top - 1, 1), 1, 2),
     );
     let _ = receive_until(&mut miner, play::clientbound::BLOCK_CHANGED_ACK);
     put_creative(&mut miner, &ids, &dynamic, 36, "minecraft:bedrock", 64, 64);
     miner.send(
         play::serverbound::USE_ITEM_ON,
-        &use_item_on((2, top2 - 1, 2), 1, 3),
+        &use_item_on((2, top - 1, 2), 1, 3),
     );
     let _ = receive_until(&mut miner, play::clientbound::BLOCK_CHANGED_ACK);
 
@@ -370,8 +359,7 @@ fn drifting_out_of_reach_mid_dig_and_back_still_breaks_the_block() {
         .expect("t");
     let air_id = tables.air_state();
 
-    let generator = crate::world::Generator::new(0);
-    let top = crate::server::world::terrain::surface_y(generator, 2, 0);
+    let top = crate::server::world::flat::SURFACE_Y;
     let pos = (2, top, 0);
     let home = [0.5, f64::from(top), 0.5];
     move_to(&mut miner, home, true);

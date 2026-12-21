@@ -82,8 +82,7 @@ fn survival_hunger_drains_on_sprint_heals_fast_changes_difficulty_and_persists()
     config.max_players = 4;
     config.motd = "hunger-test".to_owned();
 
-    let generator = crate::world::Generator::new(0);
-    let spawn_y = f64::from(crate::server::world::terrain::surface_y(generator, 0, 0));
+    let spawn_y = f64::from(crate::server::world::flat::SURFACE_Y);
 
     // 1. Start server, join as Runner, verify Change Difficulty + sprint exhaustion + fast heal.
     let saved_state = {

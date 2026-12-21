@@ -9,11 +9,7 @@ use crate::protocol::ids::{DynamicRegistryIds, ProtocolIds};
 const LEVEL_EVENT_LAVA_FIZZ: i32 = 1501;
 
 fn fluid_registry_table() -> String {
-    use crate::world::{Biome, Block};
-    let mut states: serde_json::Map<String, serde_json::Value> = Block::ALL
-        .iter()
-        .map(|b| (b.state_name().to_owned(), serde_json::json!(*b as u32)))
-        .collect();
+    let mut states = crate::server::world::flat::state_ids();
     let mut next = states.len() as u32;
     let mut add = |name: &str, alias: Option<&str>| {
         let id = next;
@@ -40,11 +36,7 @@ fn fluid_registry_table() -> String {
     add("minecraft:white_concrete_powder", None);
     add("minecraft:white_concrete", None);
     add("minecraft:torch", None);
-    let biomes: serde_json::Map<String, serde_json::Value> = Biome::ALL
-        .iter()
-        .enumerate()
-        .map(|(id, b)| (b.identifier().to_owned(), serde_json::json!(id)))
-        .collect();
+    let biomes = crate::server::world::flat::biome_ids();
     serde_json::json!({
         "version": crate::chunk_adapter::SUPPORTED_VERSION,
         "protocol": crate::chunk_adapter::SUPPORTED_PROTOCOL,
@@ -182,8 +174,7 @@ fn lava_meets_water_broadcasts_obsidian_and_fizz_level_event() {
     let dynamic = DynamicRegistryIds::default();
     let tables =
         crate::chunk_adapter::RegistryTables::from_provisioned(&fluid_registry_table()).expect("t");
-    let generator = crate::world::Generator::new(0);
-    let top = crate::server::world::terrain::surface_y(generator, 2, 0);
+    let top = crate::server::world::flat::SURFACE_Y;
 
     // Place lava at (2, top, 0) then water at (3, top, 0) -> obsidian + LEVEL_EVENT 1501.
     put_creative(&mut client, &ids, &dynamic, 36, "minecraft:lava", 1, 64);
@@ -230,8 +221,7 @@ fn buckets_empty_waterlog_drain_and_fill_in_survival_and_creative() {
     let tables =
         crate::chunk_adapter::RegistryTables::from_provisioned(&fluid_registry_table()).expect("t");
 
-    let generator = crate::world::Generator::new(0);
-    let top = crate::server::world::terrain::surface_y(generator, 0, 2);
+    let top = crate::server::world::flat::SURFACE_Y;
 
     // Place a slab at (0, top, 2) on top of ground (0, top - 1, 2).
     put_creative(&mut client, &ids, &dynamic, 36, "minecraft:oak_slab", 1, 64);
@@ -386,8 +376,7 @@ fn falling_blocks_spawn_land_harden_and_survive_shutdown_restart() {
     let sand_id = tables.state("minecraft:sand").expect("sand").id;
     let stone_id = tables.state("minecraft:stone").expect("stone").id;
 
-    let generator = crate::world::Generator::new(0);
-    let top = crate::server::world::terrain::surface_y(generator, 3, 2);
+    let top = crate::server::world::flat::SURFACE_Y;
 
     let tp_to = |client: &mut Client, x: f64, y: f64, z: f64| {
         run_command(client, &format!("tp {x} {y} {z}"));

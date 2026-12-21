@@ -124,8 +124,8 @@ fn start_animal_server(dir: &std::path::Path, base_y: i32) -> TestServer {
     // Flat stone arena around (0, base_y, 0) so cows walk cleanly without cliffs.
     let world_dir = dir.join("world");
     std::fs::create_dir_all(&world_dir).expect("world");
-    let air = crate::world::Block::Air as u32;
-    let stone = crate::world::Block::Stone as u32;
+    let air = crate::server::world::flat::Block::Air as u32;
+    let stone = crate::server::world::flat::Block::Stone as u32;
     {
         let (mut journal, _) =
             Journal::open(&crate::storage::world_files::WorldFiles::new(&world_dir).journal_path())
@@ -251,7 +251,7 @@ fn parse_add_entity(body: &[u8]) -> (i32, u32, [f64; 3]) {
 fn cow_walks_follows_wheat_breeds_milks_and_drops_loot() {
     let dir = temp_dir();
     std::fs::create_dir_all(&dir).expect("dir");
-    let base_y = crate::server::world::terrain::surface_y(crate::world::Generator::new(0), 0, 0);
+    let base_y = crate::server::world::flat::SURFACE_Y;
     let server = start_animal_server(&dir, base_y);
     let mut client = join_playing(server.address, "Farmer");
     receive_until(&mut client, play::clientbound::CHUNK_BATCH_FINISHED);
@@ -459,7 +459,7 @@ fn cow_walks_follows_wheat_breeds_milks_and_drops_loot() {
 fn pig_sheep_chicken_and_restart_persistence_match_26_3() {
     let dir = temp_dir();
     std::fs::create_dir_all(&dir).expect("dir");
-    let base_y = crate::server::world::terrain::surface_y(crate::world::Generator::new(0), 0, 0);
+    let base_y = crate::server::world::flat::SURFACE_Y;
     let server = start_animal_server(&dir, base_y);
     let mut client = join_playing(server.address, "Farmer");
     receive_until(&mut client, play::clientbound::CHUNK_BATCH_FINISHED);

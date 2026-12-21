@@ -47,16 +47,8 @@ const MANIFEST: &str = r#"version = "26.3"
 /// A provisioned-format registry table with exactly the default-terrain
 /// block states and biomes.
 fn registry_table() -> String {
-    use crate::world::{Biome, Block};
-    let states: serde_json::Map<String, serde_json::Value> = Block::ALL
-        .iter()
-        .map(|b| (b.state_name().to_owned(), serde_json::json!(*b as u32)))
-        .collect();
-    let biomes: serde_json::Map<String, serde_json::Value> = Biome::ALL
-        .iter()
-        .enumerate()
-        .map(|(id, b)| (b.identifier().to_owned(), serde_json::json!(id)))
-        .collect();
+    let states = crate::server::world::flat::state_ids();
+    let biomes = crate::server::world::flat::biome_ids();
     serde_json::json!({
         "version": crate::chunk_adapter::SUPPORTED_VERSION,
         "protocol": crate::chunk_adapter::SUPPORTED_PROTOCOL,
@@ -608,7 +600,7 @@ fn players_and_journaled_edits_survive_a_restart() {
         x: 5,
         y: 100,
         z: 5,
-        state: crate::world::Block::Obsidian as u32,
+        state: crate::server::world::flat::Block::Obsidian as u32,
     };
     {
         let (mut journal, _) =
@@ -773,7 +765,7 @@ fn use_item_on(pos: (i32, i32, i32), face: u32, sequence: u32) -> Vec<u8> {
 fn placed_and_broken_blocks_reach_other_players_and_survive_a_restart() {
     use crate::item::ItemStack;
     use crate::protocol::ids::{DynamicRegistryIds, ProtocolIds};
-    use crate::world::Block;
+    use crate::server::world::flat::Block;
     let dir = temp_dir();
     let top;
     {
@@ -790,10 +782,8 @@ fn placed_and_broken_blocks_reach_other_players_and_survive_a_restart() {
         let stone = ItemStack::try_new("minecraft:stone", 64, 64).expect("stack");
         crate::protocol::slot::encode_slot(&Some(stone), &ids, &dynamic, &mut slot).expect("slot");
         builder.send(play::serverbound::SET_CREATIVE_MODE_SLOT, &slot);
-        // Place on top of the ground two columns away from spawn; the test
-        // world uses the default seed, 0.
-        let generator = crate::world::Generator::new(0);
-        top = crate::server::world::terrain::surface_y(generator, 2, 0);
+        // Place on top of the ground two columns away from spawn.
+        top = crate::server::world::flat::SURFACE_Y;
         let ground = (2, top - 1, 0);
         builder.send(play::serverbound::USE_ITEM_ON, &use_item_on(ground, 1, 7));
         let ack = receive_until(&mut builder, play::clientbound::BLOCK_CHANGED_ACK);
@@ -1107,7 +1097,7 @@ fn blocks_mined_in_survival_drop_items_that_players_pick_up() {
     run_command(&mut miner, "gamemode survival");
     receive_until(&mut miner, play::clientbound::GAME_EVENT);
     // Stand beside the ground block two columns from spawn and mine it.
-    let top = crate::server::world::terrain::surface_y(crate::world::Generator::new(0), 2, 0);
+    let top = crate::server::world::flat::SURFACE_Y;
     let mut stand = Vec::new();
     for value in [2.5f64, f64::from(top) - 1.0, 1.5] {
         stand.extend(value.to_be_bytes());

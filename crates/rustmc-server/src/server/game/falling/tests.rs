@@ -14,14 +14,14 @@ use crate::server::game::{Game, Rules, World};
 use crate::server::items::ItemTable;
 use crate::server::ops::Ops;
 use crate::server::world::column::Column;
+use crate::server::world::flat::Block;
+use crate::server::world::flat::Flat;
 use crate::server::world::store::{ChunkStore, ReadyChunk};
-use crate::server::world::terrain::TerrainPalette;
 use crate::server::world::workers::{ChunkWorkers, ColumnSource};
 use crate::storage::container_journal::ContainerJournal;
 use crate::storage::journal::Journal;
 use crate::storage::world_files::{LevelData, WorldFiles};
 use crate::vanilla::feature::BlockTags;
-use crate::world::{Biome, Block, Generator};
 
 fn test_tables() -> Arc<RegistryTables> {
     let mut states = serde_json::Map::new();
@@ -67,11 +67,7 @@ fn test_tables() -> Arc<RegistryTables> {
             (l == 0).then_some("minecraft:lava"),
         );
     }
-    let biomes: serde_json::Map<String, serde_json::Value> = Biome::ALL
-        .iter()
-        .enumerate()
-        .map(|(id, b)| (b.identifier().to_owned(), serde_json::json!(id)))
-        .collect();
+    let biomes = crate::server::world::flat::biome_ids();
     let json = serde_json::json!({
         "version": crate::chunk_adapter::SUPPORTED_VERSION,
         "protocol": crate::chunk_adapter::SUPPORTED_PROTOCOL,
@@ -144,11 +140,10 @@ fn empty_game(
     let (journal, _) = Journal::open(&files.journal_path()).expect("journal");
     let (container_journal, _) =
         ContainerJournal::open(&files.container_journal_path()).expect("container journal");
-    let palette = TerrainPalette::resolve(&tables).expect("palette");
+    let flat = Flat::resolve(&tables).expect("flat ground");
     let source = Arc::new(ColumnSource {
         files,
-        generator: Generator::new(0),
-        palette,
+        flat,
         tables: Arc::clone(&tables),
     });
     let (tx, _rx) = sync_channel(16);

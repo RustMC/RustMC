@@ -10,7 +10,7 @@ use crate::discovery_java::actions::{
 use crate::storage::journal::{BlockEdit, Journal};
 
 fn furnace_registry_table() -> (String, std::collections::HashMap<String, u32>) {
-    use crate::world::{Biome, Block};
+    use crate::server::world::flat::Block;
     let mut states = serde_json::Map::new();
     let mut ids = std::collections::HashMap::new();
     let mut next_id: u32 = 0;
@@ -28,11 +28,7 @@ fn furnace_registry_table() -> (String, std::collections::HashMap<String, u32>) 
         ids.insert(name.to_owned(), next_id);
         next_id += 1;
     }
-    let biomes: serde_json::Map<String, serde_json::Value> = Biome::ALL
-        .iter()
-        .enumerate()
-        .map(|(id, b)| (b.identifier().to_owned(), serde_json::json!(id)))
-        .collect();
+    let biomes = crate::server::world::flat::biome_ids();
     let json = serde_json::json!({
         "version": crate::chunk_adapter::SUPPORTED_VERSION,
         "protocol": crate::chunk_adapter::SUPPORTED_PROTOCOL,
@@ -264,7 +260,7 @@ fn blast_furnace_smelts_autonomously_persists_and_drops_on_break() {
     std::fs::create_dir_all(&dir).expect("dir");
     let _cleanup = TempDir(dir.clone());
     let (_, ids) = furnace_registry_table();
-    let y = crate::server::world::terrain::surface_y(crate::world::Generator::new(0), 0, 0);
+    let y = crate::server::world::flat::SURFACE_Y;
     let pos = (2, y, 0);
     let edits = [(
         pos.0,

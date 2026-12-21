@@ -6,10 +6,9 @@ use std::time::Duration;
 
 use super::*;
 use crate::server::connection::Event;
-use crate::server::world::terrain::TerrainPalette;
+use crate::server::world::flat::Flat;
 use crate::server::world::workers::ColumnSource;
 use crate::storage::world_files::WorldFiles;
-use crate::world::Generator;
 
 /// Chunks on each side of the origin.
 const RADIUS: i32 = 2;
@@ -36,8 +35,7 @@ fn an_edit_at_the_edge_lights_the_next_chunk_and_outlives_unloading() {
     let source = Arc::new(ColumnSource {
         // Nothing is written here, so only the engine can know of the edit.
         files: WorldFiles::new(&std::env::temp_dir().join("rustmc-store-test-absent")),
-        generator: Generator::new(1),
-        palette: TerrainPalette::resolve(&tables).expect("palette"),
+        flat: Flat::resolve(&tables).expect("flat ground"),
         tables: Arc::clone(&tables),
     });
     let (results, inbox) = sync_channel(64);

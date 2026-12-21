@@ -260,16 +260,11 @@ pub fn percent(matches: usize, columns: usize) -> f64 {
 }
 
 /// Which generator the scored RustMC-side answers came from. Recorded in every
-/// coverage line so a zero can never be read as a parity result: `preview` and
-/// `experimental` are RustMC's own terrain models, not the vanilla pipeline.
+/// coverage line, so that a zero can never be read as a parity result.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ScoredSource {
     /// The data-driven vanilla density and surface pipeline.
     Vanilla,
-    /// `Terrain::Preview`, the placeholder terrain model.
-    Preview,
-    /// `Terrain::Experimental`, the experimental terrain model.
-    Experimental,
     /// Save-side accounting only: no RustMC answer is scored in this mode.
     Save,
 }
@@ -278,8 +273,6 @@ impl ScoredSource {
     pub fn name(self) -> &'static str {
         match self {
             Self::Vanilla => "vanilla",
-            Self::Preview => "preview-not-vanilla-generator",
-            Self::Experimental => "experimental-not-vanilla-generator",
             Self::Save => "save-only",
         }
     }

@@ -14,13 +14,12 @@ use crate::server::game::{Rules, World};
 use crate::server::items::ItemTable;
 use crate::server::ops::Ops;
 use crate::server::world::column::Column;
+use crate::server::world::flat::Flat;
 use crate::server::world::store::{ChunkStore, ReadyChunk};
-use crate::server::world::terrain::TerrainPalette;
 use crate::server::world::workers::{ChunkWorkers, ColumnSource};
 use crate::storage::container_journal::ContainerJournal;
 use crate::storage::journal::Journal;
 use crate::storage::world_files::{LevelData, WorldFiles};
-use crate::world::Generator;
 
 fn temp_dir() -> PathBuf {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
@@ -34,11 +33,7 @@ fn temp_dir() -> PathBuf {
 }
 
 fn minimal_tables() -> Arc<RegistryTables> {
-    use crate::world::{Biome, Block};
-    let mut states: serde_json::Map<String, serde_json::Value> = Block::ALL
-        .iter()
-        .map(|b| (b.state_name().to_owned(), serde_json::json!(*b as u32)))
-        .collect();
+    let mut states = crate::server::world::flat::state_ids();
     let mut next = states.len() as u32;
     let mut add = |name: &str, alias: Option<&str>| {
         let id = next;
@@ -65,11 +60,7 @@ fn minimal_tables() -> Arc<RegistryTables> {
         "minecraft:oak_stairs[facing=east,half=bottom,shape=straight,waterlogged=true]",
         None,
     );
-    let biomes: serde_json::Map<String, serde_json::Value> = Biome::ALL
-        .iter()
-        .enumerate()
-        .map(|(id, b)| (b.identifier().to_owned(), serde_json::json!(id)))
-        .collect();
+    let biomes = crate::server::world::flat::biome_ids();
     let json = serde_json::json!({
         "version": crate::chunk_adapter::SUPPORTED_VERSION,
         "protocol": crate::chunk_adapter::SUPPORTED_PROTOCOL,
@@ -119,11 +110,10 @@ fn make_game(
     let (journal, _) = Journal::open(&files.journal_path()).expect("journal");
     let (container_journal, _) =
         ContainerJournal::open(&files.container_journal_path()).expect("container journal");
-    let palette = TerrainPalette::resolve(&tables).expect("palette");
+    let flat = Flat::resolve(&tables).expect("flat ground");
     let source = Arc::new(ColumnSource {
         files,
-        generator: Generator::new(0),
-        palette,
+        flat,
         tables: Arc::clone(&tables),
     });
     let (tx, _rx) = sync_channel(16);

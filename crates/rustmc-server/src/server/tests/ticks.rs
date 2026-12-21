@@ -10,11 +10,7 @@ use crate::storage::world_files::WorldFiles;
 use std::time::Instant;
 
 fn tick_registry_table() -> String {
-    use crate::world::{Biome, Block};
-    let mut states: serde_json::Map<String, serde_json::Value> = Block::ALL
-        .iter()
-        .map(|b| (b.state_name().to_owned(), serde_json::json!(*b as u32)))
-        .collect();
+    let mut states = crate::server::world::flat::state_ids();
     let mut next = states.len() as u32;
     let mut add = |name: &str, alias: Option<&str>| {
         let id = next;
@@ -32,11 +28,7 @@ fn tick_registry_table() -> String {
     for level in 1..=15 {
         add(&format!("minecraft:water[level={level}]"), None);
     }
-    let biomes: serde_json::Map<String, serde_json::Value> = Biome::ALL
-        .iter()
-        .enumerate()
-        .map(|(id, b)| (b.identifier().to_owned(), serde_json::json!(id)))
-        .collect();
+    let biomes = crate::server::world::flat::biome_ids();
     serde_json::json!({
         "version": crate::chunk_adapter::SUPPORTED_VERSION,
         "protocol": crate::chunk_adapter::SUPPORTED_PROTOCOL,
@@ -121,8 +113,7 @@ fn scheduled_fluid_tick_persists_across_shutdown_and_runs_after_restart() {
     let ids = ProtocolIds::from_json_str(std::path::Path::new("r.json"), TICK_REGISTRIES_REPORT)
         .expect("ids");
     let dynamic = DynamicRegistryIds::default();
-    let generator = crate::world::Generator::new(0);
-    let top = crate::server::world::terrain::surface_y(generator, 2, 0);
+    let top = crate::server::world::flat::SURFACE_Y;
     let ground = (2, top - 1, 0);
     let target = (2, top, 0);
 

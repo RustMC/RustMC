@@ -1,15 +1,14 @@
 //! Unit tests for `storage::chunk`.
 
 use super::*;
-use crate::server::world::terrain::{TerrainPalette, generate, tests::tables};
+use crate::server::world::flat::{Block, Flat, tables};
 use crate::storage::nbt::{parse_root, write_root};
-use crate::world::{Block, Generator};
 
 #[test]
 fn a_generated_column_with_edits_round_trips_through_nbt_bytes() {
     let tables = tables();
-    let palette = TerrainPalette::resolve(&tables).expect("palette");
-    let mut column = generate(Generator::new(9), &palette, -2, 5);
+    let flat = Flat::resolve(&tables).expect("flat ground");
+    let mut column = flat.column(-2, 5);
     column.set(3, 100, 4, Block::Obsidian as u32);
     column.set(15, -64, 15, Block::Sand as u32);
     let tag = encode(&column, &tables, 1234).expect("encode");

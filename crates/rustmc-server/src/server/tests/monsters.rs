@@ -107,8 +107,8 @@ fn start_monster_server(dir: &std::path::Path, base_y: i32) -> TestServer {
 
     let world_dir = dir.join("world");
     std::fs::create_dir_all(&world_dir).expect("world");
-    let air = crate::world::Block::Air as u32;
-    let stone = crate::world::Block::Stone as u32;
+    let air = crate::server::world::flat::Block::Air as u32;
+    let stone = crate::server::world::flat::Block::Stone as u32;
     {
         let (mut journal, _) =
             Journal::open(&crate::storage::world_files::WorldFiles::new(&world_dir).journal_path())
@@ -190,7 +190,7 @@ fn parse_add_entity(body: &[u8]) -> (i32, u32) {
 fn zombie_skeleton_creeper_peaceful_and_pvp_combat_work_end_to_end() {
     let dir = temp_dir();
     std::fs::create_dir_all(&dir).expect("dir");
-    let base_y = crate::server::world::terrain::surface_y(crate::world::Generator::new(0), 0, 0);
+    let base_y = crate::server::world::flat::SURFACE_Y;
     let server = start_monster_server(&dir, base_y);
     let mut hunter = join_playing(server.address, "Hunter");
     receive_until(&mut hunter, play::clientbound::CHUNK_BATCH_FINISHED);

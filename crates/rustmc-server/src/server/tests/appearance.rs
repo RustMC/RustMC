@@ -182,7 +182,7 @@ fn onlookers_see_sneak_swing_held_items_armor_and_skin_layers_live_and_on_join()
     actor.send(play::serverbound::SET_CARRIED_ITEM, &1i16.to_be_bytes());
     let holding = receive_until(&mut watcher, play::clientbound::SET_EQUIPMENT);
     assert_eq!(equipment_of(&holding, eid), vec![(0, Some(1))]);
-    let top = crate::server::world::terrain::surface_y(crate::world::Generator::new(0), 2, 0);
+    let top = crate::server::world::flat::SURFACE_Y;
     let below = (2, top - 1, 0);
     actor.send(
         play::serverbound::USE_ITEM_ON,
