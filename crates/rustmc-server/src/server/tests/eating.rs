@@ -70,6 +70,21 @@ fn decode_set_health(body: &[u8]) -> (f32, u32, f32) {
     (health, food, saturation)
 }
 
+/// Entity data index of the living entity flags (hand active, which hand).
+const LIVING_FLAGS_INDEX: u8 = 8;
+
+/// The next `set_entity_data` carrying the living entity flags; others (such
+/// as the skin layers sent when the eater comes into view) are skipped.
+fn next_hand_metadata(viewer: &mut Client) -> Packet {
+    loop {
+        let packet = receive_until(viewer, play::clientbound::SET_ENTITY_DATA);
+        let n = packet.body.len();
+        if n >= 4 && packet.body[n - 4] == LIVING_FLAGS_INDEX {
+            return packet;
+        }
+    }
+}
+
 #[test]
 fn eating_and_drinking_timers_metadata_values_remainders_and_cancel() {
     let dir = temp_dir();
@@ -212,7 +227,7 @@ fn eating_and_drinking_timers_metadata_values_remainders_and_cancel() {
     // 1. Start eating dried_kelp from offhand (hand=1), verify viewer sees metadata 0x03, then cancel by switching?
     // Offhand is cancelled via PlayerActionStatus::ShootArrowOrFinishEating (6).
     send_use_item(&mut eater, 1, 1);
-    let meta_start = receive_until(&mut viewer, play::clientbound::SET_ENTITY_DATA);
+    let meta_start = next_hand_metadata(&mut viewer);
     assert_eq!(
         meta_start.body[meta_start.body.len() - 4..],
         [8, 0, 3, 0xFF]
@@ -224,12 +239,12 @@ fn eating_and_drinking_timers_metadata_values_remainders_and_cancel() {
     cancel_body.push(0);
     put_varint(2, &mut cancel_body);
     eater.send(play::serverbound::PLAYER_ACTION, &cancel_body);
-    let meta_stop = receive_until(&mut viewer, play::clientbound::SET_ENTITY_DATA);
+    let meta_stop = next_hand_metadata(&mut viewer);
     assert_eq!(meta_stop.body[meta_stop.body.len() - 4..], [8, 0, 2, 0xFF]);
 
     // 2. Eat mushroom_stew (slot 0, count 1 -> replaced by bowl; food 10->16, sat 0->7.2).
     send_use_item(&mut eater, 0, 3);
-    let m1 = receive_until(&mut viewer, play::clientbound::SET_ENTITY_DATA);
+    let m1 = next_hand_metadata(&mut viewer);
     assert_eq!(m1.body[m1.body.len() - 4..], [8, 0, 1, 0xFF]);
     let ev = receive_until(&mut eater, play::clientbound::ENTITY_EVENT);
     assert_eq!(ev.body[4], 9, "Entity Event 9 on finish eating");
@@ -237,7 +252,7 @@ fn eating_and_drinking_timers_metadata_values_remainders_and_cancel() {
     let (_, food, sat) = decode_set_health(&health.body);
     assert_eq!(food, 16);
     assert!((sat - 7.2).abs() < 1e-4);
-    let m2 = receive_until(&mut viewer, play::clientbound::SET_ENTITY_DATA);
+    let m2 = next_hand_metadata(&mut viewer);
     assert_eq!(m2.body[m2.body.len() - 4..], [8, 0, 0, 0xFF]);
 
     // 3. Switch to slot 1 (honey_bottle x2) and drink -> food 16->20, sat 7.2->8.4, glass_bottle granted.

@@ -167,23 +167,34 @@ fn dropped_items_send_full_components_and_creative_drop_throws_with_limit() {
     for _ in 0..80 {
         client.send(play::serverbound::SET_CREATIVE_MODE_SLOT, &drop_stone);
     }
+    // Read until no item has spawned for a while: a busy machine sends the
+    // burst more slowly than a fixed window allows.
+    let started = std::time::Instant::now();
+    let quiet = Duration::from_millis(400).mul_f64(time_scale());
     let mut spawned = 0usize;
-    let deadline = std::time::Instant::now() + Duration::from_millis(400);
+    let mut last_spawn = started;
     client
         .stream
         .set_read_timeout(Some(Duration::from_millis(50)))
         .expect("timeout");
-    while std::time::Instant::now() < deadline {
+    while last_spawn.elapsed() < quiet && started.elapsed() < Duration::from_secs(10) {
         if let Some(packet) = try_receive(&mut client)
             && packet.id == play::clientbound::ADD_ENTITY
         {
             spawned += 1;
+            last_spawn = std::time::Instant::now();
         }
     }
-    // 1 already dropped + 73 in the burst, plus at most a few recovered during the 400ms read window.
+    // 1 already dropped + 73 in the burst. While the burst is read the
+    // counter decays one per tick: official 26.3 then allows one drop after
+    // the first tick and one per CREATIVE_DROP_COST ticks (docs/PROVENANCE.md).
+    // The server runs at most TICKS_PER_SECOND ticks a second.
+    let ticks =
+        started.elapsed().as_millis() as u64 * crate::server::game::TICKS_PER_SECOND / 1000 + 1;
+    let recovered = 1 + (ticks / u64::from(crate::server::game::CREATIVE_DROP_COST)) as usize;
     assert!(
-        (73..=75).contains(&spawned),
-        "expected throttled burst near 73, got {spawned}"
+        (73..=73 + recovered).contains(&spawned),
+        "expected throttled burst of 73 (+{recovered} recovered), got {spawned}"
     );
 }
 

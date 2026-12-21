@@ -63,7 +63,8 @@ next version" are in the development branch but in no release yet.
 - [x] Chat
 - [x] [Commands](COMMANDS.md), suggested while you type
 - [x] See other players move
-- [ ] See them sneak, swing an arm or hold an item
+- [x] See them sneak, swing an arm, hold items and wear armor, with their skin layers (in the next version)
+- [ ] See them sprint, swim and glide
 
 ## Running a server
 

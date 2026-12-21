@@ -132,6 +132,56 @@ pub struct ConsumableInfo {
     pub effect_descriptions: Vec<String>,
 }
 
+/// How an arm swing with an item looks: the `minecraft:attack_animation`
+/// (attacking or punching) and `minecraft:interact_animation` (using or
+/// placing) components, sent in `Swing Animation`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SwingAnimation {
+    /// Wire id of the animation type.
+    pub kind: u32,
+    /// Length of the swing in ticks.
+    pub duration: u32,
+}
+
+impl SwingAnimation {
+    /// What an empty component (`{}`, every item but the spears) swings
+    /// like: measured on official 26.3 as type 1 for 6 ticks with an empty
+    /// hand, a diamond sword and stone (docs/PROVENANCE.md).
+    pub const DEFAULT: Self = Self {
+        kind: 1,
+        duration: 6,
+    };
+
+    /// Animation type names in the item reports and their wire ids,
+    /// measured on official 26.3 (a wooden spear, `stab` for 13 ticks,
+    /// swings as type 2 for 13 ticks).
+    const TYPES: [(&'static str, u32); 1] = [("stab", 2)];
+
+    /// Reads one animation component; fields it leaves out take the
+    /// defaults. `None` for a type name or duration RustMC cannot send.
+    fn parse(component: Option<&serde_json::Value>) -> Option<Self> {
+        let Some(component) = component else {
+            return Some(Self::DEFAULT);
+        };
+        let fields = component.as_object()?;
+        let kind = match fields.get("type") {
+            None => Self::DEFAULT.kind,
+            Some(name) => {
+                let name = name.as_str()?;
+                Self::TYPES
+                    .iter()
+                    .find(|(known, _)| *known == name)
+                    .map(|(_, id)| *id)?
+            }
+        };
+        let duration = match fields.get("duration") {
+            None => Self::DEFAULT.duration,
+            Some(ticks) => u32::try_from(ticks.as_u64()?).ok()?,
+        };
+        Some(Self { kind, duration })
+    }
+}
+
 /// What the server knows about one item.
 #[derive(Debug, Clone, PartialEq)]
 struct Item {
@@ -144,6 +194,27 @@ struct Item {
     use_remainder: Option<String>,
     /// The burn time and speed providers of `minecraft:cooking_fuel`.
     cooking_fuel: Option<(String, String)>,
+    attack_animation: SwingAnimation,
+    interact_animation: SwingAnimation,
+}
+
+#[cfg(test)]
+impl Item {
+    /// An item with only a stack size, for tests.
+    fn with_stack(max_stack: u16) -> Self {
+        Self {
+            max_stack,
+            max_damage: None,
+            worn: None,
+            tool: None,
+            food: None,
+            consumable: None,
+            use_remainder: None,
+            cooking_fuel: None,
+            attack_animation: SwingAnimation::DEFAULT,
+            interact_animation: SwingAnimation::DEFAULT,
+        }
+    }
 }
 
 /// Item facts by namespaced item name.
@@ -169,8 +240,8 @@ impl ItemTable {
             };
             let text = std::fs::read_to_string(&path)
                 .map_err(|error| ItemTableError::Io(path.clone(), error))?;
-            let item = parse_item(&text)
-                .ok_or_else(|| ItemTableError::Malformed(path.clone(), "max_stack_size"))?;
+            let item =
+                parse_item(&text).map_err(|what| ItemTableError::Malformed(path.clone(), what))?;
             items.insert(format!("minecraft:{name}"), item);
         }
         if items.is_empty() {
@@ -228,18 +299,26 @@ impl ItemTable {
     #[cfg(test)]
     pub fn with_cooking_fuel(name: &str, time: &str, speed: &str) -> Self {
         let item = Item {
-            max_stack: 64,
-            max_damage: None,
-            worn: None,
-            tool: None,
-            food: None,
-            consumable: None,
-            use_remainder: None,
             cooking_fuel: Some((time.to_owned(), speed.to_owned())),
+            ..Item::with_stack(64)
         };
         Self {
             items: HashMap::from([(name.to_owned(), item)]),
         }
+    }
+
+    /// How an attack or punch with `item` swings; an empty hand or an
+    /// unknown item swings with the default.
+    pub fn attack_animation(&self, item: Option<&str>) -> SwingAnimation {
+        item.and_then(|item| self.lookup(item))
+            .map_or(SwingAnimation::DEFAULT, |item| item.attack_animation)
+    }
+
+    /// How using or placing `item` swings; an empty hand or an unknown item
+    /// swings with the default.
+    pub fn interact_animation(&self, item: Option<&str>) -> SwingAnimation {
+        item.and_then(|item| self.lookup(item))
+            .map_or(SwingAnimation::DEFAULT, |item| item.interact_animation)
     }
 
     fn lookup(&self, item: &str) -> Option<&Item> {
@@ -256,16 +335,7 @@ impl ItemTable {
             items: pairs
                 .iter()
                 .map(|(name, max_stack)| {
-                    let item = Item {
-                        max_stack: *max_stack,
-                        max_damage: None,
-                        worn: None,
-                        tool: None,
-                        food: None,
-                        consumable: None,
-                        use_remainder: None,
-                        cooking_fuel: None,
-                    };
+                    let item = Item::with_stack(*max_stack);
                     ((*name).to_owned(), item)
                 })
                 .collect(),
@@ -280,14 +350,8 @@ impl ItemTable {
                 .iter()
                 .map(|(name, max_stack, max_damage)| {
                     let item = Item {
-                        max_stack: *max_stack,
                         max_damage: *max_damage,
-                        worn: None,
-                        tool: None,
-                        food: None,
-                        consumable: None,
-                        use_remainder: None,
-                        cooking_fuel: None,
+                        ..Item::with_stack(*max_stack)
                     };
                     ((*name).to_owned(), item)
                 })
@@ -405,10 +469,17 @@ fn parse_consumable(cons: &serde_json::Value) -> ConsumableInfo {
     }
 }
 
-fn parse_item(text: &str) -> Option<Item> {
-    let value: serde_json::Value = serde_json::from_str(text).ok()?;
-    let components = value.get("components")?;
-    let size = components.get("minecraft:max_stack_size")?.as_u64()?;
+/// Reads one item report; the error names the component that is missing
+/// or malformed.
+fn parse_item(text: &str) -> Result<Item, &'static str> {
+    let value: serde_json::Value = serde_json::from_str(text).map_err(|_| "JSON")?;
+    let components = value.get("components").ok_or("components")?;
+    let max_stack = components
+        .get("minecraft:max_stack_size")
+        .and_then(serde_json::Value::as_u64)
+        .and_then(|size| u16::try_from(size).ok())
+        .filter(|size| *size > 0)
+        .ok_or("max_stack_size")?;
     let max_damage = components
         .get("minecraft:max_damage")
         .and_then(serde_json::Value::as_u64)
@@ -432,8 +503,12 @@ fn parse_item(text: &str) -> Option<Item> {
         let provider = |key| fuel.get(key)?.as_str().map(str::to_owned);
         Some((provider("burn_time")?, provider("speed_multiplier")?))
     });
-    Some(Item {
-        max_stack: u16::try_from(size).ok().filter(|size| *size > 0)?,
+    let attack_animation = SwingAnimation::parse(components.get("minecraft:attack_animation"))
+        .ok_or("attack_animation")?;
+    let interact_animation = SwingAnimation::parse(components.get("minecraft:interact_animation"))
+        .ok_or("interact_animation")?;
+    Ok(Item {
+        max_stack,
         max_damage,
         worn,
         tool,
@@ -441,6 +516,8 @@ fn parse_item(text: &str) -> Option<Item> {
         consumable,
         use_remainder,
         cooking_fuel,
+        attack_animation,
+        interact_animation,
     })
 }
 
@@ -450,7 +527,7 @@ mod tests {
 
     #[test]
     fn reads_the_stack_size_component_and_rejects_reports_without_it() {
-        let size = |text| parse_item(text).map(|item| item.max_stack);
+        let size = |text| parse_item(text).ok().map(|item| item.max_stack);
         assert_eq!(
             size(r#"{"components":{"minecraft:max_stack_size":16}}"#),
             Some(16)
@@ -509,5 +586,35 @@ mod tests {
         let table = ItemTable::load(&dir).expect("load");
         assert_eq!(table.max_stack("ender_pearl"), Some(16));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn swing_animations_come_from_the_item_report() {
+        let item = |components: &str| {
+            parse_item(&format!(
+                r#"{{"components":{{"minecraft:max_stack_size":1{components}}}}}"#
+            ))
+        };
+        // Every item but the spears has empty components: the default.
+        let plain = item(r#","minecraft:attack_animation":{},"minecraft:interact_animation":{}"#)
+            .expect("plain");
+        assert_eq!(plain.attack_animation, SwingAnimation::DEFAULT);
+        assert_eq!(plain.interact_animation, SwingAnimation::DEFAULT);
+        // The official iron spear report; measured as type 2 for 19 ticks.
+        let spear =
+            item(r#","minecraft:attack_animation":{"duration":19,"type":"stab"}"#).expect("spear");
+        assert_eq!(
+            spear.attack_animation,
+            SwingAnimation {
+                kind: 2,
+                duration: 19
+            }
+        );
+        assert_eq!(spear.interact_animation, SwingAnimation::DEFAULT);
+        // A type RustMC has no wire id for is a load error, not a guess.
+        assert_eq!(
+            item(r#","minecraft:attack_animation":{"type":"spin"}"#).err(),
+            Some("attack_animation")
+        );
     }
 }
