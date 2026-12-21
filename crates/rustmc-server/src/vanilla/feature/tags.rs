@@ -195,6 +195,25 @@ impl BlockTags {
         })
     }
 
+    /// Tags given directly as `(tag, members)`, for tests.
+    #[cfg(test)]
+    pub fn from_pairs(pairs: &[(&str, &[&str])]) -> Self {
+        let entries: HashMap<String, Vec<String>> = pairs
+            .iter()
+            .map(|(tag, members)| {
+                (
+                    (*tag).to_owned(),
+                    members.iter().map(|m| (*m).to_owned()).collect(),
+                )
+            })
+            .collect();
+        let membership = build_tag_membership(&entries);
+        Self {
+            entries,
+            membership,
+        }
+    }
+
     /// Members of `tag`, or `None` if `tag` is absent from the pack.
     pub fn members(&self, tag: &str) -> Option<&[String]> {
         tag_members(&self.entries, tag)
