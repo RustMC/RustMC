@@ -212,24 +212,6 @@ fn stand_next_to(client: &mut Client, pkts: &[Packet], eid: i32) {
     }
 }
 
-fn collect_for(client: &mut Client, duration: Duration) -> Vec<Packet> {
-    let mut out = Vec::new();
-    let deadline = std::time::Instant::now() + duration.mul_f64(time_scale());
-    let _ = client
-        .stream
-        .set_read_timeout(Some(Duration::from_millis(30)));
-    while std::time::Instant::now() < deadline {
-        if let Some(packet) = client.try_recv() {
-            answer_like_a_client(client, &packet);
-            out.push(packet);
-        }
-    }
-    let _ = client
-        .stream
-        .set_read_timeout(Some(Duration::from_secs(10)));
-    out
-}
-
 fn send_command(client: &mut Client, cmd: &str) {
     let mut body = Vec::new();
     put_string(cmd, &mut body);
@@ -283,7 +265,9 @@ fn cow_walks_follows_wheat_breeds_milks_and_drops_loot() {
 
     // 1. Summon a cow 6 blocks away and hold wheat -> cow walks closer to Farmer!
     send_command(&mut client, &format!("summon cow 6.5 {base_y} 0.5"));
-    let pkts = collect_for(&mut client, Duration::from_millis(300));
+    let pkts = collect_until(&mut client, Duration::from_millis(300), |seen| {
+        has_described(seen, COW_TYPE, 1)
+    });
     let cow1 = pkts
         .iter()
         .find_map(|p| {
@@ -330,7 +314,9 @@ fn cow_walks_follows_wheat_breeds_milks_and_drops_loot() {
     // 2. Summon two close cows at (2.0, base_y, 0.5) and (2.5, base_y, 0.5), feed both wheat -> baby cow!
     send_command(&mut client, &format!("summon cow 2.0 {base_y} 0.5"));
     send_command(&mut client, &format!("summon cow 2.5 {base_y} 0.5"));
-    let pkts = collect_for(&mut client, Duration::from_millis(250));
+    let pkts = collect_until(&mut client, Duration::from_millis(250), |seen| {
+        has_described(seen, COW_TYPE, 2)
+    });
     let mut pair: Vec<i32> = pkts
         .iter()
         .filter_map(|p| {
@@ -348,7 +334,9 @@ fn cow_walks_follows_wheat_breeds_milks_and_drops_loot() {
     send_interact(&mut client, b_eid, 0);
     // Switch to empty slot 3 so parents focus on each other instead of following wheat.
     send_held(&mut client, 3);
-    let pkts = collect_for(&mut client, Duration::from_millis(1_800));
+    let pkts = collect_until(&mut client, Duration::from_millis(1_800), |seen| {
+        has_described(seen, COW_TYPE, 1)
+    });
 
     let hearts: Vec<i32> = pkts
         .iter()
@@ -487,7 +475,11 @@ fn pig_sheep_chicken_and_restart_persistence_match_26_3() {
     send_command(&mut client, &format!("summon pig 2.0 {base_y} 0.5"));
     send_command(&mut client, &format!("summon sheep 2.5 {base_y} 0.5"));
     send_command(&mut client, &format!("summon chicken 3.0 {base_y} 0.5"));
-    let pkts = collect_for(&mut client, Duration::from_millis(350));
+    let pkts = collect_until(&mut client, Duration::from_millis(350), |seen| {
+        [PIG_TYPE, SHEEP_TYPE, CHICKEN_TYPE]
+            .iter()
+            .all(|&kind| has_described(seen, kind, 1))
+    });
 
     let find_type = |ty: u32| {
         pkts.iter().find_map(|p| {
@@ -517,7 +509,9 @@ fn pig_sheep_chicken_and_restart_persistence_match_26_3() {
     // 2. Dye sheep red (slot 0) -> metadata index 18 (`0x12`) byte `0x0e` (red).
     send_held(&mut client, 0);
     send_interact(&mut client, sheep_eid, 0);
-    let pkts = collect_for(&mut client, Duration::from_millis(250));
+    let pkts = collect_until(&mut client, Duration::from_millis(250), |seen| {
+        has_entity_data(seen, sheep_eid)
+    });
     let dyed_meta = pkts
         .iter()
         .find_map(|p| {
@@ -536,7 +530,9 @@ fn pig_sheep_chicken_and_restart_persistence_match_26_3() {
     // 3. Shear red sheep (slot 1) -> shear sound (`1445`), wool drop, metadata `0x1e` (sheared+red).
     send_held(&mut client, 1);
     send_interact(&mut client, sheep_eid, 0);
-    let pkts = collect_for(&mut client, Duration::from_millis(250));
+    let pkts = collect_until(&mut client, Duration::from_millis(250), |seen| {
+        has_entity_data(seen, sheep_eid) && !added_entities(seen, ITEM_TYPE).is_empty()
+    });
     let got_shear_sound = pkts.iter().any(|p| {
         p.id == play::clientbound::SOUND
             && read_varint(&p.body).ok().flatten().map(|(id, _)| id) == Some(1445 + 1)
@@ -564,7 +560,9 @@ fn pig_sheep_chicken_and_restart_persistence_match_26_3() {
     // 4. Kill chicken in one diamond sword hit (7 >= 4 HP) -> drops chicken!
     send_held(&mut client, 2);
     send_attack(&mut client, chicken_eid);
-    let pkts = collect_for(&mut client, Duration::from_millis(300));
+    let pkts = collect_until(&mut client, Duration::from_millis(300), |seen| {
+        !added_entities(seen, ITEM_TYPE).is_empty()
+    });
     let chicken_drops = pkts
         .iter()
         .filter(|p| {
@@ -584,7 +582,9 @@ fn pig_sheep_chicken_and_restart_persistence_match_26_3() {
     let server2 = start_animal_server(&dir, base_y);
     let mut client2 = join_playing(server2.address, "Farmer");
     receive_until(&mut client2, play::clientbound::CHUNK_BATCH_FINISHED);
-    let pkts = collect_for(&mut client2, Duration::from_millis(400));
+    let pkts = collect_until(&mut client2, Duration::from_millis(400), |seen| {
+        has_described(seen, PIG_TYPE, 1) && has_described(seen, SHEEP_TYPE, 1)
+    });
 
     let reloaded_pig = pkts
         .iter()

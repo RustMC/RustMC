@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Falling blocks come to rest on every block at the height of the official server, measured for all 35,723 block states. Before, flower pots, heads, lanterns, cactus and others were wrong.
+- The server does not start when the official block tags are missing, instead of guessing which blocks water washes away.
 - Other players sneak, swing their arm, hold their items, wear their armor and show their skin layers and main hand, with the packets of the official server.
 - Slabs, stairs, farmland, dirt paths and snow layers block light as on the official server.
 - Added the whitelist and player bans: `whitelist.json`, `banned-players.json`, `white-list` and `enforce-whitelist`, and the commands `whitelist`, `ban`, `pardon` and `banlist`, in the formats of the official server.

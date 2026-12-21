@@ -681,6 +681,71 @@ fn receive_until(client: &mut Client, id: u32) -> Packet {
     panic!("packet {id} never arrived");
 }
 
+/// Collects packets for `duration`, answering as a real client does.
+fn collect_for(client: &mut Client, duration: Duration) -> Vec<Packet> {
+    collect_until(client, duration, |_| true)
+}
+
+/// Collects packets for `duration`, and then on until `complete`: a slow
+/// machine answers late. Gives up after ten seconds more, so that the
+/// assertions of the test say what is missing.
+fn collect_until(
+    client: &mut Client,
+    duration: Duration,
+    complete: impl Fn(&[Packet]) -> bool,
+) -> Vec<Packet> {
+    let mut out = Vec::new();
+    let end = std::time::Instant::now() + duration.mul_f64(time_scale());
+    let limit = end + Duration::from_secs(10);
+    let _ = client
+        .stream
+        .set_read_timeout(Some(Duration::from_millis(30)));
+    loop {
+        let now = std::time::Instant::now();
+        if now >= limit || (now >= end && complete(&out)) {
+            break;
+        }
+        if let Some(packet) = client.try_recv() {
+            answer_like_a_client(client, &packet);
+            out.push(packet);
+        }
+    }
+    let _ = client
+        .stream
+        .set_read_timeout(Some(Duration::from_secs(10)));
+    out
+}
+
+/// Network ids of the entities of type `kind` that `packets` add.
+fn added_entities(packets: &[Packet], kind: u32) -> Vec<i32> {
+    packets
+        .iter()
+        .filter(|packet| packet.id == play::clientbound::ADD_ENTITY)
+        .filter_map(|packet| {
+            let (entity_id, read) = read_varint(&packet.body).ok()??;
+            // The UUID comes before the type.
+            let (entity_type, _) = read_varint(&packet.body[read + 16..]).ok()??;
+            (entity_type == kind).then_some(entity_id as i32)
+        })
+        .collect()
+}
+
+/// Whether `packets` hold the entity data of `entity_id`.
+fn has_entity_data(packets: &[Packet], entity_id: i32) -> bool {
+    packets.iter().any(|packet| {
+        packet.id == play::clientbound::SET_ENTITY_DATA
+            && matches!(read_varint(&packet.body), Ok(Some((id, _))) if id as i32 == entity_id)
+    })
+}
+
+/// Whether `packets` add at least `count` entities of type `kind` with their data.
+fn has_described(packets: &[Packet], kind: u32, count: usize) -> bool {
+    let described = added_entities(packets, kind)
+        .into_iter()
+        .filter(|&entity_id| has_entity_data(packets, entity_id));
+    described.count() >= count
+}
+
 /// The position and state of a Block Update body.
 fn block_update_of(packet: &Packet) -> ((i32, i32, i32), u32) {
     let packed = i64::from_be_bytes(packet.body[..8].try_into().expect("position"));

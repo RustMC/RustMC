@@ -56,6 +56,7 @@ fn test_tables() -> Arc<RegistryTables> {
         Some("minecraft:oak_slab"),
     );
     add("minecraft:oak_slab[type=top,waterlogged=false]", None);
+    add("minecraft:oak_fence", None);
     for l in 0..=8 {
         add(
             &format!("minecraft:water[level={l}]"),
@@ -85,7 +86,7 @@ fn test_tables() -> Arc<RegistryTables> {
 
 /// A game without players or terrain, for tests of other parts of it.
 pub(in crate::server::game) fn test_game(chunks: &[(i32, i32)]) -> (Game, PathBuf) {
-    empty_game(test_tables(), BlockTags::default(), chunks)
+    empty_game(test_tables(), BlockTags::for_tests(), chunks)
 }
 
 fn empty_game(
@@ -227,7 +228,7 @@ fn landing_ticks_match_official_26_3_measurements_for_heights_1_to_16() {
     let tables = test_tables();
     let (mut game, dir) = empty_game(
         Arc::clone(&tables),
-        BlockTags::default(),
+        BlockTags::for_tests(),
         &[(0, 0), (1, 0), (2, 0)],
     );
     let stone = tables.state("minecraft:stone").unwrap().id;
@@ -293,7 +294,11 @@ fn landing_ticks_match_official_26_3_measurements_for_heights_1_to_16() {
 #[test]
 fn concrete_powder_hardens_in_water_and_occupied_blocks_drop_items() {
     let tables = test_tables();
-    let (mut game, dir) = empty_game(Arc::clone(&tables), BlockTags::default(), &[(0, 0), (1, 0)]);
+    let (mut game, dir) = empty_game(
+        Arc::clone(&tables),
+        BlockTags::for_tests(),
+        &[(0, 0), (1, 0)],
+    );
     let stone = tables.state("minecraft:stone").unwrap().id;
     let water = tables.state("minecraft:water[level=0]").unwrap().id;
     let powder = tables.state("minecraft:white_concrete_powder").unwrap().id;
@@ -361,9 +366,42 @@ fn concrete_powder_hardens_in_water_and_occupied_blocks_drop_items() {
 }
 
 #[test]
+fn what_a_falling_block_lands_on_decides_block_or_item() {
+    let tables = test_tables();
+    let (mut game, dir) = empty_game(Arc::clone(&tables), BlockTags::for_tests(), &[(0, 0)]);
+    let state = |name: &str| tables.state(name).expect(name).id;
+    let gravel = state("minecraft:gravel");
+    // On the fence alone it becomes a block. The carpet and the full pile of
+    // snow, 14/16 high, are in the way of one.
+    let ground = [
+        (2, "minecraft:oak_fence", None),
+        (5, "minecraft:oak_fence", Some("minecraft:white_carpet")),
+        (8, "minecraft:stone", Some("minecraft:snow[layers=8]")),
+    ];
+    for (x, below, above) in ground {
+        game.set_block((x, 10, 2), state(below));
+        if let Some(above) = above {
+            game.set_block((x, 11, 2), state(above));
+        }
+        game.set_block((x, 14, 2), gravel);
+    }
+    step_ticks(&mut game, 30);
+    assert!(game.falling.is_empty());
+    assert_eq!(block_name(&game, (2, 11, 2)), "minecraft:gravel");
+    assert_eq!(block_name(&game, (5, 11, 2)), "minecraft:white_carpet");
+    assert_eq!(block_name(&game, (8, 11, 2)), "minecraft:snow[layers=8]");
+    let items = game
+        .drops
+        .values()
+        .filter(|drop| drop.stack.item() == "minecraft:gravel");
+    assert_eq!(items.count(), 2);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn shutdown_mid_fall_restores_block_and_resumes_without_loss_or_duplication() {
     let tables = test_tables();
-    let (mut game, dir) = empty_game(Arc::clone(&tables), BlockTags::default(), &[(0, 0)]);
+    let (mut game, dir) = empty_game(Arc::clone(&tables), BlockTags::for_tests(), &[(0, 0)]);
     let stone = tables.state("minecraft:stone").unwrap().id;
     let sand = tables.state("minecraft:sand").unwrap().id;
 

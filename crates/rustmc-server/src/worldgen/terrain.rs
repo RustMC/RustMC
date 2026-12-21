@@ -80,6 +80,11 @@ pub struct Terrain {
 const SHARED_CHUNKS: usize = 4_096;
 
 impl Terrain {
+    /// The sea level the noise settings give.
+    pub fn sea_level(&self) -> i32 {
+        self.fluids.sea_level
+    }
+
     /// Loads the Overworld from a data root for one world seed.
     pub fn load(root: &Path, blocks: Arc<BlockTable>, world_seed: i64) -> Result<Self, String> {
         const SETTINGS: &str = "minecraft:overworld";

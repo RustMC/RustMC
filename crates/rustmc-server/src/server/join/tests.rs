@@ -30,6 +30,7 @@ fn spawn() -> Spawn {
         teleport_id: 1,
         view_distance: 10,
         max_players: 20,
+        sea_level: 63,
         online_mode: true,
         day_time: 1000,
         world_age: 5,
@@ -53,7 +54,7 @@ fn login_lays_out_every_field_in_order() {
     assert_eq!(rest[..8], [0; 8], "hashed seed");
     assert_eq!(
         rest[8..],
-        [1, 0, 0, 0, 0, 0, SEA_LEVEL as u8, 1, 0],
+        [1, 0, 0, 0, 0, 0, 63, 1, 0],
         "mode, previous, debug, flat, death, portal, sea level, online, secure chat"
     );
 }

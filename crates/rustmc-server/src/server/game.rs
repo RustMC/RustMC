@@ -206,6 +206,7 @@ pub struct Game {
     drops: HashMap<i32, drops::Dropped>,
     animals: HashMap<i32, animals::Animal>,
     falling: BTreeMap<i32, falling::FallingBlock>,
+    resting_heights: falling::heights::RestingHeights,
     ticks: ticks::ScheduledTicks,
     monsters: HashMap<i32, monsters::Monster>,
     arrows: HashMap<i32, monsters::Arrow>,
@@ -251,14 +252,14 @@ pub struct Rules {
 /// First guess of the spawn point, before the spawn chunk is loaded and
 /// the spawn is moved onto its ground (`persist::ground_in`): sea level.
 #[cfg(not(test))]
-fn first_spawn(_source: &ColumnSource) -> [f64; 3] {
+fn first_spawn(_source: &ColumnSource, sea_level: i32) -> [f64; 3] {
     let [x, z] = SPAWN_XZ;
-    [x, f64::from(super::join::SEA_LEVEL), z]
+    [x, f64::from(sea_level), z]
 }
 
 /// The spawn point on the simple terrain (tests), whose height is a formula.
 #[cfg(test)]
-fn first_spawn(source: &ColumnSource) -> [f64; 3] {
+fn first_spawn(source: &ColumnSource, _sea_level: i32) -> [f64; 3] {
     let [x, z] = SPAWN_XZ;
     [
         x,
@@ -287,7 +288,7 @@ impl Game {
             container_journal,
             level,
         } = world;
-        let spawn = first_spawn(&source);
+        let spawn = first_spawn(&source, store.sea_level());
         let dynamic_ids = DynamicRegistryIds::from_manifest(&manifest);
         let player_entity_type = ids.entity_type_id(players::PLAYER_ENTITY_TYPE);
         let difficulty = config.difficulty;
@@ -310,6 +311,7 @@ impl Game {
             drops: HashMap::new(),
             animals: HashMap::new(),
             falling: BTreeMap::new(),
+            resting_heights: Default::default(),
             ticks: ticks::ScheduledTicks::default(),
             monsters: HashMap::new(),
             arrows: HashMap::new(),
@@ -472,6 +474,7 @@ impl Game {
             teleport_id,
             view_distance,
             max_players: self.config.max_players as u32,
+            sea_level: self.store.sea_level(),
             online_mode: self.config.online_mode,
             day_time: self.day_time,
             world_age: self.tick,

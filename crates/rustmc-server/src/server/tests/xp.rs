@@ -129,24 +129,6 @@ fn start_xp_server(dir: &std::path::Path, base_y: i32) -> TestServer {
     }
 }
 
-fn collect_for(client: &mut Client, duration: Duration) -> Vec<Packet> {
-    let mut out = Vec::new();
-    let deadline = std::time::Instant::now() + duration.mul_f64(time_scale());
-    let _ = client
-        .stream
-        .set_read_timeout(Some(Duration::from_millis(30)));
-    while std::time::Instant::now() < deadline {
-        if let Some(packet) = client.try_recv() {
-            answer_like_a_client(client, &packet);
-            out.push(packet);
-        }
-    }
-    let _ = client
-        .stream
-        .set_read_timeout(Some(Duration::from_secs(10)));
-    out
-}
-
 fn send_command(client: &mut Client, cmd: &str) {
     let mut body = Vec::new();
     put_string(cmd, &mut body);
@@ -192,7 +174,9 @@ fn killing_animals_spawns_xp_orbs_collected_and_persisted_across_restart() {
     let mut saw_pickup_sound = false;
     for _ in 0..4 {
         send_command(&mut client, &format!("summon chicken 1.8 {base_y} 0.5"));
-        let pkts = collect_for(&mut client, Duration::from_millis(200));
+        let pkts = collect_until(&mut client, Duration::from_millis(200), |seen| {
+            !added_entities(seen, CHICKEN_TYPE).is_empty()
+        });
         let eid = pkts
             .iter()
             .find_map(|p| {

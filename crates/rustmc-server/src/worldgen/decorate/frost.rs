@@ -2,8 +2,9 @@
 //!
 //! Why: cold biomes get their look in the last steps of decoration.
 //! Done: `freeze_top_layer` with temperatures that fall with height and the
-//! warm patches of frozen oceans, `iceberg`, `blue_ice` and `spike`. Not
-//! done: block light, so water near a light source freezes as well.
+//! warm patches of frozen oceans, `iceberg`, `blue_ice` and `spike`. The sea
+//! level comes from the official noise settings.
+//! TODO: block light; water near a light source freezes as well.
 //!
 //! Sources: minecraft.wiki `Biome` (temperature), `Snow`, `Ice`, `Iceberg`,
 //! `Ice Spikes`, `Blue Ice`.
@@ -25,12 +26,10 @@ use crate::worldgen::blocks::StateSet;
 use crate::worldgen::chunk::{MAX_Y, MIN_Y};
 use crate::worldgen::{Region, State};
 
-/// The Overworld's sea level: water fills up to the block below it.
-const SEA_LEVEL: i32 = 63;
 /// Below this temperature it snows and water freezes.
 const FREEZING: f32 = 0.15;
-/// Above this height the air gets colder.
-const COLD_AIR: i32 = SEA_LEVEL + 17;
+/// The air gets colder from this many blocks above the sea level.
+const COLD_AIR_ABOVE_SEA: i32 = 17;
 
 fn named(loader: &Loader<'_>, name: &str) -> Result<State, String> {
     loader
@@ -49,7 +48,7 @@ impl Climate {
 }
 
 /// The temperature at a block position.
-fn temperature(climate: Climate, (x, y, z): Pos) -> f32 {
+fn temperature(climate: Climate, sea_level: i32, (x, y, z): Pos) -> f32 {
     let mut base = climate.temperature;
     let at = |scale: f64| (f64::from(x) * scale, f64::from(z) * scale);
     if climate.frozen {
@@ -62,10 +61,11 @@ fn temperature(climate: Climate, (x, y, z): Pos) -> f32 {
             }
         }
     }
-    if y > COLD_AIR {
+    let cold_air = sea_level + COLD_AIR_ABOVE_SEA;
+    if y > cold_air {
         let (a, b) = at(0.125);
         let ripple = simplex::temperature(a, b) as f32 * 8.0;
-        base -= (ripple + (y - COLD_AIR) as f32) * 0.05 / 40.0;
+        base -= (ripple + (y - cold_air) as f32) * 0.05 / 40.0;
     }
     base
 }
@@ -77,6 +77,7 @@ pub struct FreezeTopLayer {
     ice: State,
     snow: State,
     water: State,
+    sea_level: i32,
 }
 
 impl FreezeTopLayer {
@@ -86,6 +87,7 @@ impl FreezeTopLayer {
             ice: named(loader, "ice")?,
             snow: named(loader, "snow")?,
             water: named(loader, "water")?,
+            sea_level: loader.sea_level()?,
         })
     }
 
@@ -103,14 +105,14 @@ impl FreezeTopLayer {
                 let region = &mut *placer.region;
                 let blocks = region.blocks;
                 if region.get(x, y - 1, z) == self.water
-                    && temperature(climate, (x, y - 1, z)) < FREEZING
+                    && temperature(climate, self.sea_level, (x, y - 1, z)) < FREEZING
                 {
                     region.set(x, y - 1, z, self.ice);
                 }
                 if climate.precipitation
                     && y < MAX_Y
                     && blocks.is_air(region.get(x, y, z))
-                    && temperature(climate, (x, y, z)) < FREEZING
+                    && temperature(climate, self.sea_level, (x, y, z)) < FREEZING
                     && self.plants.survives(region, self.snow, x, y, z)
                 {
                     region.set(x, y, z, self.snow);
@@ -130,6 +132,7 @@ pub struct BlueIce {
     blue: State,
     packed: State,
     replaceable: StateSet,
+    sea_level: i32,
 }
 
 impl BlueIce {
@@ -137,6 +140,7 @@ impl BlueIce {
         Ok(Self {
             blue: named(loader, "blue_ice")?,
             packed: named(loader, "packed_ice")?,
+            sea_level: loader.sea_level()?,
             replaceable: loader.states(|state| {
                 loader.blocks.is_air(state)
                     || matches!(
@@ -159,7 +163,7 @@ impl BlueIce {
             })
         };
         let wet = |y: i32| region.blocks.has_water(region.get(x, y, z));
-        if y > SEA_LEVEL - 1
+        if y > self.sea_level - 1
             || !(wet(y) || wet(y - 1))
             || !touches(region, (x, y, z), self.packed, false)
         {
@@ -283,6 +287,7 @@ pub struct Iceberg {
     water: State,
     replaceable: StateSet,
     ice: StateSet,
+    sea_level: i32,
 }
 
 /// The random proportions of one iceberg.
@@ -343,6 +348,7 @@ impl Iceberg {
             state: blocks.parse(need(value, "state")?)?,
             snow: named(loader, "snow_block")?,
             water: named(loader, "water")?,
+            sea_level: loader.sea_level()?,
             replaceable: loader.states(|state| {
                 blocks.is_air(state)
                     || matches!(
@@ -380,7 +386,7 @@ impl Iceberg {
         let radius = (height + random.next_int_bounded(7) - random.next_int_bounded(5)).min(11);
         let reach = if long { length } else { ROUND_REACH };
         let shape = Shape {
-            at: (x, SEA_LEVEL, z),
+            at: (x, self.sea_level, z),
             long,
             snowy,
             angle,

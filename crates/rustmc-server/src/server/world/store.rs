@@ -156,6 +156,11 @@ impl ChunkStore {
         self.workers.spawn_chunk()
     }
 
+    /// The sea level of the world.
+    pub fn sea_level(&self) -> i32 {
+        self.workers.sea_level()
+    }
+
     /// Gives up on requested columns for which `viewed` is false, so that a
     /// player who travels faster than chunks are made leaves no work behind.
     pub fn cancel_unviewed(&mut self, viewed: impl Fn((i32, i32)) -> bool) {

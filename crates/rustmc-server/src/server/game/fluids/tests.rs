@@ -307,7 +307,7 @@ fn lava_fizz_level_event_matches_captured_packet_bytes() {
 
 #[test]
 fn water_slope_search_finds_hole_at_distance_5_but_not_6() {
-    let (mut game, dir) = make_game(minimal_tables(), BlockTags::default(), &[(0, 0)]);
+    let (mut game, dir) = make_game(minimal_tables(), BlockTags::for_tests(), &[(0, 0)]);
     fill_floor(&mut game, 10, 0..16, 0..16);
     // Hole at x=13 (dist 5 from x=8)
     let air = game.source.tables.air_state();
@@ -331,7 +331,7 @@ fn water_slope_search_finds_hole_at_distance_5_but_not_6() {
 
 #[test]
 fn lava_source_conversion_obeys_rule_and_mixing_makes_obsidian_cobblestone_stone() {
-    let (mut game, dir) = make_game(minimal_tables(), BlockTags::default(), &[(0, 0)]);
+    let (mut game, dir) = make_game(minimal_tables(), BlockTags::for_tests(), &[(0, 0)]);
     fill_floor(&mut game, 10, 0..16, 0..16);
 
     // Default rule: lava_source_conversion = false -> middle stays level=2, not source
@@ -367,7 +367,7 @@ fn lava_source_conversion_obeys_rule_and_mixing_makes_obsidian_cobblestone_stone
 #[test]
 fn flow_crosses_loaded_chunk_border_and_never_loads_unloaded_chunks() {
     // Load (0, 0) and (1, 0), leave (-1, 0) unloaded
-    let (mut game, dir) = make_game(minimal_tables(), BlockTags::default(), &[(0, 0), (1, 0)]);
+    let (mut game, dir) = make_game(minimal_tables(), BlockTags::for_tests(), &[(0, 0), (1, 0)]);
     fill_floor(&mut game, 10, 0..32, 0..16);
     set_named(&mut game, (15, 11, 8), "minecraft:water[level=0]");
     set_named(&mut game, (0, 11, 8), "minecraft:water[level=0]");

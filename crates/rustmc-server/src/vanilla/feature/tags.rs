@@ -214,6 +214,51 @@ impl BlockTags {
         }
     }
 
+    /// The few official tags and members the game tests need, so that they
+    /// run the rules of a real server without its data.
+    #[cfg(test)]
+    pub fn for_tests() -> Self {
+        const SOLID: [&str; 15] = [
+            "minecraft:stone",
+            "minecraft:cobblestone",
+            "minecraft:dirt",
+            "minecraft:grass_block",
+            "minecraft:bedrock",
+            "minecraft:sand",
+            "minecraft:red_sand",
+            "minecraft:gravel",
+            "minecraft:white_concrete_powder",
+            "minecraft:white_concrete",
+            "minecraft:anvil",
+            "minecraft:dragon_egg",
+            "minecraft:oak_slab",
+            "minecraft:oak_stairs",
+            "minecraft:oak_fence",
+        ];
+        const AIR: [&str; 3] = ["minecraft:air", "minecraft:cave_air", "minecraft:void_air"];
+        Self::from_pairs(&[
+            ("minecraft:air", &AIR),
+            ("minecraft:blocks_motion", &SOLID),
+            ("minecraft:blocks_fluid_flow", &SOLID),
+            (
+                "minecraft:replaceable",
+                &["minecraft:short_grass", "minecraft:snow"],
+            ),
+            (
+                "minecraft:washed_away_by_fluids",
+                &[
+                    "minecraft:short_grass",
+                    "minecraft:torch",
+                    "minecraft:white_carpet",
+                    "minecraft:snow",
+                ],
+            ),
+            ("minecraft:slabs", &["minecraft:oak_slab"]),
+            ("minecraft:fences", &["minecraft:oak_fence"]),
+            ("minecraft:wool_carpets", &["minecraft:white_carpet"]),
+        ])
+    }
+
     /// Members of `tag`, or `None` if `tag` is absent from the pack.
     pub fn members(&self, tag: &str) -> Option<&[String]> {
         tag_members(&self.entries, tag)
