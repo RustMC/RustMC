@@ -594,11 +594,19 @@ impl Game {
         let chest_size = open.chest_slots();
         let block_slots = self.read_container_slots(&open);
         let layout = Layout::Chest(chest_size);
+        let reserved: Vec<usize> = (0..chest_size)
+            .filter(|slot| {
+                open.slot_to_block(*slot).is_some_and(|(pos, local)| {
+                    let data = self.containers.blocks.get(&pos);
+                    data.is_some_and(|data| data.is_reserved(local))
+                })
+            })
+            .collect();
         let Some(BlockWindowClick {
             before,
             after,
             thrown,
-        }) = self.click_block_window(id, &packet, layout, block_slots, None)
+        }) = self.click_block_window(id, &packet, layout, block_slots, &reserved, None)
         else {
             return;
         };

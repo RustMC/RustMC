@@ -230,7 +230,7 @@ fn current_smelt_target(
         .max_stack(&recipe.result_id)
         .unwrap_or_else(|| default_max_stack(&recipe.result_id));
     let fits = match &data.slots[OUTPUT_SLOT] {
-        None => true,
+        None => !data.is_reserved(OUTPUT_SLOT),
         Some(out) => {
             out.item() == recipe.result_id
                 && out.components().is_empty()
@@ -432,11 +432,22 @@ impl Game {
         open: OpenFurnace,
     ) {
         let block_slots = self.read_furnace_slots(open.pos).to_vec();
+        let data = self.furnaces.blocks.get(&open.pos);
+        let reserved: Vec<usize> = (0..FURNACE_SLOTS)
+            .filter(|slot| data.is_some_and(|data| data.is_reserved(*slot)))
+            .collect();
         let Some(BlockWindowClick {
             before,
             after,
             thrown,
-        }) = self.click_block_window(id, &packet, Layout::Furnace, block_slots, Some(open.kind))
+        }) = self.click_block_window(
+            id,
+            &packet,
+            Layout::Furnace,
+            block_slots,
+            &reserved,
+            Some(open.kind),
+        )
         else {
             return;
         };
@@ -746,6 +757,24 @@ mod tests {
         let out = step_furnace(&mut data, Some(&recipes), &items);
         assert_eq!(out.lit_changed, Some(false));
         assert_eq!(data.lit_time_remaining, 0);
+    }
+
+    #[test]
+    fn nothing_smelts_into_a_slot_with_an_unreadable_stack() {
+        let recipes = test_recipes();
+        let items = ItemTable::default();
+        let mut data = FurnaceData::empty(FurnaceKind::Furnace);
+        data.slots[0] = Some(ItemStack::try_new("minecraft:cobblestone", 1, 64).unwrap());
+        data.slots[1] = Some(ItemStack::try_new("minecraft:coal", 1, 64).unwrap());
+        data.kept.push(crate::storage::players::KeptStack {
+            slot: OUTPUT_SLOT as u8,
+            tag: crate::storage::nbt::Tag::Compound(std::collections::BTreeMap::new()),
+        });
+        let before = data.clone();
+        for _ in 0..300 {
+            step_furnace(&mut data, Some(&recipes), &items);
+        }
+        assert_eq!(data, before);
     }
 
     #[test]

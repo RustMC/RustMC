@@ -172,6 +172,7 @@ impl Player {
             facts: Facts {
                 worn: &worn,
                 creative: self.game_mode == GameMode::Creative,
+                reserved: &[],
                 furnace: None,
             },
             thrown: Vec::new(),
@@ -481,6 +482,7 @@ impl Game {
         packet: &ClickPacket,
         layout: Layout,
         mut block_slots: Vec<Option<ItemStack>>,
+        reserved: &[usize],
         furnace: Option<FurnaceKind>,
     ) -> Option<BlockWindowClick> {
         let player = self.players.get_mut(&id)?;
@@ -509,6 +511,7 @@ impl Game {
             facts: Facts {
                 worn: &worn,
                 creative: player.game_mode == GameMode::Creative,
+                reserved,
                 furnace: furnace.map(|_| FurnaceFacts {
                     is_fuel: &is_fuel,
                     can_smelt: &can_smelt,

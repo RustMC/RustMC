@@ -21,7 +21,10 @@
 //! Acknowledge Block Change); `Attribute` (`block_interaction_range` 4.5,
 //! plus 0.5 in Creative); `Player` (eye height 1.62, hitbox 0.6 × 1.8).
 
+use super::chat::system_message;
+use super::chests::is_container_block;
 pub use super::reach::within_reach;
+use super::use_block::split_state;
 use super::{Game, Player};
 use crate::chunk_adapter::StateKind;
 use crate::discovery_java::actions::{
@@ -30,12 +33,18 @@ use crate::discovery_java::actions::{
 use crate::java_packets::play::clientbound;
 use crate::java_wire::{pack_block_position, put_varint, read_i16_be};
 use crate::net::framing::Packet;
+use crate::recipes::FurnaceKind;
 use crate::server::connection::{ConnectionId, Outgoing};
 use crate::server::join::GameMode;
 use crate::server::placement::{self, BlockPos, Face, PlacementRequest};
-use crate::server::world::view::chunk_of;
+use crate::server::world::view::{chunk_of, chunk_of_block};
 use crate::storage::journal::{BlockEdit, Edit};
 use crate::world::inventory::{CreativeChange, HOTBAR_SLOTS, OFF_HAND_SLOT};
+
+/// Tells a player why a block does not break. The official server reads every
+/// item of its own version, so it has no message for this.
+const HOLDS_UNREAD_STACKS: &str =
+    "This block holds items this server version cannot read, so it cannot be broken";
 
 /// Player hitbox width and height.
 pub const PLAYER_WIDTH: f64 = 0.6;
@@ -404,9 +413,17 @@ impl Game {
         sequence: u32,
     ) -> bool {
         let changed = change.is_some_and(|state| self.set_block(pos, state));
+        let current = self.store.block(pos.0, pos.1, pos.2);
+        let kept = !changed
+            && current
+                .zip(change)
+                .is_some_and(|(old, new)| self.destroys_unread_stacks(pos, old, new));
         if let Some(player) = self.players.get(&actor) {
             player.acknowledge(sequence);
-            if !changed && let Some(current) = self.store.block(pos.0, pos.1, pos.2) {
+            if kept && let Some(message) = system_message(HOLDS_UNREAD_STACKS) {
+                player.handle.send(Outgoing::Packet(message));
+            }
+            if !changed && let Some(current) = current {
                 player
                     .handle
                     .send(Outgoing::Packet(block_update(pos, current)));
@@ -423,11 +440,53 @@ impl Game {
             .is_some_and(|p| within_reach(p.position, p.sneaking, p.game_mode, pos))
     }
 
+    /// Whether the block at `pos` holds stacks RustMC cannot read. They
+    /// cannot drop as items, so removing the block would destroy them.
+    fn holds_unread_stacks(&mut self, pos: (i32, i32, i32), base: &str) -> bool {
+        let chunk = chunk_of_block(pos);
+        if is_container_block(base, &self.block_tags) {
+            self.ensure_chunk_containers(chunk);
+            let data = self.containers.blocks.get(&pos);
+            data.is_some_and(|data| !data.kept.is_empty())
+        } else if FurnaceKind::from_block(base).is_some() {
+            self.ensure_chunk_furnaces(chunk);
+            let data = self.furnaces.blocks.get(&pos);
+            data.is_some_and(|data| !data.kept.is_empty())
+        } else {
+            false
+        }
+    }
+
+    /// Whether changing the block at `pos` from `old` to `new` would destroy
+    /// stacks RustMC cannot read.
+    fn destroys_unread_stacks(&mut self, pos: (i32, i32, i32), old: u32, new: u32) -> bool {
+        let tables = &self.source.tables;
+        let base = |state| tables.state_name(state).map(|name| split_state(name).0);
+        let Some(old_base) = base(old).filter(|old| base(new) != Some(*old)) else {
+            return false;
+        };
+        let old_base = old_base.to_owned();
+        self.holds_unread_stacks(pos, &old_base)
+    }
+
     /// Changes one block: the journal, the store and every viewer. An edit
     /// the journal does not take is refused, so nobody is shown a change
-    /// that a crash would lose.
+    /// that a crash would lose, and so is one that would destroy stacks
+    /// RustMC cannot read.
     pub(super) fn set_block(&mut self, (x, y, z): (i32, i32, i32), state: u32) -> bool {
-        if self.store.block(x, y, z).is_none() {
+        let Some(current) = self.store.block(x, y, z) else {
+            return false;
+        };
+        if self.destroys_unread_stacks((x, y, z), current, state) {
+            crate::server::log::event(
+                "block_kept",
+                &[
+                    ("x", &x),
+                    ("y", &y),
+                    ("z", &z),
+                    ("reason", &"it holds items this version cannot read"),
+                ],
+            );
             return false;
         }
         if let Err(error) = self

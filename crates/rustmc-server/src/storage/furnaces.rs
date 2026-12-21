@@ -20,7 +20,7 @@ use std::collections::BTreeMap;
 
 use super::items::{read_stack, stack_tag};
 use super::nbt::Tag;
-use super::players::KeptStack;
+use super::players::{KeptStack, is_reserved};
 use crate::item::ItemStack;
 use crate::recipes::FurnaceKind;
 
@@ -47,7 +47,8 @@ pub struct FurnaceData {
     pub speed_multiplier: f32,
     /// Recipe id -> count smelted (official `RecipesUsed` map).
     pub recipes_used: BTreeMap<String, i32>,
-    /// Unreadable item stacks kept untouched until their slot is filled.
+    /// Stacks RustMC cannot read, written back unchanged. Nothing can be put
+    /// into their slots, and the block cannot be broken.
     pub kept: Vec<KeptStack>,
     /// Unknown NBT tags on this block entity preserved unchanged.
     pub extra: BTreeMap<String, Tag>,
@@ -67,6 +68,11 @@ impl FurnaceData {
             kept: Vec::new(),
             extra: BTreeMap::new(),
         }
+    }
+
+    /// Whether an unreadable stack is in `slot`, which looks empty.
+    pub fn is_reserved(&self, slot: usize) -> bool {
+        is_reserved(&self.kept, slot)
     }
 
     /// Whether the furnace has any non-zero timer, stored item, or recipe count

@@ -466,9 +466,7 @@ impl Game {
             .state("minecraft:air")
             .map(|e| e.id)
             .unwrap_or(0);
-        for &(bx, by, bz) in &broken {
-            self.set_block((bx, by, bz), air_id);
-        }
+        broken.retain(|pos| self.set_block(*pos, air_id));
         let block_count = broken.len() as i32;
 
         // Send exact Official 26.3 EXPLODE (36) packet to nearby players + apply damage.

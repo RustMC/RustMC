@@ -42,11 +42,19 @@ const EQUIPMENT: [(u8, &str); 5] = [
     (OFF_HAND_SLOT, "offhand"),
 ];
 
+/// RustMC's own tag for unreadable stacks that found no free slot.
+const WITHOUT_ROOM: &str = "rustmc:stacks_without_room";
+
 /// A stored stack RustMC cannot read, kept as it was for the next save.
 #[derive(Debug, Clone, PartialEq)]
 pub struct KeptStack {
     pub slot: u8,
     pub tag: Tag,
+}
+
+/// Whether one of the stacks in `kept` is in `slot`.
+pub(super) fn is_reserved(kept: &[KeptStack], slot: usize) -> bool {
+    kept.iter().any(|stack| usize::from(stack.slot) == slot)
 }
 
 /// What is kept for a player between sessions.
@@ -228,8 +236,18 @@ impl WorldFiles {
                 }),
             }
         }
+        // These wait until a slot is free; then the next load tries them.
+        for stack in tag.get(WITHOUT_ROOM).and_then(Tag::as_list).unwrap_or(&[]) {
+            let slot = stack.get("Slot").and_then(Tag::as_i32);
+            let slot = slot.and_then(|slot| u8::try_from(slot).ok()).unwrap_or(0);
+            data.kept.push(KeptStack {
+                slot,
+                tag: stack.clone(),
+            });
+        }
         if let Tag::Compound(mut tags) = tag {
             tags.remove("Inventory");
+            tags.remove(WITHOUT_ROOM);
             data.other = Arc::new(tags);
         }
         Ok(Some(data))
@@ -250,7 +268,7 @@ impl WorldFiles {
 /// the file it was read from that RustMC does not model.
 pub fn player_file(player: &PlayerData) -> Tag {
     let mut tags = player.other.as_ref().clone();
-    let (inventory, worn) = stacks_to_store(player);
+    let (inventory, worn, without_room) = stacks_to_store(player);
     // Other equipment a file may hold is kept.
     let mut equipment = match tags.remove("equipment") {
         Some(Tag::Compound(equipment)) => equipment,
@@ -292,8 +310,20 @@ pub fn player_file(player: &PlayerData) -> Tag {
         ("Inventory", Tag::List(inventory)),
         ("equipment", Tag::Compound(equipment)),
     ];
+    if !without_room.is_empty() {
+        tags.insert(WITHOUT_ROOM.to_owned(), Tag::List(without_room));
+    }
     tags.extend(modelled.map(|(name, tag)| (name.to_owned(), tag)));
     Tag::Compound(tags)
+}
+
+/// `stack` with its `Slot` tag set, which worn stacks do not have.
+fn with_slot(stack: &Tag, slot: u8) -> Tag {
+    let mut stack = stack.clone();
+    if let Tag::Compound(tags) = &mut stack {
+        tags.insert("Slot".to_owned(), Tag::Byte(slot as i8));
+    }
+    stack
 }
 
 /// Every stored stack with its slot, or `None` when the tags that hold them
@@ -320,18 +350,23 @@ fn stored_stacks(player: &Tag) -> Option<Vec<(u8, &Tag)>> {
 }
 
 /// The `Inventory` list and the `equipment` compound. A kept stack returns to
-/// its slot, or to the first free one when the player has used its slot.
-fn stacks_to_store(player: &PlayerData) -> (Vec<Tag>, BTreeMap<String, Tag>) {
+/// its slot, or to the first free one when the player has used its slot. The
+/// last list has those for which there is no room.
+fn stacks_to_store(player: &PlayerData) -> (Vec<Tag>, BTreeMap<String, Tag>, Vec<Tag>) {
     let mut slots: BTreeMap<u8, Tag> = ALL_SLOTS
         .zip(player.inventory.all_slots())
         .filter_map(|(slot, stack)| Some((slot, stack_tag(stack.as_ref()?))))
         .collect();
+    let mut without_room = Vec::new();
     for KeptStack { slot, tag } in &player.kept {
         let free = std::iter::once(*slot)
             .chain(TOTAL_SLOTS)
             .find(|slot| !slots.contains_key(slot));
-        if let Some(free) = free {
-            slots.insert(free, tag.clone());
+        match free {
+            Some(free) => {
+                slots.insert(free, tag.clone());
+            }
+            None => without_room.push(with_slot(tag, *slot)),
         }
     }
     let mut inventory = Vec::new();
@@ -351,7 +386,7 @@ fn stacks_to_store(player: &PlayerData) -> (Vec<Tag>, BTreeMap<String, Tag>) {
             }
         }
     }
-    (inventory, equipment)
+    (inventory, equipment, without_room)
 }
 
 #[cfg(test)]

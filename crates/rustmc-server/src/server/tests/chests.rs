@@ -401,3 +401,66 @@ fn chests_sync_between_two_players_block_lids_persist_and_drop_on_break() {
         "breaking chest drops stored items"
     );
 }
+
+#[test]
+fn a_chest_with_an_unreadable_stack_does_not_break() {
+    use crate::storage::nbt::{Tag, compound};
+    let dir = temp_dir();
+    let guard = TempDir(dir.clone());
+    std::fs::create_dir_all(&dir).expect("dir");
+    let (_, ids) = chest_registry_table();
+    let chest = ids["minecraft:chest[facing=north,type=single,waterlogged=false]"];
+    let top = crate::server::world::flat::SURFACE_Y;
+    let pos = (2, top, 0);
+    let unknown = compound(&[
+        ("Slot", Tag::Byte(4)),
+        ("id", Tag::String("minecraft:from_the_future".to_owned())),
+        ("count", Tag::Int(3)),
+    ]);
+    let entity = compound(&[
+        ("id", Tag::String("minecraft:chest".to_owned())),
+        ("x", Tag::Int(pos.0)),
+        ("y", Tag::Int(pos.1)),
+        ("z", Tag::Int(pos.2)),
+        ("Items", Tag::List(vec![unknown.clone()])),
+    ]);
+    let files = crate::storage::world_files::WorldFiles::new(&dir.join("world"));
+    let (mut journal, _) = Journal::open(&files.journal_directory()).expect("journal");
+    let edit = BlockEdit {
+        x: pos.0,
+        y: pos.1,
+        z: pos.2,
+        state: chest,
+    };
+    journal.append(&Edit::Block(edit)).expect("block");
+    journal
+        .append(&Edit::Set { pos, tag: entity })
+        .expect("chest");
+    journal.sync().expect("sync");
+    drop(journal);
+
+    let (server, _) = start_chest_server(&dir, &[]);
+    let mut client = join_playing(server.address, "Alpha");
+    receive_until(&mut client, play::clientbound::CHUNK_BATCH_FINISHED);
+    run_command(&mut client, "gamemode creative");
+    move_to(&mut client, [0.5, f64::from(top), 0.5], true);
+    let dig = encode_player_action(&PlayerAction {
+        status: PlayerActionStatus::StartedDigging,
+        pos,
+        face: 1,
+        sequence: 9,
+    });
+    client.send(play::serverbound::PLAYER_ACTION, &dig);
+    while !next_message(&mut client).contains("cannot be broken") {}
+    drop(client);
+    drop(server);
+
+    let tables = crate::chunk_adapter::RegistryTables::from_provisioned(&chest_registry_table().0)
+        .expect("tables");
+    let column = files.load_column(0, 0, &tables).expect("load");
+    assert_eq!(column.expect("saved").get(2, top, 0), Some(chest));
+    let saved = files.load_chunk_containers(0, 0, |_| None).expect("load");
+    let kept = saved.into_iter().find(|(at, _)| *at == pos).expect("chest");
+    assert_eq!(kept.1.kept[0].tag, unknown);
+    drop(guard);
+}
