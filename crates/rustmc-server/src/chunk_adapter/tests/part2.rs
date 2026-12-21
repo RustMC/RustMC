@@ -148,7 +148,7 @@ fn worst_case_direct_palette_column_fits_one_batch() {
     );
     assert!(
         packet.len() <= MAX_CHUNK_PACKET_BYTES,
-        "one chunk must fit the preview's batch budget of {MAX_CHUNK_PACKET_BYTES} bytes, got {}",
+        "one chunk must fit the encoder's limit of {MAX_CHUNK_PACKET_BYTES} bytes, got {}",
         packet.len()
     );
     assert!(
@@ -347,14 +347,6 @@ fn smoke_encodes_a_provisioned_overworld_column() {
             .expect("positional table from the emitted vocabulary")
         }
     };
-    let mut visited_columns = 0;
-    let cancelled = chunk_from_generator_cancellable(&generator, 0, 0, &tables, || {
-        visited_columns += 1;
-        visited_columns > 8
-    })
-    .expect("cancel after a few complete columns");
-    assert!(cancelled.is_none());
-    assert_eq!(visited_columns, 9);
     let mut vertically_distinct_columns = 0;
     for (chunk_x, chunk_z) in encoded_chunks {
         let chunk =

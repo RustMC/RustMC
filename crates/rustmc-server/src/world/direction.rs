@@ -1,8 +1,7 @@
-//! Block face directions shared by world events and features.
+//! The six directions a block face can point in.
 //!
-//! The block interaction rules themselves (reach, digging, placement) live in
-//! the server's game module; reach is measured as on the official server in
-//! `server/game/reach.rs`.
+//! Why: icicles, dripstone and other generated features grow towards or away
+//! from a neighbouring block, and need its position.
 
 /// 3D cardinal and vertical directions for block faces and neighbor offsets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -61,6 +60,26 @@ impl Direction {
             Self::South => Self::North,
             Self::West => Self::East,
             Self::East => Self::West,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Direction;
+
+    #[test]
+    fn offsets_and_opposites_follow_the_axes() {
+        assert_eq!(Direction::Down.offset(10, 20, 30), (10, 19, 30));
+        assert_eq!(Direction::Up.offset(10, 20, 30), (10, 21, 30));
+        assert_eq!(Direction::North.offset(10, 20, 30), (10, 20, 29));
+        assert_eq!(Direction::South.offset(10, 20, 30), (10, 20, 31));
+        assert_eq!(Direction::West.offset(10, 20, 30), (9, 20, 30));
+        assert_eq!(Direction::East.offset(10, 20, 30), (11, 20, 30));
+        for direction in Direction::ALL {
+            let (x, y, z) = direction.unit_vector();
+            assert_eq!(direction.offset(0, 0, 0), (x, y, z));
+            assert_eq!(direction.opposite().unit_vector(), (-x, -y, -z));
         }
     }
 }

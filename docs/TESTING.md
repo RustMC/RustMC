@@ -1,7 +1,52 @@
 # Testing strategy
 
-M0 unit tests validate schema, values, malformed input, and unknown fields. CLI integration tests use isolated temporary directories to exercise help, version, no-argument status, valid and invalid configuration, and usage errors. They require no account, network, Minecraft installation, or private files. Run `cargo test --workspace --locked`.
+RustMC is measured against the official Minecraft Java 26.3 server. Tests are
+written independently: no Mojang code, assets or data files are checked in.
 
-M1 adds unit checks for loopback-only configuration, range and cross-field validation, pre-bind shutdown, and bind conflicts. Process integration tests use an ephemeral loopback port and emitted events to test admission limits, byte and idle/lifetime closures, SIGINT/SIGTERM, socket cleanup, and exit codes. They send no Minecraft packets, require no credentials, and avoid fixed ports and timing sleeps. The license policy has synthetic failure tests and checks every locked dependency declaration in CI.
+## What runs on every change
 
-M2 discovery tests use independently written Java status and Bedrock UDP ping byte sequences; no proprietary assets or copied server fixtures are checked in. They cover partial Java frames, state and size rejection, UDP magic and datagram rejection, version reporting, shared local port, and shutdown. The owner's Java 26.3 client displayed the RustMC status entry on 29 September 2026; Bedrock 1.26.51 client observation remains open. The opt-in Java preview has codec and process tests for version-gated login, random session UUID shape, and known-pack negotiation. A real 26.3 client decoded login success, loaded local registry/tag metadata, and entered Creative terrain preview. RustMC generated and encoded chunks that the client visibly rendered, including at a configured 32-chunk view. Unit tests cover seed/order repeatability, eight biome labels, negative coordinates, boundary decoration, movement coordinate validation, one-batch admission, and a one-chunk view shift with exact forget/replacement packet counts and deterministic fresh-session output. Authentication, authoritative block/inventory actions, persistence, full biome parity, and Bedrock play remain absent. Real-client movement into new chunks and rejoin still need explicit test evidence. Gameplay needs versioned black-box observations. A future single-writer reference executor is an oracle for parallel equivalence, with replay recording initial state, rules/data, seed/random state, admission, ordered intents, and external results. Repartition, same-tick boundary, migration, and crash-recovery tests should reject divergence.
+`cargo test --workspace --locked` needs no account, no network and no
+Minecraft installation.
+
+| Kind | Where | What it covers |
+| --- | --- | --- |
+| Unit tests | beside each module | Packet layouts, NBT and region files, recipes, loot, world generation steps, malformed input |
+| Server tests | `crates/rustmc-server/src/server/tests/` | The real server on a free local port, with test clients that speak the 26.3 protocol: joining, digging, placing, chests, crafting, mobs, saving and restarting |
+| Program tests | `crates/rustmc-server/tests/cli.rs` | The built program: options, configuration errors, exit codes, first start |
+| Tool tests | `crates/rustmc-tools` | The comparison and preparation tools |
+
+The server tests use a small terrain generator that exists only in test
+builds. A released server always generates the vanilla Overworld.
+
+CI runs them on Linux, Windows and macOS. Slow runners set
+`RUSTMC_TEST_TIME_SCALE`, which stretches the time limits of the server tests.
+
+## Tests that need the official data
+
+These are marked `#[ignore]` because the official files may not be
+redistributed. Prepare the data as [DEVELOPMENT.md](DEVELOPMENT.md) describes,
+then run them with `cargo test -- --ignored`. Most find it through these
+variables; the few that need something else say so in the test:
+
+| Variable | Points at |
+| --- | --- |
+| `RUSTMC_VANILLA_DATA` | The extracted `data/minecraft` and reports |
+| `RUSTMC_CHUNK_REGISTRY` | The table written by `prepare_chunk_registry` |
+| `RUSTMC_TEST_OFFICIAL_DATA` | An `official-26-3` folder that a first start prepared |
+
+## Comparing with the official server
+
+A behaviour counts as matching vanilla only after the same actions were run on
+the official 26.3 server and on RustMC and the results were compared. The
+numbers are in [PARITY.md](PARITY.md) and how each was measured is in
+[PROVENANCE.md](PROVENANCE.md). These comparisons are run by hand and are not
+part of CI, so a number describes the version it was measured on.
+
+## Rules for new tests
+
+- A fix comes with a test that fails without it.
+- Wait for the event the test is about, with a generous limit. Do not sleep
+  for a fixed time.
+- Use port 0 and a folder of the test's own; tests run in parallel.
+- Test clients answer the server as a real client does (keep-alives, teleport
+  confirmations, chunk batch acknowledgements).

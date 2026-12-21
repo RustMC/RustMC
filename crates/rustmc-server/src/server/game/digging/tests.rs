@@ -171,10 +171,9 @@ fn real_data_tool_tiers_and_efficiency_match_official_26_3() {
 }
 
 #[test]
-#[ignore = "requires local official 26.3 measurement file"]
+#[ignore = "needs RUSTMC_BLOCKS_MEASURED, hardness measured on the official server"]
 fn all_measured_blocks_match_official_26_3() {
-    let path = std::env::var("RUSTMC_BLOCKS_MEASURED")
-        .unwrap_or_else(|_| "/dev/shm/agents/4/blocks_measured.json".to_owned());
+    let path = std::env::var("RUSTMC_BLOCKS_MEASURED").expect("RUSTMC_BLOCKS_MEASURED");
     let data: serde_json::Map<String, serde_json::Value> =
         serde_json::from_str(&std::fs::read_to_string(&path).expect("measured json"))
             .expect("parse json");
@@ -207,10 +206,10 @@ fn all_measured_blocks_match_official_26_3() {
 }
 
 #[test]
-#[ignore = "requires local official 26.3 by-hand drops file"]
+#[ignore = "needs RUSTMC_VANILLA_DATA and RUSTMC_HAND_DROPS_OFFICIAL, drops measured on the official server"]
 fn compare_all_blocks_by_hand_drops() {
-    let drops_path = std::env::var("RUSTMC_HAND_DROPS_OFFICIAL")
-        .unwrap_or_else(|_| "/dev/shm/agents/4/hand_drops_official.json".to_owned());
+    let drops_path =
+        std::env::var("RUSTMC_HAND_DROPS_OFFICIAL").expect("RUSTMC_HAND_DROPS_OFFICIAL");
     let root = std::env::var("RUSTMC_VANILLA_DATA").expect("RUSTMC_VANILLA_DATA");
     let root_path = std::path::Path::new(&root);
     let items =

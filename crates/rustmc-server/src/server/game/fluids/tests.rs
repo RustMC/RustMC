@@ -100,7 +100,7 @@ fn make_game(
 "#,
     )
     .expect("manifest");
-    let manifest = Arc::new(crate::preview_data::load(&manifest_path).expect("manifest"));
+    let manifest = Arc::new(crate::registry_manifest::load(&manifest_path).expect("manifest"));
     let ids = Arc::new(
         ProtocolIds::from_json_str(
             std::path::Path::new("r.json"),

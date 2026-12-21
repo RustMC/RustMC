@@ -1,12 +1,60 @@
-//! Chat command parser, target selectors, coordinate resolvers, and execution dispatcher.
+//! Reading the parts of a command: words, coordinates, target selectors and
+//! game modes.
+//!
+//! Why: these follow one syntax in every command. What each command does with
+//! them is in `server/game/commands.rs` and `command_run.rs`.
+//! TODO: selector arguments such as `@a[distance=..5]`.
 
-use crate::vanilla::random::RandomSource;
-use std::{collections::HashMap, fmt, str::FromStr};
+use std::{fmt, str::FromStr};
 
-mod dispatcher;
-pub use dispatcher::*;
-mod handlers;
-pub use handlers::*;
+/// Tokenize command input string by whitespace, respecting quotes.
+pub fn tokenize_command(input: &str) -> Result<Vec<String>, CommandError> {
+    let mut tokens = Vec::new();
+    let mut current = String::new();
+    // Separate from `current` being empty, so `""` still yields an empty argument.
+    let mut token_started = false;
+    let mut in_quote = None;
+
+    for ch in input.chars() {
+        match ch {
+            '"' | '\'' => {
+                if let Some(q) = in_quote {
+                    if q == ch {
+                        in_quote = None;
+                    } else {
+                        current.push(ch);
+                    }
+                } else {
+                    in_quote = Some(ch);
+                    token_started = true;
+                }
+            }
+            ch if ch.is_whitespace() => {
+                if in_quote.is_some() {
+                    current.push(ch);
+                } else if token_started {
+                    tokens.push(std::mem::take(&mut current));
+                    token_started = false;
+                }
+            }
+            ch => {
+                current.push(ch);
+                token_started = true;
+            }
+        }
+    }
+
+    if in_quote.is_some() {
+        return Err(CommandError::InvalidSyntax(
+            "Unclosed quote in command".to_string(),
+        ));
+    }
+    if token_started {
+        tokens.push(current);
+    }
+
+    Ok(tokens)
+}
 
 #[cfg(test)]
 mod tests;
@@ -28,7 +76,7 @@ pub const TIME_NIGHT: u64 = 13_000;
 /// `/time set midnight`.
 pub const TIME_MIDNIGHT: u64 = 18_000;
 
-/// Largest `/give` count this dispatcher accepts: 100 stacks of 64.
+/// Largest `/give` count the server accepts: 100 stacks of 64.
 ///
 /// Source: <https://minecraft.wiki/w/Commands/give>.
 pub const MAX_GIVE_COUNT: u32 = 6_400;
@@ -428,212 +476,26 @@ impl fmt::Display for GameMode {
     }
 }
 
-/// Context of the command executor.
-#[derive(Debug, Clone, PartialEq)]
-pub enum CommandSender {
-    Console,
-    Player {
-        name: String,
-        pos: (f64, f64, f64),
-        permission_level: u8,
-        yaw: f32,
-        pitch: f32,
-    },
-}
-
-impl CommandSender {
-    /// Create a console command sender.
-    pub fn console() -> Self {
-        Self::Console
-    }
-
-    /// Create a player command sender.
-    pub fn player(name: impl Into<String>, pos: (f64, f64, f64), permission_level: u8) -> Self {
-        Self::Player {
-            name: name.into(),
-            pos,
-            permission_level,
-            yaw: 0.0,
-            pitch: 0.0,
-        }
-    }
-
-    /// Create a player command sender with explicit yaw and pitch rotation in degrees.
-    pub fn player_with_rotation(
-        name: impl Into<String>,
-        pos: (f64, f64, f64),
-        permission_level: u8,
-        yaw: f32,
-        pitch: f32,
-    ) -> Self {
-        Self::Player {
-            name: name.into(),
-            pos,
-            permission_level,
-            yaw,
-            pitch,
-        }
-    }
-
-    /// Name of the sender.
-    pub fn name(&self) -> &str {
-        match self {
-            Self::Console => "Server",
-            Self::Player { name, .. } => name.as_str(),
-        }
-    }
-
-    /// Position of the sender, if an in-world entity.
-    pub fn position(&self) -> Option<(f64, f64, f64)> {
-        match self {
-            Self::Console => None,
-            Self::Player { pos, .. } => Some(*pos),
-        }
-    }
-
-    /// Rotation `(yaw, pitch)` of the sender in degrees, if available.
-    pub fn rotation(&self) -> Option<(f32, f32)> {
-        match self {
-            Self::Console => None,
-            Self::Player { yaw, pitch, .. } => Some((*yaw, *pitch)),
-        }
-    }
-
-    /// Numerical permission level (0 = regular player, 2 = cheat commands, 4 = console/owner).
-    pub fn permission_level(&self) -> u8 {
-        match self {
-            Self::Console => 4,
-            Self::Player {
-                permission_level, ..
-            } => *permission_level,
-        }
-    }
-}
-
-/// Outcome of executing a command.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CommandResult {
-    Success(String),
-    Error(String),
-}
-
-impl CommandResult {
-    pub fn success(msg: impl Into<String>) -> Self {
-        Self::Success(msg.into())
-    }
-
-    pub fn error(msg: impl Into<String>) -> Self {
-        Self::Error(msg.into())
-    }
-
-    pub fn is_success(&self) -> bool {
-        matches!(self, Self::Success(_))
-    }
-
-    pub fn is_error(&self) -> bool {
-        matches!(self, Self::Error(_))
-    }
-
-    pub fn message(&self) -> &str {
-        match self {
-            Self::Success(msg) | Self::Error(msg) => msg.as_str(),
-        }
-    }
-}
-
-/// Command parsing or execution failure.
+/// Why a command argument could not be read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CommandError {
-    EmptyCommand,
-    UnknownCommand(String),
-    MissingArgument(String),
-    InvalidArgument(String),
     InvalidCoordinate(String),
     InvalidSelector(String),
     InvalidGameMode(String),
     InvalidSyntax(String),
-    PlayerNotFound(String),
-    PermissionDenied(String),
     ConsoleNotAllowed(String),
-    ExecutionError(String),
 }
 
 impl fmt::Display for CommandError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::EmptyCommand => write!(f, "Empty command"),
-            Self::UnknownCommand(cmd) => write!(f, "Unknown command '{cmd}'"),
-            Self::MissingArgument(arg) => write!(f, "Missing argument: {arg}"),
-            Self::InvalidArgument(msg) => write!(f, "Invalid argument: {msg}"),
             Self::InvalidCoordinate(msg) => write!(f, "Invalid coordinate: {msg}"),
             Self::InvalidSelector(msg) => write!(f, "Invalid target selector: {msg}"),
             Self::InvalidGameMode(msg) => write!(f, "Invalid game mode: {msg}"),
             Self::InvalidSyntax(msg) => write!(f, "Invalid syntax: {msg}"),
-            Self::PlayerNotFound(name) => write!(f, "Player not found: {name}"),
-            Self::PermissionDenied(msg) => write!(f, "Permission denied: {msg}"),
             Self::ConsoleNotAllowed(msg) => write!(f, "Console cannot execute this: {msg}"),
-            Self::ExecutionError(msg) => write!(f, "{msg}"),
         }
     }
 }
 
 impl std::error::Error for CommandError {}
-
-/// Tracked player target state inside the dispatcher simulation.
-#[derive(Debug, Clone, PartialEq)]
-pub struct PlayerTarget {
-    pub name: String,
-    pub pos: (f64, f64, f64),
-    pub yaw: f32,
-    pub pitch: f32,
-    pub gamemode: GameMode,
-    pub is_alive: bool,
-    pub inventory: HashMap<String, u32>,
-}
-
-impl PlayerTarget {
-    pub fn new(name: impl Into<String>, pos: (f64, f64, f64)) -> Self {
-        Self {
-            name: name.into(),
-            pos,
-            yaw: 0.0,
-            pitch: 0.0,
-            gamemode: GameMode::Survival,
-            is_alive: true,
-            inventory: HashMap::new(),
-        }
-    }
-
-    pub fn with_rotation(mut self, yaw: f32, pitch: f32) -> Self {
-        self.yaw = yaw;
-        self.pitch = pitch;
-        self
-    }
-
-    pub fn with_gamemode(mut self, gamemode: GameMode) -> Self {
-        self.gamemode = gamemode;
-        self
-    }
-
-    /// Retrieve count of an item from inventory.
-    pub fn item_count(&self, item: &str) -> u32 {
-        let key = if item.contains(':') {
-            item.to_string()
-        } else {
-            format!("minecraft:{item}")
-        };
-        self.inventory.get(&key).copied().unwrap_or(0)
-    }
-
-    /// Add an item count to inventory.
-    pub fn give_item(&mut self, item: &str, count: u32) {
-        let key = if item.contains(':') {
-            item.to_string()
-        } else {
-            format!("minecraft:{item}")
-        };
-        // Repeated gives must not overflow the tracked count.
-        let held = self.inventory.entry(key).or_insert(0);
-        *held = held.saturating_add(count);
-    }
-}

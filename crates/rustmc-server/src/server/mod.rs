@@ -1,8 +1,7 @@
 //! The playable multiplayer server: shared world, game loop and the
 //! connections that feed it.
 //!
-//! Why: the discovery listener and preview session serve isolated, read-only
-//! players; this module is the server players actually share.
+//! Why: this is the server players share.
 //! Done: see submodules. Not done: see `docs/STAGE.md`.
 
 pub mod config;
@@ -63,6 +62,9 @@ pub enum ServerError {
     /// The operator list could not be read.
     Ops(String),
     Key(crate::net::crypto::CryptoError),
+    /// The game port could not be opened, usually because another program
+    /// (often another server) already uses it.
+    Listen(SocketAddr, std::io::Error),
     Bind(std::io::Error),
     Accept(std::io::Error),
 }
@@ -76,7 +78,8 @@ impl fmt::Display for ServerError {
             Self::Storage(error) => write!(f, "world storage: {error}"),
             Self::Worldgen(error) => write!(f, "world generation data: {error}"),
             Self::Key(error) => write!(f, "server key: {error}"),
-            Self::Bind(error) => write!(f, "cannot listen: {error}"),
+            Self::Listen(address, error) => write!(f, "cannot listen on {address}: {error}"),
+            Self::Bind(error) => write!(f, "cannot start a server thread: {error}"),
             Self::Accept(error) => write!(f, "accept failed: {error}"),
         }
     }
@@ -93,7 +96,7 @@ pub fn run(
     on_bound: impl FnOnce(SocketAddr),
 ) -> Result<(), ServerError> {
     let manifest = Arc::new(
-        crate::preview_data::load(&config.registry_manifest).map_err(ServerError::Manifest)?,
+        crate::registry_manifest::load(&config.registry_manifest).map_err(ServerError::Manifest)?,
     );
     let table = std::fs::read_to_string(&config.registry_table)
         .map_err(|error| ServerError::Registry(error.to_string()))?;
@@ -236,8 +239,11 @@ pub fn run(
     };
     #[cfg(not(test))]
     let workers = spawn_vanilla_workers(&config, level.seed, &source, results)?;
-    let listener = TcpListener::bind(config.address).map_err(ServerError::Bind)?;
-    let address = listener.local_addr().map_err(ServerError::Bind)?;
+    let listener = TcpListener::bind(config.address)
+        .map_err(|error| ServerError::Listen(config.address, error))?;
+    let address = listener
+        .local_addr()
+        .map_err(|error| ServerError::Listen(config.address, error))?;
     log::event(
         "server_started",
         &[

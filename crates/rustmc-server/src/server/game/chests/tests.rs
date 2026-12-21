@@ -1,3 +1,5 @@
+//! Unit tests for `server::game::chests`.
+
 use super::*;
 use crate::vanilla::feature::BlockTags;
 

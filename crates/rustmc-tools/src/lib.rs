@@ -93,7 +93,6 @@ pub const REVIEWED: &[(&str, &str)] = &[
     ("ureq", "MIT OR Apache-2.0"),
     ("ureq-proto", "MIT OR Apache-2.0"),
     ("utf8-zero", "MIT OR Apache-2.0"),
-    ("uuid", "Apache-2.0 OR MIT"),
     (
         "wasi",
         "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
