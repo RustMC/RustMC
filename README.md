@@ -18,18 +18,20 @@ Minecraft Java 26.3 client, no mods needed.
 
 | Area | What you can do |
 | --- | --- |
-| **World** | Vanilla-style Overworld with biomes, caves, ores, trees, plants and light. About 98% of blocks match worlds made by the official server |
-| **Building** | Breaking and placing blocks, shared live with everyone nearby |
-| **Survival** | Block and item drops, the full inventory, armor slots, health, fall damage, death and respawning |
-| **Multiplayer** | Players see each other, chat, and join in offline mode. Online mode is built but not yet tried with a real account |
-| **Commands** | `/gamemode`, `/tp`, `/give`, `/time`, `/version` and [more](docs/COMMANDS.md), with operator levels |
-| **Saving** | Worlds and players are saved in Minecraft's own file formats |
+| **World** | The Overworld with biomes, caves, ores, trees, plants and light. About 98% of blocks match worlds made by the official server ([how it is measured](docs/PARITY.md)) |
+| **Building** | Breaking and placing blocks; doors, trapdoors, gates, levers and buttons; flowing water and lava; falling sand and gravel |
+| **Items** | The full inventory, crafting with the recipe book, chests, barrels and furnaces |
+| **Survival** | Tools that wear out, hunger and food, experience, armor slots, fall damage, death and respawning |
+| **Mobs** | Cows, pigs, sheep and chickens; zombies, skeletons, spiders and creepers |
+| **Multiplayer** | Players chat and see each other move, sneak, swing, hold items and wear armor. Offline mode works; online mode is built but not yet tried with a real account |
+| **Running it** | `server.properties`, operators, a whitelist, player bans and [commands](docs/COMMANDS.md). Worlds and players are saved in Minecraft's own file formats |
 
-**Not there yet:** most mobs (so far cows, pigs, sheep, chickens, zombies,
-skeletons, creepers and spiders), redstone, villages and other structures, the
-Nether and the End. Bedrock Edition
-cannot join. [Where RustMC is now](docs/STAGE.md) has the full list and what comes
-next.
+Some of this is in the development branch and not in a release yet;
+[Where RustMC is now](docs/STAGE.md) says which, and what comes next.
+
+**Not there yet:** redstone, enchanting and brewing, villages and other
+structures, weather, the Nether and the End, and all other mobs. Bedrock Edition
+cannot join.
 
 ## Quick start
 

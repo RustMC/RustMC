@@ -1,6 +1,6 @@
 # Development
 
-Linux/Fedora is the initially tested environment. Install Git and rustup from trusted sources; `rust-toolchain.toml` pins Rust 1.98.1 with rustfmt and clippy. Other platforms are unverified. Direct libraries include `toml` for configuration parsing, `signal-hook` for Unix shutdown signals, and `rustc-hash` for bounded generator coordinate caches; see [provenance](PROVENANCE.md) for locked licenses and review scope. Do not update dependencies or toolchain merely to hide a failing check.
+RustMC is developed on Linux; CI also builds and tests it on Windows and macOS. Install Git and rustup from trusted sources; `rust-toolchain.toml` pins Rust 1.98.1 with rustfmt and clippy. Direct libraries include `toml` for configuration parsing, `signal-hook` for Unix shutdown signals, and `rustc-hash` for bounded generator coordinate caches; see [provenance](PROVENANCE.md) for locked licenses and review scope. Do not update dependencies or toolchain merely to hide a failing check.
 
 From the repository root:
 
@@ -48,9 +48,14 @@ or redistributed assets.
 ```sh
 rustmc_data_dir="$HOME/.cache/rustmc-data"
 mkdir -p "$rustmc_data_dir/reports"
-curl --fail --location --output "$rustmc_data_dir/server-26.3.jar"   https://piston-data.mojang.com/v1/objects/33680f5f2ac32864d6d7cf5e56a705fdb3e05f4c/server.jar
-(cd "$rustmc_data_dir/reports" &&   java -DbundlerMainClass=net.minecraft.data.Main -jar "$rustmc_data_dir/server-26.3.jar" --reports --server)
-cargo run -p rustmc-tools --bin prepare_registry_manifest --locked --   "$rustmc_data_dir/server-26.3.jar"   "$rustmc_data_dir/registries.toml"   "$rustmc_data_dir/reports/generated/reports/registries.json"
+curl --fail --location --output "$rustmc_data_dir/server-26.3.jar" \
+  https://piston-data.mojang.com/v1/objects/33680f5f2ac32864d6d7cf5e56a705fdb3e05f4c/server.jar
+(cd "$rustmc_data_dir/reports" && \
+  java -DbundlerMainClass=net.minecraft.data.Main -jar "$rustmc_data_dir/server-26.3.jar" --reports --server)
+cargo run -p rustmc-tools --bin prepare_registry_manifest --locked -- \
+  "$rustmc_data_dir/server-26.3.jar" \
+  "$rustmc_data_dir/registries.toml" \
+  "$rustmc_data_dir/reports/generated/reports/registries.json"
 ```
 
 Then prepare the block-state and biome id table from the same reports and manifest:
