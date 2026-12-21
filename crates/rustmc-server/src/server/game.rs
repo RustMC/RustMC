@@ -524,6 +524,9 @@ impl Game {
         self.announce(id);
         self.send_permission_level(id);
         self.send_own_entity_data(id);
+        if let Some(player) = self.players.get_mut(&id) {
+            player.synced = appearance::PlayerEntityData::of(player);
+        }
         self.send_inventory(id);
         self.send_health(id);
         self.send_experience(id);

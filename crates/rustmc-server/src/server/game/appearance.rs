@@ -24,8 +24,9 @@
 //!
 //! Done: everything above, live and for players who come into view later.
 //! TODO: the sprinting, swimming and gliding flags and their poses; the hurt
-//! and death animations; the text filtering and server listing choices of
-//! `Client Information`, which are read and ignored.
+//! and death animations, and taking a dead player out of view; the text
+//! filtering and server listing choices of `Client Information`, which are
+//! read and ignored.
 //!
 //! Sources: packet captures from the official Java 26.3 server; entry
 //! defaults from minecraft.wiki `Java Edition protocol/Entity metadata`.
@@ -292,18 +293,17 @@ impl Game {
         packets
     }
 
-    /// Sends a player who just joined their own entity data, as official
-    /// 26.3 does, and starts the per-tick sync from it.
-    pub(super) fn send_own_entity_data(&mut self, id: ConnectionId) {
-        let Some(player) = self.players.get_mut(&id) else {
+    /// Sends a player their own entity data whole, as official 26.3 does
+    /// after a join and after a respawn, where the client starts with a new
+    /// player. The per-tick sync goes on from what viewers were last sent.
+    pub(super) fn send_own_entity_data(&self, id: ConnectionId) {
+        let Some(player) = self.players.get(&id) else {
             return;
         };
-        player.pose = next_pose(player);
         let now = PlayerEntityData::of(player);
         if let Some(packet) = now.changes_from(&PlayerEntityData::DEFAULTS, player.entity_id) {
             player.handle.send(Outgoing::Packet(packet));
         }
-        player.synced = now;
     }
 
     /// Sends each player's changed entity data to them and to their viewers,

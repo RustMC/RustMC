@@ -1093,6 +1093,12 @@ fn a_long_fall_kills_and_the_player_respawns_with_full_health() {
     receive_until(&mut client, play::clientbound::GAME_EVENT);
     run_command(&mut client, "give @s stone 1");
     receive_until(&mut client, play::clientbound::CONTAINER_SET_SLOT);
+    // Skin layers 0x35, the left arm, and the sneaking key held.
+    let mut settings = Vec::new();
+    put_string("en_us", &mut settings);
+    settings.extend_from_slice(&[8, 0, 1, 0x35, 0, 0, 1, 0]);
+    client.send(play::serverbound::CLIENT_INFORMATION, &settings);
+    client.send(play::serverbound::PLAYER_INPUT, &[0x20]);
     // Rise 27 blocks in steps the movement checks accept, then land.
     for step in 1..=3 {
         move_to(
@@ -1145,4 +1151,13 @@ fn a_long_fall_kills_and_the_player_respawns_with_full_health() {
     let (_, n) = read_varint(&position.body).unwrap().unwrap();
     let y = f64::from_be_bytes(position.body[n + 8..n + 16].try_into().expect("y"));
     assert_eq!(y, spawn[1], "back at the world spawn");
+    // The client starts with a new player, so it gets its own entity data
+    // whole: health, arm and skin layers, and no sneaking (docs/PROVENANCE.md).
+    let own = receive_until(&mut client, play::clientbound::SET_ENTITY_DATA);
+    assert_eq!(
+        own.body[1..],
+        [
+            0x09, 0x03, 0x41, 0xa0, 0x00, 0x00, 0x0f, 0x2a, 0x00, 0x10, 0x00, 0x35, 0xff
+        ]
+    );
 }

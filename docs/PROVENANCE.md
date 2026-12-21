@@ -1759,6 +1759,10 @@ Onlooker packets for remote player appearance were captured live on the official
     gives the health entry alone.
   - Sneaking sends the flag, then the pose one tick (50 ms) later. While
     flying only the flag is sent; the pose follows when the player lands.
+  - After a respawn the player gets all of its own entries again (health
+    `20.0`, left arm, skin parts `0x35`) without the sneaking flag it died
+    with. Viewers get `remove_entities` 20 ticks after the death and the player
+    as new at the respawn; RustMC keeps the player in view instead.
   - `Client Information`: skin parts `0xff` and `0x80` come back unchanged;
     main hands `2` and `-1` become left (`0`). One byte too few or too many
     disconnects, and so does a `punch` with a body.
