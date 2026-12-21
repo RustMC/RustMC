@@ -12,6 +12,8 @@
 //! Sources: `testdata/official_26_3_resting_heights.json`, measured as
 //! docs/PROVENANCE.md describes ("Where falling blocks come to rest").
 
+use std::collections::HashMap;
+
 use super::{property, split_state};
 use crate::vanilla::feature::BlockTags;
 
@@ -238,9 +240,24 @@ const HEIGHTS: [(f64, &[&str]); 23] = [
 /// Highest surface a cell can have above its floor, in blocks.
 pub(super) const HIGHEST_TOP: f64 = 1.5;
 
+/// The heights looked up so far, by block-state id. They cannot change while
+/// the server runs, and a search through [`HEIGHTS`] takes microseconds.
+#[derive(Debug, Default)]
+pub(in crate::server::game) struct RestingHeights(HashMap<u32, Option<f64>>);
+
+impl RestingHeights {
+    /// The [`resting_height`] of block state `id`, whose key is `key`.
+    pub(super) fn of(&mut self, id: u32, key: &str, tags: &BlockTags) -> Option<f64> {
+        *self
+            .0
+            .entry(id)
+            .or_insert_with(|| resting_height(key, tags))
+    }
+}
+
 /// The height above the floor of its cell at which a falling block comes to
 /// rest on the block state `key`; `None` when it falls through.
-pub(super) fn resting_height(key: &str, tags: &BlockTags) -> Option<f64> {
+fn resting_height(key: &str, tags: &BlockTags) -> Option<f64> {
     let (base, properties) = split_state(key);
     let name = base.strip_prefix("minecraft:").unwrap_or(base);
     let is = |block: &str| match block.strip_prefix('#') {

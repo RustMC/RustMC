@@ -49,7 +49,7 @@
 //! protocol/Packets` (`Add Entity` data = block state ID, `Entity Position
 //! Sync`, `Remove Entities`).
 
-mod heights;
+pub(super) mod heights;
 
 use std::sync::Arc;
 
@@ -401,7 +401,7 @@ impl Game {
                     return None;
                 }
                 let name = self.source.tables.state_name(cell)?;
-                let height = heights::resting_height(name, &self.block_tags)?;
+                let height = self.resting_heights.of(cell, name, &self.block_tags)?;
                 Some(f64::from(cy) + height)
             })
             .filter(|&surface_y| old_y + 1e-6 >= surface_y && new_y <= surface_y)
