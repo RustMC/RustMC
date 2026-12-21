@@ -184,6 +184,11 @@ impl Engine {
         &self.shared.terrain.blocks
     }
 
+    /// The sea level the noise settings give.
+    pub fn sea_level(&self) -> i32 {
+        self.shared.terrain.sea_level()
+    }
+
     /// A chunk near the origin to spawn in: the nearest looked at with grass
     /// in its middle, else the nearest not under water, else the origin.
     pub fn spawn_chunk(&self) -> (i32, i32) {

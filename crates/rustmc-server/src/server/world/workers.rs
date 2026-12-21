@@ -66,6 +66,10 @@ impl ColumnSource {
     }
 }
 
+/// Sea level of the simple test terrain, which has no noise settings.
+#[cfg(test)]
+pub const TEST_SEA_LEVEL: i32 = 63;
+
 /// Handle to whatever makes columns: the vanilla chunk engine, or in tests
 /// the simple generator's worker pool.
 pub enum ChunkWorkers {
@@ -179,6 +183,15 @@ impl ChunkWorkers {
             #[cfg(test)]
             Self::Simple(_) => None,
             Self::Vanilla(engine) => Some(engine.spawn_chunk()),
+        }
+    }
+
+    /// The sea level clients are told.
+    pub fn sea_level(&self) -> i32 {
+        match self {
+            #[cfg(test)]
+            Self::Simple(_) => TEST_SEA_LEVEL,
+            Self::Vanilla(engine) => engine.sea_level(),
         }
     }
 

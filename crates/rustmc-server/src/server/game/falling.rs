@@ -20,9 +20,9 @@
 //!   This reproduces all measured landing ticks for heights 1..=16 (e.g. sand
 //!   h=1 -> t=8, h=2 -> t=11, h=4 -> t=16, h=8 -> t=22, h=16 -> t=32;
 //!   dragon_egg h=1 -> t=11, h=4 -> t=19).
-//! - Landing cell is `floor(land_y)`: full-height blocks (`top = 1.0`, e.g.
-//!   stone, top slab, fence) land at `cy + 1`; lower-collision blocks (`top < 1`,
-//!   e.g. bottom slab, carpet, snow layers 2..7) land inside `cy`; non-colliding
+//! - Landing cell is `floor(land_y)`: full or higher blocks (e.g. stone, top
+//!   slab, fence) make it land at `cy + 1`; lower ones (e.g. bottom slab,
+//!   carpet, snow layers 2 to 8) inside `cy`, see [`heights`]; non-colliding
 //!   blocks (`torch`, `poppy`, `rail`, `short_grass`, `snow[layers=1]`) pass
 //!   through until hitting solid ground below. If the landing cell is
 //!   replaceable (`air`, fluid, fire, `#minecraft:replaceable` except
@@ -40,7 +40,7 @@
 //! hardening, partial-block collision and item drops, shutdown restoration,
 //! and chunk-unload retention.
 //!
-//! Not done: anvil fall-damage to mobs/players, probabilistic anvil damage
+//! TODO: anvil fall-damage to mobs/players, probabilistic anvil damage
 //! stage progression (`anvil` -> `chipped_anvil` -> `damaged_anvil`), and
 //! pointed dripstone.
 //!
@@ -49,13 +49,15 @@
 //! protocol/Packets` (`Add Entity` data = block state ID, `Entity Position
 //! Sync`, `Remove Entities`).
 
+mod heights;
+
 use std::sync::Arc;
 
 use super::Game;
 use super::drops::{DRAG, GRAVITY};
 use super::fluids::{FluidKind, fluid_state_of_name};
 use super::ticks::NORMAL_PRIORITY;
-use crate::chunk_adapter::{OVERWORLD_MIN_Y, StateKind};
+use crate::chunk_adapter::OVERWORLD_MIN_Y;
 use crate::item::ItemStack;
 use crate::java_packets::play::clientbound;
 use crate::java_wire::put_varint;
@@ -155,21 +157,7 @@ pub fn can_fall_through(below_key: &str, tags: &BlockTags) -> bool {
     if base == "minecraft:snow" {
         return property(props, "layers") != Some("8");
     }
-    if !tags.is_empty() {
-        tags.contains("minecraft:fire", base) || tags.contains("minecraft:replaceable", base)
-    } else {
-        matches!(
-            base,
-            "minecraft:fire"
-                | "minecraft:soul_fire"
-                | "minecraft:short_grass"
-                | "minecraft:tall_grass"
-                | "minecraft:fern"
-                | "minecraft:large_fern"
-                | "minecraft:vine"
-                | "minecraft:dead_bush"
-        )
-    }
+    tags.contains("minecraft:fire", base) || tags.contains("minecraft:replaceable", base)
 }
 
 /// Whether a falling block landing in cell `key` replaces `key` with its block
@@ -184,138 +172,6 @@ pub fn can_replace_on_land(key: &str, tags: &BlockTags) -> bool {
         return property(props, "layers") == Some("1");
     }
     can_fall_through(key, tags)
-}
-
-/// Top collision surface height in `(0.0, 1.0]` within cell `key`, or `None`
-/// when a falling block passes straight through `key`.
-pub fn collision_top(key: &str, kind: Option<StateKind>, tags: &BlockTags) -> Option<f64> {
-    let (base, props) = split_state(key);
-    if matches!(
-        base,
-        "minecraft:air"
-            | "minecraft:cave_air"
-            | "minecraft:void_air"
-            | "minecraft:water"
-            | "minecraft:lava"
-            | "minecraft:fire"
-            | "minecraft:soul_fire"
-            | "minecraft:cobweb"
-    ) {
-        return None;
-    }
-    if base == "minecraft:snow" {
-        let layers: u8 = property(props, "layers")
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(1);
-        return if layers <= 1 {
-            None
-        } else if layers >= 8 {
-            Some(1.0)
-        } else {
-            Some(f64::from(layers - 1) / 8.0)
-        };
-    }
-    if base.ends_with("_slab") {
-        return match property(props, "type") {
-            Some("bottom") => Some(0.5),
-            _ => Some(1.0),
-        };
-    }
-    if base.ends_with("_carpet")
-        || (!tags.is_empty() && tags.contains("minecraft:wool_carpets", base))
-    {
-        return Some(1.0 / 16.0);
-    }
-    if base.ends_with("_trapdoor") && property(props, "open") != Some("true") {
-        return match property(props, "half") {
-            Some("bottom") => Some(3.0 / 16.0),
-            _ => Some(1.0),
-        };
-    }
-    if matches!(
-        base,
-        "minecraft:chest" | "minecraft:trapped_chest" | "minecraft:ender_chest"
-    ) || base.ends_with("_copper_chest")
-    {
-        return Some(14.0 / 16.0);
-    }
-    if matches!(base, "minecraft:farmland" | "minecraft:dirt_path") {
-        return Some(15.0 / 16.0);
-    }
-    if matches!(base, "minecraft:soul_sand" | "minecraft:mud") {
-        return Some(14.0 / 16.0);
-    }
-    if base == "minecraft:enchanting_table" {
-        return Some(12.0 / 16.0);
-    }
-    if base == "minecraft:daylight_detector" {
-        return Some(6.0 / 16.0);
-    }
-    if base == "minecraft:stonecutter" || base == "minecraft:cake" {
-        return Some(9.0 / 16.0);
-    }
-    if base == "minecraft:repeater" || base == "minecraft:comparator" {
-        return Some(2.0 / 16.0);
-    }
-    if base == "minecraft:lily_pad" {
-        return Some(1.5 / 16.0);
-    }
-    if base.ends_with("_bed") {
-        return Some(9.0 / 16.0);
-    }
-
-    // Non-colliding decorations (torches, flowers, grass, buttons, rails, signs,
-    // banners, pressure plates, levers, crops, saplings, etc.) let sand pass.
-    let name = base.strip_prefix("minecraft:").unwrap_or(base);
-    if (!tags.is_empty()
-        && (tags.contains("minecraft:replaceable", base)
-            || tags.contains("minecraft:rails", base)
-            || tags.contains("minecraft:buttons", base)
-            || tags.contains("minecraft:pressure_plates", base)
-            || tags.contains("minecraft:all_signs", base)
-            || tags.contains("minecraft:banners", base)
-            || tags.contains("minecraft:small_flowers", base)
-            || tags.contains("minecraft:saplings", base)
-            || tags.contains("minecraft:crops", base)))
-        || matches!(
-            name,
-            "torch"
-                | "wall_torch"
-                | "soul_torch"
-                | "soul_wall_torch"
-                | "redstone_torch"
-                | "redstone_wall_torch"
-                | "copper_torch"
-                | "copper_wall_torch"
-                | "lever"
-                | "redstone_wire"
-                | "tripwire"
-                | "tripwire_hook"
-                | "ladder"
-                | "sugar_cane"
-                | "poppy"
-                | "dandelion"
-                | "short_grass"
-                | "tall_grass"
-                | "oak_button"
-                | "rail"
-                | "oak_sign"
-                | "oak_wall_sign"
-                | "pink_petals"
-                | "wildflowers"
-                | "leaf_litter"
-        )
-    {
-        return None;
-    }
-
-    if !tags.is_empty() && !tags.contains("minecraft:blocks_motion", base) {
-        return None;
-    }
-    if matches!(kind, Some(StateKind::Air | StateKind::Fluid)) {
-        return None;
-    }
-    Some(1.0)
 }
 
 /// Whether `pos` contains water (source, flowing, or waterlogged block).
@@ -535,7 +391,8 @@ impl Game {
         // Sweep downward through integer cells crossed during this tick to find
         // the highest collision surface at or below `old_y` and at or above `new_y`.
         let top_cell = old_y.floor() as i32;
-        let bot_cell = (new_y.floor() as i32).max(OVERWORLD_MIN_Y);
+        // Fences and walls reach into the cell above them.
+        let bot_cell = ((new_y - heights::HIGHEST_TOP).ceil() as i32).max(OVERWORLD_MIN_Y);
         let mut landed_y: Option<f64> = None;
         for cy in (bot_cell..=top_cell).rev() {
             if !(OVERWORLD_MIN_Y..=MAX_Y).contains(&cy) {
@@ -547,8 +404,7 @@ impl Game {
             let Some(cell_name) = self.source.tables.state_name(cell_id) else {
                 continue;
             };
-            let cell_kind = self.source.tables.kind(cell_id);
-            if let Some(top_offset) = collision_top(cell_name, cell_kind, &self.block_tags) {
+            if let Some(top_offset) = heights::resting_height(cell_name, &self.block_tags) {
                 let surface_y = f64::from(cy) + top_offset;
                 if old_y + 1e-6 >= surface_y && new_y <= surface_y {
                     landed_y = Some(surface_y);

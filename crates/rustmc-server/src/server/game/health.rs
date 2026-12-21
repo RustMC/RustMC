@@ -316,6 +316,7 @@ impl Game {
         let spawn = self.spawn;
         let tick = self.tick;
         let day_time = self.day_time;
+        let sea_level = self.store.sea_level();
         let Some(player) = self.players.get_mut(&id) else {
             return;
         };
@@ -324,7 +325,7 @@ impl Game {
         }
         player.health = super::health::Health::default();
         player.flying = false;
-        let Ok(packet) = respawn(player.game_mode, &self.manifest) else {
+        let Ok(packet) = respawn(player.game_mode, sea_level, &self.manifest) else {
             return;
         };
         player.next_teleport_id = player.next_teleport_id.wrapping_add(1);

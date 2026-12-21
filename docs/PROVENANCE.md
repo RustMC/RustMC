@@ -2225,3 +2225,24 @@ and `reports/packets.json`:
   `explosion_sound: VarInt(id + 1)` (`703 + 1 = 704` = `entity.generic.explode`),
   2-entry weighted block particle list (`69` `poof` scale `0.5` speed `1.0` w `1`,
   `72` `smoke` scale `1.0` speed `1.0` w `1`), and trailing `0x01`.
+
+## Where falling blocks come to rest (22 December 2026)
+
+Measured on the official 26.3 server on a flat world: every one of the 35,723
+block states was placed with `setblock ... strict`, a primed TNT (0.98 blocks
+wide, as a falling block) was dropped into its cell, and its `Pos` was read
+after 1,500 sprinted ticks. The heights are in
+`server/game/falling/testdata/official_26_3_resting_heights.json`.
+
+- Real falling dragon eggs on one state of each block and height (1,516) agreed
+  on above, inside or through, apart from blocks that fell or broke themselves
+  in the test. The one exception is `powder_snow`, which holds a falling block
+  but not a TNT; the table has the falling block's result.
+- `snow[layers=8]` is `14/16` high, not a full block, so a falling block breaks
+  on it. Fences, walls and closed fence gates are `1.5` high.
+- `nether_portal`, `end_portal` and `bubble_column` have nothing to rest on. They
+  move the TNT and are listed as `0`; `potent_sulfur` throws it up and is listed
+  as a full block.
+- RustMC gives the same height for all 35,723 states:
+  `RUSTMC_VANILLA_DATA=... cargo test -p rustmc-server --lib every_state_rests
+  -- --ignored`.

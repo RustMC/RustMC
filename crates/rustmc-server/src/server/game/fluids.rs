@@ -48,7 +48,6 @@ mod buckets;
 
 use super::Game;
 use super::ticks::{LAVA_OVERWORLD_TICK_DELAY, NORMAL_PRIORITY, WATER_TICK_DELAY};
-use crate::chunk_adapter::StateKind;
 use crate::java_packets::play::clientbound;
 use crate::java_wire::pack_block_position;
 use crate::net::framing::Packet;
@@ -348,15 +347,7 @@ fn with_waterlogged(key: &str, value: bool) -> Option<String> {
 
 /// Whether `key` is an air block.
 fn is_air_name(key: &str, tags: &BlockTags) -> bool {
-    let (base, _) = split_state(key);
-    if !tags.is_empty() {
-        tags.contains("minecraft:air", base)
-    } else {
-        matches!(
-            base,
-            "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air"
-        )
-    }
+    tags.contains("minecraft:air", split_state(key).0)
 }
 
 /// Whether `key` is a block that fluids can enter/wash away (air, fluid, or in
@@ -373,38 +364,17 @@ fn can_hold_any_fluid(key: &str, tags: &BlockTags) -> bool {
     if is_air_name(key, tags) {
         return true;
     }
-    if !tags.is_empty() {
-        tags.contains("minecraft:washed_away_by_fluids", base)
-            && !tags.contains("minecraft:blocks_fluid_flow", base)
-    } else {
-        matches!(
-            base,
-            "minecraft:torch"
-                | "minecraft:wall_torch"
-                | "minecraft:short_grass"
-                | "minecraft:tall_grass"
-                | "minecraft:white_carpet"
-                | "minecraft:snow"
-                | "minecraft:dandelion"
-                | "minecraft:poppy"
-                | "minecraft:rail"
-                | "minecraft:redstone_wire"
-                | "minecraft:lever"
-        )
-    }
+    tags.contains("minecraft:washed_away_by_fluids", base)
+        && !tags.contains("minecraft:blocks_fluid_flow", base)
 }
 
 /// Whether `key` is solid enough underneath to support infinite source creation.
-fn is_solid_for_source_conversion(key: &str, kind: Option<StateKind>, tags: &BlockTags) -> bool {
+fn is_solid_for_source_conversion(key: &str, tags: &BlockTags) -> bool {
     let (base, _) = split_state(key);
     if matches!(base, "minecraft:water" | "minecraft:lava") || is_air_name(key, tags) {
         return false;
     }
-    if !tags.is_empty() {
-        tags.contains("minecraft:blocks_motion", base)
-    } else {
-        matches!(kind, Some(StateKind::Solid | StateKind::Leaves))
-    }
+    tags.contains("minecraft:blocks_motion", base)
 }
 
 /// Whether a block state has a full solid face on `face` that prevents fluid
@@ -602,11 +572,7 @@ impl Game {
             if let Some(below_id) = self.store.block(below_pos.0, below_pos.1, below_pos.2)
                 && let Some(below_name) = self.source.tables.state_name(below_id)
             {
-                let below_solid = is_solid_for_source_conversion(
-                    below_name,
-                    self.source.tables.kind(below_id),
-                    &self.block_tags,
-                );
+                let below_solid = is_solid_for_source_conversion(below_name, &self.block_tags);
                 let below_same_source =
                     fluid_state_of_name(below_name).is_some_and(|f| f.kind == kind && f.source);
                 if below_solid || below_same_source {

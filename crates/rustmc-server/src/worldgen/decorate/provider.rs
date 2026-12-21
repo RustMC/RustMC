@@ -80,6 +80,14 @@ impl<'a> Loader<'a> {
         Ok(document)
     }
 
+    /// The Overworld's sea level: water fills up to the block below it.
+    pub fn sea_level(&self) -> Result<i32, String> {
+        int(
+            &*self.document("noise_settings", "minecraft:overworld")?,
+            "sea_level",
+        )
+    }
+
     /// Supplies a document without a file, for tests and built-in data.
     pub fn insert(&self, registry: &str, id: &str, document: Value) {
         self.documents

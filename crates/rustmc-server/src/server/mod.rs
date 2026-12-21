@@ -61,6 +61,9 @@ pub enum ServerError {
     Registry(String),
     /// The world directory could not be read or written.
     Storage(StorageError),
+    /// No block tags were found below this directory. Fluids, falling blocks
+    /// and light follow them, so the server does not start without.
+    BlockTags(std::path::PathBuf),
     /// The operator list could not be read.
     Ops(String),
     /// The encryption key for online mode could not be made.
@@ -76,6 +79,11 @@ impl fmt::Display for ServerError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Ops(error) => write!(f, "operator list: {error}"),
+            Self::BlockTags(root) => write!(
+                f,
+                "no block tags in {}/data/minecraft/tags/block: the official data is incomplete",
+                root.display()
+            ),
             Self::Manifest(error) => write!(f, "registry manifest: {error}"),
             Self::Registry(error) => write!(f, "registry table: {error}"),
             Self::Storage(error) => write!(f, "world storage: {error}"),
@@ -220,6 +228,15 @@ pub fn run(
         Ok(tags) if !tags.is_empty() => tags,
         _ => crate::vanilla::feature::BlockTags::load(&config.worldgen_data).unwrap_or_default(),
     };
+    #[cfg(test)]
+    let block_tags = if block_tags.is_empty() {
+        crate::vanilla::feature::BlockTags::for_tests()
+    } else {
+        block_tags
+    };
+    if block_tags.is_empty() {
+        return Err(ServerError::BlockTags(config.worldgen_data.clone()));
+    }
     let key = Arc::new(ServerKey::generate().map_err(ServerError::Key)?);
     let verifier = verifier.unwrap_or_else(|| {
         Arc::new(HttpSessionServer::new(

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Falling blocks come to rest on every block at the height of the official server, measured for all 35,723 block states. Before, flower pots, heads, lanterns, cactus and others were wrong.
+- The server does not start when the official block tags are missing, instead of guessing which blocks water washes away.
 - Added the whitelist and player bans: `whitelist.json`, `banned-players.json`, `white-list` and `enforce-whitelist`, and the commands `whitelist`, `ban`, `pardon` and `banlist`, in the formats of the official server.
 - `ban`, `whitelist add` and `op` work in online mode for players who are not online: their account is looked up at Mojang without holding up the game. `op` used to accept only players who were online.
 - Changing one setting in `server.properties` keeps every other byte, and values may go on in the next line as in Java.

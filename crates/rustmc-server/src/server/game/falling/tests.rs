@@ -85,7 +85,7 @@ fn test_tables() -> Arc<RegistryTables> {
 
 /// A game without players or terrain, for tests of other parts of it.
 pub(in crate::server::game) fn test_game(chunks: &[(i32, i32)]) -> (Game, PathBuf) {
-    empty_game(test_tables(), BlockTags::default(), chunks)
+    empty_game(test_tables(), BlockTags::for_tests(), chunks)
 }
 
 fn empty_game(
@@ -227,7 +227,7 @@ fn landing_ticks_match_official_26_3_measurements_for_heights_1_to_16() {
     let tables = test_tables();
     let (mut game, dir) = empty_game(
         Arc::clone(&tables),
-        BlockTags::default(),
+        BlockTags::for_tests(),
         &[(0, 0), (1, 0), (2, 0)],
     );
     let stone = tables.state("minecraft:stone").unwrap().id;
@@ -293,7 +293,11 @@ fn landing_ticks_match_official_26_3_measurements_for_heights_1_to_16() {
 #[test]
 fn concrete_powder_hardens_in_water_and_occupied_blocks_drop_items() {
     let tables = test_tables();
-    let (mut game, dir) = empty_game(Arc::clone(&tables), BlockTags::default(), &[(0, 0), (1, 0)]);
+    let (mut game, dir) = empty_game(
+        Arc::clone(&tables),
+        BlockTags::for_tests(),
+        &[(0, 0), (1, 0)],
+    );
     let stone = tables.state("minecraft:stone").unwrap().id;
     let water = tables.state("minecraft:water[level=0]").unwrap().id;
     let powder = tables.state("minecraft:white_concrete_powder").unwrap().id;
@@ -363,7 +367,7 @@ fn concrete_powder_hardens_in_water_and_occupied_blocks_drop_items() {
 #[test]
 fn shutdown_mid_fall_restores_block_and_resumes_without_loss_or_duplication() {
     let tables = test_tables();
-    let (mut game, dir) = empty_game(Arc::clone(&tables), BlockTags::default(), &[(0, 0)]);
+    let (mut game, dir) = empty_game(Arc::clone(&tables), BlockTags::for_tests(), &[(0, 0)]);
     let stone = tables.state("minecraft:stone").unwrap().id;
     let sand = tables.state("minecraft:sand").unwrap().id;
 

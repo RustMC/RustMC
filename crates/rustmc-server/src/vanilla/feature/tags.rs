@@ -195,6 +195,68 @@ impl BlockTags {
         })
     }
 
+    /// Tags given directly as `(tag, members)`, for tests.
+    #[cfg(test)]
+    pub fn from_pairs(pairs: &[(&str, &[&str])]) -> Self {
+        let entries: HashMap<String, Vec<String>> = pairs
+            .iter()
+            .map(|(tag, members)| {
+                (
+                    (*tag).to_owned(),
+                    members.iter().map(|m| (*m).to_owned()).collect(),
+                )
+            })
+            .collect();
+        let membership = build_tag_membership(&entries);
+        Self {
+            entries,
+            membership,
+        }
+    }
+
+    /// The few official tags and members the game tests need, so that they
+    /// run the rules of a real server without its data.
+    #[cfg(test)]
+    pub fn for_tests() -> Self {
+        const SOLID: [&str; 14] = [
+            "minecraft:stone",
+            "minecraft:cobblestone",
+            "minecraft:dirt",
+            "minecraft:grass_block",
+            "minecraft:bedrock",
+            "minecraft:sand",
+            "minecraft:red_sand",
+            "minecraft:gravel",
+            "minecraft:white_concrete_powder",
+            "minecraft:white_concrete",
+            "minecraft:anvil",
+            "minecraft:dragon_egg",
+            "minecraft:oak_slab",
+            "minecraft:oak_stairs",
+        ];
+        const AIR: [&str; 3] = ["minecraft:air", "minecraft:cave_air", "minecraft:void_air"];
+        Self::from_pairs(&[
+            ("minecraft:air", &AIR),
+            ("minecraft:blocks_motion", &SOLID),
+            ("minecraft:blocks_fluid_flow", &SOLID),
+            (
+                "minecraft:replaceable",
+                &["minecraft:short_grass", "minecraft:snow"],
+            ),
+            (
+                "minecraft:washed_away_by_fluids",
+                &[
+                    "minecraft:short_grass",
+                    "minecraft:torch",
+                    "minecraft:white_carpet",
+                    "minecraft:snow",
+                ],
+            ),
+            ("minecraft:slabs", &["minecraft:oak_slab"]),
+            ("minecraft:wool_carpets", &["minecraft:white_carpet"]),
+        ])
+    }
+
     /// Members of `tag`, or `None` if `tag` is absent from the pack.
     pub fn members(&self, tag: &str) -> Option<&[String]> {
         tag_members(&self.entries, tag)
