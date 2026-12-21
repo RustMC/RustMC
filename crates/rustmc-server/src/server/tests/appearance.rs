@@ -235,8 +235,8 @@ fn onlookers_see_sneak_swing_held_items_armor_and_skin_layers_live_and_on_join()
     assert_eq!(next_data_about(&mut watcher, eid), CROUCH_FLAG);
     assert_eq!(next_data_about(&mut watcher, eid), [0x06, 0x14, 0x05, 0xff]);
     let mut late = join_playing(server.address, "Late");
-    let added = receive_until(&mut late, play::clientbound::ADD_ENTITY);
-    assert_eq!(entity_id(&added.body), eid);
+    // The watcher is in view as well, in either order.
+    while entity_id(&receive_until(&mut late, play::clientbound::ADD_ENTITY).body) != eid {}
     assert_eq!(
         next_data_about(&mut late, eid),
         [
