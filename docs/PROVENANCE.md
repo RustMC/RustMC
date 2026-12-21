@@ -1763,6 +1763,27 @@ and raw login probes:
   whitelist are checked again when a player finishes configuration; in-game
   kicks use `multiplayer.disconnect.banned` and
   `multiplayer.disconnect.not_whitelisted`.
+
+## Block reach distance (17 December 2026)
+
+Measured directly on the official Java 26.3 server with a test client sending
+`player_action` and `use_item_on` packets:
+
+- **AABB reach boundaries.** With a target block at `(10, 101, 5)` and player
+  standing on `y = 100`, Survival accepted `x = 4.51` (distance `5.49` to AABB)
+  and rejected `x = 4.49` (`5.51`); Creative accepted `x = 4.01` (`5.99`) and
+  rejected `x = 3.99` (`6.01`). This confirms Euclidean distance from the eye
+  to the target's unit AABB against `block_interaction_range + 1.0` (`5.5`
+  Survival, `6.0` Creative).
+- **Sneaking eye height.** Overhead target at `y = 107` from `y = 100` was
+  reachable while standing (`eye = 101.62`, distance `5.38`) and rejected while
+  sneaking (`eye = 101.27`, distance `5.73`), while `y = 106` succeeded while
+  sneaking.
+- **No line-of-sight check (#174).** Official 26.3 does not test for walls
+  between the player and the block: a modified client can break or place
+  blocks behind a 3x3 stone wall within distance. RustMC matches this and
+  checks distance only (`server/game/reach.rs`).
+
 ## Survival digging, tools and harvest drops (17 December 2026)
 
 All 1,280 non-air, non-fluid blocks of Minecraft Java 26.3 were measured live

@@ -42,7 +42,6 @@ pub(super) use species::{Animal, AnimalTypeIds};
 pub use species::{AnimalKind, dye_color_of, weapon_damage, wool_item_of};
 
 use super::Game;
-use super::blocks::EYE_HEIGHT;
 use crate::chunk_adapter::StateKind;
 use crate::item::ItemStack;
 use crate::java_packets::play::clientbound;
@@ -54,9 +53,6 @@ use crate::server::join::GameMode;
 use crate::server::log;
 use crate::server::world::view::chunk_of;
 use crate::world::inventory::OFF_HAND_SLOT;
-
-/// Eye height of a sneaking player in blocks.
-const SNEAK_EYE_HEIGHT: f64 = 1.27;
 
 /// Growth duration of a newly bred baby animal in ticks (20 minutes).
 pub const BABY_AGE_TICKS: i32 = -24_000;
@@ -269,16 +265,7 @@ impl Game {
         if player.health.dead || player.game_mode == GameMode::Spectator {
             return Ok(());
         }
-        let eye = [
-            player.position[0],
-            player.position[1]
-                + if player.sneaking {
-                    SNEAK_EYE_HEIGHT
-                } else {
-                    EYE_HEIGHT
-                },
-            player.position[2],
-        ];
+        let eye = super::reach::eye_position(player.position, player.sneaking);
         let slot = if packet.hand == 0 {
             player.inventory.held_slot()
         } else {
@@ -371,16 +358,7 @@ impl Game {
         }
         let attacker_eid = player.entity_id;
         let attacker_pos = player.position;
-        let eye = [
-            player.position[0],
-            player.position[1]
-                + if player.sneaking {
-                    SNEAK_EYE_HEIGHT
-                } else {
-                    EYE_HEIGHT
-                },
-            player.position[2],
-        ];
+        let eye = super::reach::eye_position(player.position, player.sneaking);
         let damage = weapon_damage(player.inventory.held_item().map(ItemStack::item));
 
         let Some(animal) = self.animals.get_mut(&entity_id) else {

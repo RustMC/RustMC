@@ -15,7 +15,6 @@
 //! (`interaction_range + 4.0`) and window id cycling were measured against the
 //! official Java 26.3 server (`docs/PROVENANCE.md`).
 
-use super::blocks::{CREATIVE_REACH, EYE_HEIGHT, SURVIVAL_REACH};
 use super::chests::OpenContainer;
 use super::clicks::{Claim, ClickPacket};
 use super::crafting_table::OpenCraftingTable;
@@ -64,19 +63,15 @@ pub(super) enum OpenKind {
 
 /// Whether `position` (player feet) is still within `interaction_range + 4.0`
 /// of the unit block box at `pos`.
-pub(super) fn can_stay_open(position: [f64; 3], mode: GameMode, pos: (i32, i32, i32)) -> bool {
-    let reach = match mode {
-        GameMode::Creative => CREATIVE_REACH,
-        _ => SURVIVAL_REACH,
-    } + STAY_OPEN_EXTRA_REACH;
-    let eye = [position[0], position[1] + EYE_HEIGHT, position[2]];
-    let bx = f64::from(pos.0);
-    let by = f64::from(pos.1);
-    let bz = f64::from(pos.2);
-    let dx = eye[0] - eye[0].clamp(bx, bx + 1.0);
-    let dy = eye[1] - eye[1].clamp(by, by + 1.0);
-    let dz = eye[2] - eye[2].clamp(bz, bz + 1.0);
-    dx * dx + dy * dy + dz * dz <= reach * reach
+pub(super) fn can_stay_open(
+    position: [f64; 3],
+    sneaking: bool,
+    mode: GameMode,
+    pos: (i32, i32, i32),
+) -> bool {
+    let reach = super::reach::interaction_range(mode) + STAY_OPEN_EXTRA_REACH;
+    super::reach::distance_sq_to_block(super::reach::eye_position(position, sneaking), pos)
+        <= reach * reach
 }
 
 /// Clientbound `Open Screen` packet.
@@ -342,18 +337,37 @@ impl Game {
                 match &win.kind {
                     OpenKind::Container(open) => {
                         self.container_block_intact(open)
-                            && (can_stay_open(player.position, player.game_mode, open.primary)
-                                || open.secondary.is_some_and(|sec| {
-                                    can_stay_open(player.position, player.game_mode, sec)
-                                }))
+                            && (can_stay_open(
+                                player.position,
+                                player.sneaking,
+                                player.game_mode,
+                                open.primary,
+                            ) || open.secondary.is_some_and(|sec| {
+                                can_stay_open(
+                                    player.position,
+                                    player.sneaking,
+                                    player.game_mode,
+                                    sec,
+                                )
+                            }))
                     }
                     OpenKind::CraftingTable(table) => {
                         self.is_crafting_table_at(table.pos)
-                            && can_stay_open(player.position, player.game_mode, table.pos)
+                            && can_stay_open(
+                                player.position,
+                                player.sneaking,
+                                player.game_mode,
+                                table.pos,
+                            )
                     }
                     OpenKind::Furnace(open) => {
                         self.furnace_block_intact(open)
-                            && can_stay_open(player.position, player.game_mode, open.pos)
+                            && can_stay_open(
+                                player.position,
+                                player.sneaking,
+                                player.game_mode,
+                                open.pos,
+                            )
                     }
                 }
             };
@@ -399,10 +413,30 @@ mod tests {
     fn auto_close_distance_matches_measured_26_3_threshold() {
         let pos = (2, -60, 2);
         // Official 26.3 server kept open at z=-6.4 and closed at z=-6.5.
-        assert!(can_stay_open([2.5, -60.0, -6.4], GameMode::Survival, pos));
-        assert!(!can_stay_open([2.5, -60.0, -6.5], GameMode::Survival, pos));
-        assert!(can_stay_open([2.5, -60.0, -6.5], GameMode::Creative, pos));
-        assert!(!can_stay_open([2.5, -60.0, -7.2], GameMode::Creative, pos));
+        assert!(can_stay_open(
+            [2.5, -60.0, -6.4],
+            false,
+            GameMode::Survival,
+            pos
+        ));
+        assert!(!can_stay_open(
+            [2.5, -60.0, -6.5],
+            false,
+            GameMode::Survival,
+            pos
+        ));
+        assert!(can_stay_open(
+            [2.5, -60.0, -6.5],
+            false,
+            GameMode::Creative,
+            pos
+        ));
+        assert!(!can_stay_open(
+            [2.5, -60.0, -7.2],
+            false,
+            GameMode::Creative,
+            pos
+        ));
     }
 
     #[test]

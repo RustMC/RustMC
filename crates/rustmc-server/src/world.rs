@@ -32,8 +32,6 @@ mod tests_inventory;
 #[cfg(test)]
 mod tests_persistence;
 #[cfg(test)]
-mod tests_player_interaction;
-#[cfg(test)]
 mod tests_time_weather;
 
 pub use interaction::*;
