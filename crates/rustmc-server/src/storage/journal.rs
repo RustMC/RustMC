@@ -4,18 +4,18 @@
 //! player leaves. After a crash the world has to continue where it was, and a
 //! placed block, the chest next to it and the inventory they came from have to
 //! agree, or items are doubled or lost.
-//! Done: one file for blocks, containers and players; the records of a tick
-//! end with a commit record and are written and synced in one go, so a tick is
-//! replayed whole or not at all; a write that failed is repeated from the
-//! same place, so half a record never stands before a good one; compaction to
-//! the newest record of each block, container and player; taking over the two
-//! journals of earlier versions.
+//! Done: one file for blocks, containers, players and items on the ground; the
+//! records of a tick end with a commit record and are written and synced in one
+//! go, so a tick is replayed whole or not at all; a write that failed is
+//! repeated from the same place, so half a record never stands before a good
+//! one; compaction to the newest record of each block, container, player and
+//! item; taking over the two journals of earlier versions.
 //!
 //! Sources: RustMC's own format. A record is its kind (1 byte), x, y and z (4
 //! each), the length of its content (4), the content and a CRC-32 of all of
 //! that (4), numbers in big-endian order.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Seek, SeekFrom, Write};
 use std::ops::Range;
@@ -23,6 +23,7 @@ use std::path::{Path, PathBuf};
 
 use super::nbt::{Tag, parse_root, write_root};
 use super::region_file::{create_dir_durably, replace_atomically};
+use crate::server::world::view::chunk_of_block;
 
 mod legacy;
 
@@ -35,6 +36,10 @@ const KIND_PLAYER: u8 = 3;
 /// Ends the records of one tick; records after the last one are dropped.
 const KIND_COMMIT: u8 = 4;
 const KIND_BLOCK: u8 = 5;
+const KIND_ITEM: u8 = 6;
+/// The names in the content of a record of [`KIND_ITEM`].
+const ENTITY: &str = "Entity";
+const SAVED_IN: &str = "SavedIn";
 const UUID_BYTES: usize = 16;
 /// Kind (1), x, y and z (12) and the length of the content (4).
 const HEADER_BYTES: usize = 17;
@@ -67,6 +72,14 @@ pub enum Edit {
         uuid: [u8; UUID_BYTES],
         tag: Tag,
     },
+    /// An item on the ground of `chunk` as of this tick, or that it is gone.
+    Item {
+        uuid: [u8; UUID_BYTES],
+        chunk: (i32, i32),
+        /// The chunk whose entity file has it, which can be another one.
+        saved_in: Option<(i32, i32)>,
+        tag: Option<Tag>,
+    },
 }
 
 /// What a record is about; a newer record replaces an older one with the
@@ -76,16 +89,28 @@ pub enum Subject {
     Block((i32, i32, i32)),
     Container((i32, i32, i32)),
     Player([u8; UUID_BYTES]),
+    Item([u8; UUID_BYTES]),
 }
 
 impl Edit {
-    /// Where the change happened; none for a player.
+    /// The block of the change; none for a player or an item.
     pub const fn pos(&self) -> Option<(i32, i32, i32)> {
         match self {
             Self::Block(edit) => Some((edit.x, edit.y, edit.z)),
             Self::Set { pos, .. } | Self::Remove { pos } => Some(*pos),
-            Self::Player { .. } => None,
+            Self::Player { .. } | Self::Item { .. } => None,
         }
+    }
+
+    /// The chunks that have to be loaded to apply the change.
+    pub fn chunks(&self) -> impl Iterator<Item = (i32, i32)> {
+        let (first, second) = match self {
+            Self::Item {
+                chunk, saved_in, ..
+            } => (Some(*chunk), *saved_in),
+            other => (other.pos().map(chunk_of_block), None),
+        };
+        first.into_iter().chain(second)
     }
 
     fn encode(&self, out: &mut Vec<u8>) -> io::Result<()> {
@@ -106,6 +131,23 @@ impl Edit {
                 let mut content = uuid.to_vec();
                 write_root(tag, &mut content);
                 encode_record(KIND_PLAYER, (0, 0, 0), &content, out)
+            }
+            Self::Item {
+                uuid,
+                chunk,
+                saved_in,
+                tag,
+            } => {
+                let mut root = BTreeMap::new();
+                if let Some((x, z)) = saved_in {
+                    root.insert(SAVED_IN.to_owned(), Tag::IntArray(vec![*x, *z]));
+                }
+                if let Some(tag) = tag {
+                    root.insert(ENTITY.to_owned(), tag.clone());
+                }
+                let mut content = uuid.to_vec();
+                write_root(&Tag::Compound(root), &mut content);
+                encode_record(KIND_ITEM, (chunk.0, 0, chunk.1), &content, out)
             }
         }
     }
@@ -176,11 +218,13 @@ impl<'a> Record<'a> {
         match self.kind {
             KIND_BLOCK => Ok(Subject::Block(self.pos)),
             KIND_SET | KIND_REMOVE => Ok(Subject::Container(self.pos)),
-            KIND_PLAYER => self
-                .content
-                .first_chunk()
-                .map(|uuid| Subject::Player(*uuid))
-                .ok_or_else(unknown),
+            KIND_PLAYER | KIND_ITEM => {
+                let uuid = *self.content.first_chunk().ok_or_else(unknown)?;
+                Ok(match self.kind {
+                    KIND_PLAYER => Subject::Player(uuid),
+                    _ => Subject::Item(uuid),
+                })
+            }
             _ => Err(unknown()),
         }
     }
@@ -198,6 +242,26 @@ impl<'a> Record<'a> {
                 pos: self.pos,
                 tag: tag(nbt)?,
             }),
+            (KIND_ITEM, content) => {
+                let (uuid, nbt) = content.split_first_chunk().ok_or_else(unknown)?;
+                let Tag::Compound(mut root) = tag(nbt)? else {
+                    return Err(unknown());
+                };
+                let saved_in = match root.remove(SAVED_IN) {
+                    Some(Tag::IntArray(at)) => match at.as_slice() {
+                        [x, z] => Some((*x, *z)),
+                        _ => return Err(unknown()),
+                    },
+                    Some(_) => return Err(unknown()),
+                    None => None,
+                };
+                Ok(Edit::Item {
+                    uuid: *uuid,
+                    chunk: (self.pos.0, self.pos.2),
+                    saved_in,
+                    tag: root.remove(ENTITY),
+                })
+            }
             (KIND_REMOVE, []) => Ok(Edit::Remove { pos: self.pos }),
             (KIND_PLAYER, content) => {
                 let (uuid, nbt) = content.split_first_chunk().ok_or_else(unknown)?;

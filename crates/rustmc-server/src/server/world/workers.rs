@@ -27,6 +27,8 @@ use crate::java_packets::play::clientbound::LEVEL_CHUNK_WITH_LIGHT;
 use crate::net::framing::Packet;
 use crate::server::connection::Event;
 use crate::server::log;
+use crate::storage::entities::is_item;
+use crate::storage::nbt::Tag;
 #[cfg(test)]
 use crate::storage::world_files::StorageError;
 use crate::storage::world_files::WorldFiles;
@@ -44,6 +46,23 @@ pub struct ColumnSource {
     #[cfg(test)]
     pub flat: Flat,
     pub tables: Arc<RegistryTables>,
+}
+
+impl ColumnSource {
+    /// The saved items on the ground of a chunk. If they cannot be read, the
+    /// chunk is served without them.
+    fn ground_items(&self, x: i32, z: i32) -> Vec<Tag> {
+        let entities = self.files.load_entities((x, z)).unwrap_or_else(|error| {
+            log::event(
+                "entities_load_failed",
+                &[("x", &x), ("z", &z), ("error", &error)],
+            );
+            None
+        });
+        let mut entities = entities.unwrap_or_default();
+        entities.retain(is_item);
+        entities
+    }
 }
 
 #[cfg(test)]
@@ -140,6 +159,7 @@ impl ChunkWorkers {
                 Lookup::Damaged
             }
         };
+        let entities = source;
         let deliver = move |made: Made| {
             let finished = &made.finished;
             let mut column = Column::from_cells(made.x, made.z, &finished.cells, &finished.biomes);
@@ -152,6 +172,7 @@ impl ChunkWorkers {
                 })),
                 damaged: finished.damaged,
                 saved: finished.saved,
+                items: entities.ground_items(made.x, made.z),
             };
             // Fails only while the server shuts down.
             let _ = results.send(Event::ChunkReady(Box::new(ready)));
@@ -251,6 +272,7 @@ fn work(queue: &Mutex<Receiver<(i32, i32)>>, source: &ColumnSource, results: &Sy
             packet,
             damaged,
             saved,
+            items: source.ground_items(x, z),
         };
         if results.send(Event::ChunkReady(Box::new(ready))).is_err() {
             return;

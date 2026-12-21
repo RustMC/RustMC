@@ -22,9 +22,9 @@ client ─ TCP ─ connection thread ─ intents ─> game loop (one thread, 20 
 - **Chunk workers** (`worldgen`, `server/world`) build chunks from the official
   data without holding up a tick.
 - **Storage** (`storage`) reads and writes Minecraft's own file formats. The
-  blocks, containers and inventories that change in a tick go into one
-  journal together, so after a crash they agree and at most the tick in
-  progress is lost. Items on the ground are not saved yet.
+  blocks, containers, inventories and items on the ground that change in a
+  tick go into one journal together, so after a crash they agree and at most
+  the tick in progress is lost. Animals are only in the saves so far.
 - **Rules from data** (`recipes`, `loot`, `item`): what the official data files
   define is read from them instead of being written into the code.
 

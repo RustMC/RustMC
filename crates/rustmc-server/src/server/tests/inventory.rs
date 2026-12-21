@@ -371,3 +371,113 @@ fn after_a_crash_blocks_inventories_and_the_cursor_agree() {
     );
     drop((client, server, guard));
 }
+
+#[test]
+fn a_thrown_item_is_still_there_after_a_crash_and_after_a_stop() {
+    use crate::discovery_java::actions::{PlayerAction, PlayerActionStatus, encode_player_action};
+    use crate::storage::entities::GroundItem;
+    let dir = temp_dir();
+    let crashed = temp_dir();
+    let guard = (TempDir(dir.clone()), TempDir(crashed.clone()));
+    std::fs::create_dir_all(&dir).expect("dir");
+    let uuid = crate::net::identity::uuid_text(&offline_uuid("Thrower"));
+    let ops =
+        format!(r#"[{{"uuid":"{uuid}","name":"Thrower","level":4,"bypassesPlayerLimit":false}}]"#);
+    std::fs::write(dir.join("ops.json"), &ops).expect("ops");
+    let top = crate::server::world::flat::SURFACE_Y;
+    let server = start_in(&dir, false, None);
+    let mut client = join_playing(server.address, "Thrower");
+    receive_until(&mut client, play::clientbound::CHUNK_BATCH_FINISHED);
+    run_command(&mut client, "gamemode survival");
+    run_command(&mut client, "give @s stone 10");
+    move_to(&mut client, [8.5, f64::from(top), 8.5], true);
+    let throw = encode_player_action(&PlayerAction {
+        status: PlayerActionStatus::DropItemStack,
+        pos: (0, 0, 0),
+        face: 0,
+        sequence: 0,
+    });
+    client.send(play::serverbound::PLAYER_ACTION, &throw);
+    let spawned = receive_until(&mut client, play::clientbound::ADD_ENTITY);
+    let uuid_of = |spawn: &Packet| {
+        let (_, start) = read_varint(&spawn.body).unwrap().unwrap();
+        spawn.body[start..start + 16].to_vec()
+    };
+    let thrown = uuid_of(&spawned);
+    // Two answers from the game loop: the tick with the throw is over.
+    for _ in 0..2 {
+        run_command(&mut client, "version");
+        while !next_message(&mut client).starts_with("RustMC") {}
+        std::thread::sleep(Duration::from_millis(60));
+    }
+    copy_world(&dir.join("world"), &crashed.join("world"));
+    std::fs::write(crashed.join("ops.json"), &ops).expect("ops");
+    drop((client, server));
+
+    for folder in [&crashed, &dir] {
+        // Started twice: from the journal or the files, then from the files.
+        for _ in 0..2 {
+            let server = start_in(folder, false, None);
+            let mut client = join_playing(server.address, "Thrower");
+            let spawned = receive_until(&mut client, play::clientbound::ADD_ENTITY);
+            assert_eq!(uuid_of(&spawned), thrown);
+            drop((client, server));
+            let world = folder.join("world");
+            assert_eq!(saved_count(&world, "Thrower", "minecraft:stone"), 0);
+            let files = crate::storage::world_files::WorldFiles::new(&world);
+            let saved = files.load_entities((0, 0)).expect("load").expect("saved");
+            let items: Vec<GroundItem> = saved
+                .iter()
+                .filter_map(|tag| GroundItem::read(tag, (0, 0), |_| Some(64)))
+                .collect();
+            assert_eq!(items.len(), 1);
+            assert_eq!(items[0].stack.count(), 10);
+        }
+    }
+    drop(guard);
+}
+
+#[test]
+fn an_item_that_moved_or_vanished_before_a_crash_is_not_doubled() {
+    use crate::storage::entities::GroundItem;
+    use crate::storage::journal::{Edit, Journal};
+    let dir = temp_dir();
+    let guard = TempDir(dir.clone());
+    std::fs::create_dir_all(&dir).expect("dir");
+    let files = crate::storage::world_files::WorldFiles::new(&dir.join("world"));
+    let item = |id: u8, x: f64| {
+        let stack = ItemStack::try_new("minecraft:stone", 3, 64).expect("stone");
+        GroundItem::new([id; 16], stack, [x, 70.0, 8.5], [0.0; 3], 0)
+    };
+    let (moved, vanished, stayed) = (item(1, 15.5), item(2, 4.5), item(3, 5.5));
+    let saved = [&moved, &vanished, &stayed].map(GroundItem::tag).to_vec();
+    let chunks = std::collections::BTreeMap::from([((0, 0), saved)]);
+    files
+        .save_ground_items(chunks, |_, _| false, 0)
+        .expect("save");
+    let (mut journal, _) = Journal::open(&files.journal_directory()).expect("journal");
+    let record = |uuid, chunk, tag| Edit::Item {
+        uuid,
+        chunk,
+        saved_in: Some((0, 0)),
+        tag,
+    };
+    for edit in [
+        record(moved.uuid, (1, 0), Some(item(1, 16.5).tag())),
+        record(vanished.uuid, (0, 0), None),
+    ] {
+        journal.append(&edit).expect("append");
+    }
+    journal.sync().expect("sync");
+    drop(journal);
+
+    drop(start_in(&dir, false, None));
+    let ids = |chunk| -> Vec<u8> {
+        let entities = files.load_entities(chunk).expect("load").expect("saved");
+        let read = |tag| GroundItem::read(tag, chunk, |_| Some(64)).expect("item");
+        entities.iter().map(|tag| read(tag).uuid[0]).collect()
+    };
+    assert_eq!(ids((0, 0)), [3]);
+    assert_eq!(ids((1, 0)), [1]);
+    drop(guard);
+}

@@ -119,15 +119,25 @@ impl WorldFiles {
         }
     }
 
-    fn region_path(&self, chunk_x: i32, chunk_z: i32) -> PathBuf {
+    /// The region file of a chunk in the Overworld's `folder`.
+    fn file_in(&self, folder: &str, chunk_x: i32, chunk_z: i32) -> PathBuf {
         let side = REGION_SIDE as i32;
         self.root
-            .join("dimensions/minecraft/overworld/region")
+            .join("dimensions/minecraft/overworld")
+            .join(folder)
             .join(format!(
                 "r.{}.{}.mca",
                 chunk_x.div_euclid(side),
                 chunk_z.div_euclid(side)
             ))
+    }
+
+    fn region_path(&self, chunk_x: i32, chunk_z: i32) -> PathBuf {
+        self.file_in("region", chunk_x, chunk_z)
+    }
+
+    pub(super) fn entity_path(&self, (chunk_x, chunk_z): (i32, i32)) -> PathBuf {
+        self.file_in("entities", chunk_x, chunk_z)
     }
 
     /// Where the journal is kept.

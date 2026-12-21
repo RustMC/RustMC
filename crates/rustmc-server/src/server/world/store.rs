@@ -15,6 +15,7 @@ use super::workers::{ChunkWorkers, encode};
 use crate::chunk_adapter::RegistryTables;
 use crate::java_packets::play::clientbound::LEVEL_CHUNK_WITH_LIGHT;
 use crate::net::framing::Packet;
+use crate::storage::nbt::Tag;
 use crate::worldgen::BlockTable;
 use crate::worldgen::chunk::CELLS;
 use crate::worldgen::encode::{EncodeScratch, encode as encode_lit};
@@ -33,6 +34,8 @@ pub struct ReadyChunk {
     pub damaged: bool,
     /// Read from the world's files, so it may hold block entities.
     pub saved: bool,
+    /// Its saved items on the ground, as entities.
+    pub items: Vec<Tag>,
 }
 
 struct Stored {
