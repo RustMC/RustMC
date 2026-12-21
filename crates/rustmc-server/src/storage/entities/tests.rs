@@ -137,6 +137,14 @@ fn what_is_not_an_item_of_this_chunk_is_not_read() {
 }
 
 #[test]
+fn an_impossible_speed_is_not_kept() {
+    let motion = [0.5, -1e300, 0.0].map(Tag::Double).to_vec();
+    let item = with(&official(), "Motion", Tag::List(motion));
+    let item = GroundItem::read(&item, CHUNK, sizes).expect("item");
+    assert_eq!(item.velocity, [0.5, 0.0, 0.0]);
+}
+
+#[test]
 fn a_save_replaces_items_and_keeps_every_other_entity() {
     let dir = Dir::new();
     let files = WorldFiles::new(&dir.0);

@@ -24,6 +24,9 @@ use super::world_files::{StorageError, WorldFiles};
 use crate::item::ItemStack;
 
 const ITEM: &str = "minecraft:item";
+/// Blocks per tick no item reaches. More is damage in the file and would
+/// carry the item out of the world.
+const FASTEST: f64 = 10.0;
 
 /// Tags of a new item that RustMC does not use, as the official server
 /// writes them.
@@ -144,7 +147,8 @@ impl GroundItem {
             uuid: parts.map(i32::to_be_bytes).as_flattened().try_into().ok()?,
             stack: read_stack(tag.get("Item")?, max_stack).ok()?,
             position,
-            velocity: vector("Motion")?,
+            velocity: vector("Motion")?
+                .map(|speed| if speed.abs() <= FASTEST { speed } else { 0.0 }),
             on_ground: tag.get("OnGround").and_then(Tag::as_i32) == Some(1),
             age: short("Age")?,
             pickup_delay: short("PickupDelay")?,
