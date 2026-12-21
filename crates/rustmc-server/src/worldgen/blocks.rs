@@ -193,10 +193,16 @@ impl BlockTable {
             let flags = self.classify(name, &key);
             self.flags[usize::from(state)] = flags;
             self.light[usize::from(state)] = self.light_class(name, state);
-            self.occlusion[usize::from(state)] = if flags & FLAG_OPAQUE != 0 {
+            // Blocks absorbing all light need no face shapes.
+            self.occlusion[usize::from(state)] = if self.opacity(state) == 15 {
                 crate::worldgen::light::occlusion::FaceOcclusion::NONE
             } else {
-                crate::worldgen::light::occlusion::FaceOcclusion::for_block_state(name, &key)
+                crate::worldgen::light::occlusion::FaceOcclusion::for_block_state(
+                    name,
+                    &key,
+                    &self.tags,
+                    |property| self.highest_number(state, property),
+                )?
             };
         }
         Ok(())
@@ -230,11 +236,7 @@ impl BlockTable {
         );
         let solid = crate::vanilla::feature::is_legacy_solid(name, &self.tags);
         set(FLAG_SOLID, solid);
-        let full_snow = name == "minecraft:snow" && key.contains("layers=8");
-        set(
-            FLAG_OPAQUE,
-            (solid && is_full_opaque(name, key)) || full_snow,
-        );
+        set(FLAG_OPAQUE, solid && is_full_opaque(name, key));
         set(
             FLAG_OCEAN_FLOOR,
             HeightmapKind::OceanFloor.matches_block(key, &self.tags),
@@ -250,9 +252,32 @@ impl BlockTable {
         flags
     }
 
+    /// Snow at its highest `layers` value. Measured on official 26.3 it
+    /// absorbs all light like a full cube; only lighting treats it so (it is
+    /// not a solid opaque block for world generation).
+    fn is_full_snow(&self, name: &str, state: State) -> bool {
+        if name != "minecraft:snow" {
+            return false;
+        }
+        let highest = self.highest_number(state, "layers");
+        let layers = self
+            .property(state, "layers")
+            .and_then(|v| v.parse::<u8>().ok());
+        layers.is_some() && layers == highest
+    }
+
+    /// The highest value of a numeric property of `state`'s block.
+    fn highest_number(&self, state: State, property: &str) -> Option<u8> {
+        self.block(state)
+            .properties
+            .iter()
+            .find(|(key, _, _)| key == property)
+            .and_then(|(_, values, _)| values.iter().filter_map(|v| v.parse::<u8>().ok()).max())
+    }
+
     fn light_class(&self, name: &str, state: State) -> u8 {
         let flags = self.flags[usize::from(state)];
-        let absorbed = if flags & FLAG_OPAQUE != 0 {
+        let absorbed = if flags & FLAG_OPAQUE != 0 || self.is_full_snow(name, state) {
             15
         } else if flags & (FLAG_WATER | FLAG_LAVA | FLAG_LEAVES) != 0
             || matches!(

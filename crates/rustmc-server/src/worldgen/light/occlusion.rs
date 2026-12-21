@@ -18,11 +18,15 @@
 //!
 //! Done: all slab types (`bottom`, `top`; `double` is full opaque), all 40
 //! stair combinations (`half` x `facing` x `shape`), `farmland`, `dirt_path`,
-//! and `snow` layers `1..=7` (`layers=8` is full opaque).
-//! Not done: piston heads, lecterns, stonecutters, and enchanting tables.
+//! and `snow` layers `1..=7` (bottom face, and sides from half height;
+//! `layers=8` absorbs all light).
+//! TODO: piston heads, lecterns, stonecutters and enchanting tables; measure
+//! daylight detectors and end portal frames on the official server.
 //!
 //! Sources: direct chunk-light measurements on the official Java 26.3 server
 //! (docs/PROVENANCE.md); minecraft.wiki `Light` and `Opacity`.
+
+use crate::vanilla::feature::BlockTags;
 
 /// The 6 cardinal directions of a light step.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,6 +57,10 @@ impl Dir {
 pub const FULL_FACE: u8 = 0b1111;
 /// Bottom two quadrants of a vertical face covered (`oy == 0`).
 const BOTTOM_HALF_FACE: u8 = 0b0011;
+/// The four octants of a block's lower half (`oy == 0`).
+const LOWER_OCTANTS: u8 = 0x0F;
+/// The four octants of a block's upper half (`oy == 1`).
+const UPPER_OCTANTS: u8 = 0xF0;
 
 /// Packed 6-face 4-bit quadrant occlusion mask (`4 bits * 6 faces = 24 bits`).
 ///
@@ -127,43 +135,82 @@ impl FaceOcclusion {
         (self.face(dir) | other.face(dir.opposite())) == FULL_FACE
     }
 
-    /// Computes directional light occlusion for a non-opaque block state key.
-    pub fn for_block_state(name: &str, key: &str) -> Self {
-        let short = name.strip_prefix("minecraft:").unwrap_or(name);
-        if short.ends_with("_slab") {
-            return match prop(key, "type") {
-                Some("bottom") => Self::from_octants(0x0F),
-                Some("top") => Self::from_octants(0xF0),
-                _ => Self::NONE,
+    /// Computes directional light occlusion for a block state that does not
+    /// absorb all light. Slabs and stairs are found by the official
+    /// `minecraft:slabs` and `minecraft:stairs` block tags; a missing or
+    /// unknown shape property is an error, so a changed data pack fails at load
+    /// instead of silently letting light through.
+    ///
+    /// `highest` gives the highest value of a numeric property of this block
+    /// (snow's `layers`), from the block report.
+    pub fn for_block_state(
+        name: &str,
+        key: &str,
+        tags: &BlockTags,
+        highest: impl Fn(&str) -> Option<u8>,
+    ) -> Result<Self, String> {
+        let need = |wanted: &str| {
+            prop(key, wanted).ok_or_else(|| format!("{key}: no `{wanted}` property"))
+        };
+        let unknown = |wanted: &str, value: &str| format!("{key}: unknown {wanted} `{value}`");
+        if tags.contains(SLABS_TAG, name) {
+            return match need("type")? {
+                "bottom" => Ok(Self::from_octants(LOWER_OCTANTS)),
+                "top" => Ok(Self::from_octants(UPPER_OCTANTS)),
+                // A double slab is a full cube; it absorbs all light instead.
+                "double" => Ok(Self::NONE),
+                other => Err(unknown("type", other)),
             };
         }
-        if short.ends_with("_stairs") {
-            return stair_occlusion(
-                prop(key, "half").unwrap_or("bottom"),
-                prop(key, "facing").unwrap_or("north"),
-                prop(key, "shape").unwrap_or("straight"),
-            );
+        if tags.contains(STAIRS_TAG, name) {
+            let half = need("half")?;
+            let facing = need("facing")?;
+            let shape = need("shape")?;
+            let top = match half {
+                "top" => true,
+                "bottom" => false,
+                other => return Err(unknown("half", other)),
+            };
+            return stair_occlusion(top, facing, shape).ok_or_else(|| {
+                format!("{key}: unknown stair facing `{facing}` or shape `{shape}`")
+            });
         }
-        match short {
-            // 15/16-tall blocks cover the full bottom face and lower halves of all sides.
-            "farmland" | "dirt_path" => Self::from_faces([
+        match name {
+            // Measured on official 26.3: these 15/16-tall blocks cover the full
+            // bottom face and the lower halves of all sides.
+            "minecraft:farmland" | "minecraft:dirt_path" => Ok(Self::from_faces([
                 FULL_FACE,
                 0,
                 BOTTOM_HALF_FACE,
                 BOTTOM_HALF_FACE,
                 BOTTOM_HALF_FACE,
                 BOTTOM_HALF_FACE,
-            ]),
-            // Measured on Official 26.3: snow layers 1..=7 only occlude the
-            // full bottom face (layers=8 is full opaque in BlockTable).
-            "snow" => match prop(key, "layers").and_then(|v| v.parse::<u8>().ok()) {
-                Some(1..=7) => Self::from_faces([FULL_FACE, 0, 0, 0, 0, 0]),
-                _ => Self::NONE,
-            },
-            _ => Self::NONE,
+            ])),
+            // Measured on official 26.3: snow below its full height covers the
+            // bottom face, and its sides up to its height. On the 2x2 grid a
+            // side counts as half covered from half the highest layer count
+            // (layers 4 to 7 beside a top slab seal, 1 to 3 do not). Full snow
+            // absorbs all light and never gets here.
+            "minecraft:snow" => {
+                let text = need("layers")?;
+                let layers = text.parse::<u8>().map_err(|_| unknown("layers", text))?;
+                let full = highest("layers").ok_or_else(|| format!("{key}: no layer count"))?;
+                let side = if u16::from(layers) * 2 >= u16::from(full) {
+                    BOTTOM_HALF_FACE
+                } else {
+                    0
+                };
+                Ok(Self::from_faces([FULL_FACE, 0, side, side, side, side]))
+            }
+            _ => Ok(Self::NONE),
         }
     }
 }
+
+/// Official block tag of every slab.
+const SLABS_TAG: &str = "minecraft:slabs";
+/// Official block tag of every stair.
+const STAIRS_TAG: &str = "minecraft:stairs";
 
 /// Extracts a single `prop=value` from a block-state key like `minecraft:foo[a=1,b=2]`.
 fn prop<'a>(key: &'a str, wanted: &str) -> Option<&'a str> {
@@ -179,71 +226,132 @@ fn prop<'a>(key: &'a str, wanted: &str) -> Option<&'a str> {
 }
 
 /// 4-bit horizontal quadrant mask `(oz << 1) | ox` for the half on `facing`.
-const fn horizontal_half(facing: &str) -> u8 {
-    match facing.as_bytes() {
-        b"north" => 0b0011, // oz = 0: NW, NE
-        b"south" => 0b1100, // oz = 1: SW, SE
-        b"west" => 0b0101,  // ox = 0: NW, SW
-        b"east" => 0b1010,  // ox = 1: NE, SE
-        _ => 0,
+fn horizontal_half(facing: &str) -> Option<u8> {
+    match facing {
+        "north" => Some(0b0011), // oz = 0: NW, NE
+        "south" => Some(0b1100), // oz = 1: SW, SE
+        "west" => Some(0b0101),  // ox = 0: NW, SW
+        "east" => Some(0b1010),  // ox = 1: NE, SE
+        _ => None,
     }
 }
 
 /// Counter-clockwise horizontal direction looking from above.
-const fn turn_left(facing: &str) -> &'static str {
-    match facing.as_bytes() {
-        b"north" => "west",
-        b"west" => "south",
-        b"south" => "east",
-        b"east" => "north",
-        _ => "north",
+fn turn_left(facing: &str) -> Option<&'static str> {
+    match facing {
+        "north" => Some("west"),
+        "west" => Some("south"),
+        "south" => Some("east"),
+        "east" => Some("north"),
+        _ => None,
     }
 }
 
 /// Clockwise horizontal direction looking from above.
-const fn turn_right(facing: &str) -> &'static str {
-    match facing.as_bytes() {
-        b"north" => "east",
-        b"east" => "south",
-        b"south" => "west",
-        b"west" => "north",
-        _ => "north",
+fn turn_right(facing: &str) -> Option<&'static str> {
+    match facing {
+        "north" => Some("east"),
+        "east" => Some("south"),
+        "south" => Some("west"),
+        "west" => Some("north"),
+        _ => None,
     }
 }
 
-fn stair_occlusion(half: &str, facing: &str, shape: &str) -> FaceOcclusion {
-    let back = horizontal_half(facing);
+/// The faces of a stair; `None` for an unknown facing or shape.
+fn stair_occlusion(top: bool, facing: &str, shape: &str) -> Option<FaceOcclusion> {
+    let back = horizontal_half(facing)?;
     let step_quads = match shape {
         "straight" => back,
-        "inner_left" => back | horizontal_half(turn_left(facing)),
-        "inner_right" => back | horizontal_half(turn_right(facing)),
-        "outer_left" => back & horizontal_half(turn_left(facing)),
-        "outer_right" => back & horizontal_half(turn_right(facing)),
-        _ => back,
+        "inner_left" => back | horizontal_half(turn_left(facing)?)?,
+        "inner_right" => back | horizontal_half(turn_right(facing)?)?,
+        "outer_left" => back & horizontal_half(turn_left(facing)?)?,
+        "outer_right" => back & horizontal_half(turn_right(facing)?)?,
+        _ => return None,
     };
-    let octants = if half == "top" {
-        0xF0 | step_quads
+    let octants = if top {
+        UPPER_OCTANTS | step_quads
     } else {
-        0x0F | (step_quads << 4)
+        LOWER_OCTANTS | (step_quads << 4)
     };
-    FaceOcclusion::from_octants(octants)
+    Some(FaceOcclusion::from_octants(octants))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn tags() -> BlockTags {
+        BlockTags::from_pairs(&[
+            (SLABS_TAG, &["minecraft:stone_slab"]),
+            (STAIRS_TAG, &["minecraft:oak_stairs"]),
+        ])
+    }
+
+    fn shape(name: &str, key: &str) -> FaceOcclusion {
+        FaceOcclusion::for_block_state(name, key, &tags(), |_| Some(8)).expect("known shape")
+    }
+
+    #[test]
+    fn missing_or_unknown_shape_properties_are_errors() {
+        let tags = tags();
+        for (name, key) in [
+            ("minecraft:stone_slab", "minecraft:stone_slab"),
+            (
+                "minecraft:stone_slab",
+                "minecraft:stone_slab[type=sideways]",
+            ),
+            (
+                "minecraft:oak_stairs",
+                "minecraft:oak_stairs[half=bottom,shape=straight]",
+            ),
+            (
+                "minecraft:oak_stairs",
+                "minecraft:oak_stairs[facing=up,half=bottom,shape=straight]",
+            ),
+            (
+                "minecraft:oak_stairs",
+                "minecraft:oak_stairs[facing=east,half=middle,shape=straight]",
+            ),
+            (
+                "minecraft:oak_stairs",
+                "minecraft:oak_stairs[facing=east,half=bottom,shape=curved]",
+            ),
+            ("minecraft:snow", "minecraft:snow"),
+            ("minecraft:snow", "minecraft:snow[layers=deep]"),
+        ] {
+            assert!(
+                FaceOcclusion::for_block_state(name, key, &tags, |_| Some(8)).is_err(),
+                "{key} must be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn slabs_and_stairs_come_from_the_tags_not_the_name() {
+        let none = BlockTags::default();
+        let untagged = FaceOcclusion::for_block_state(
+            "minecraft:stone_slab",
+            "minecraft:stone_slab[type=bottom]",
+            &none,
+            |_| None,
+        );
+        assert_eq!(untagged, Ok(FaceOcclusion::NONE));
+        let tags = BlockTags::from_pairs(&[(SLABS_TAG, &["minecraft:odd_block"])]);
+        let tagged = FaceOcclusion::for_block_state(
+            "minecraft:odd_block",
+            "minecraft:odd_block[type=top]",
+            &tags,
+            |_| None,
+        );
+        assert_eq!(tagged, Ok(FaceOcclusion::from_octants(UPPER_OCTANTS)));
+    }
+
     #[test]
     fn slab_and_stair_faces_match_official_26_3_measurements() {
         let air = FaceOcclusion::NONE;
-        let bot = FaceOcclusion::for_block_state(
-            "minecraft:stone_slab",
-            "minecraft:stone_slab[type=bottom]",
-        );
-        let top = FaceOcclusion::for_block_state(
-            "minecraft:stone_slab",
-            "minecraft:stone_slab[type=top]",
-        );
+        let bot = shape("minecraft:stone_slab", "minecraft:stone_slab[type=bottom]");
+        let top = shape("minecraft:stone_slab", "minecraft:stone_slab[type=top]");
         assert!(!air.blocks_step(bot, Dir::Down), "sky enters bottom slab");
         assert!(
             bot.blocks_step(air, Dir::Down),
@@ -266,7 +374,7 @@ mod tests {
             "two bottom slabs stay open horizontally"
         );
 
-        let st_east = FaceOcclusion::for_block_state(
+        let st_east = shape(
             "minecraft:oak_stairs",
             "minecraft:oak_stairs[facing=east,half=bottom,shape=straight]",
         );
@@ -279,7 +387,7 @@ mod tests {
             "west side of east-facing stair is open"
         );
 
-        let st_outer = FaceOcclusion::for_block_state(
+        let st_outer = shape(
             "minecraft:oak_stairs",
             "minecraft:oak_stairs[facing=east,half=bottom,shape=outer_left]",
         );
@@ -288,7 +396,7 @@ mod tests {
             "outer_left east stair lets light from east"
         );
 
-        let st_inner = FaceOcclusion::for_block_state(
+        let st_inner = shape(
             "minecraft:oak_stairs",
             "minecraft:oak_stairs[facing=east,half=bottom,shape=inner_left]",
         );
@@ -301,11 +409,11 @@ mod tests {
             "inner_left east stair blocks light from north"
         );
 
-        let st_bn = FaceOcclusion::for_block_state(
+        let st_bn = shape(
             "minecraft:oak_stairs",
             "minecraft:oak_stairs[facing=north,half=bottom,shape=straight]",
         );
-        let st_tn = FaceOcclusion::for_block_state(
+        let st_tn = shape(
             "minecraft:oak_stairs",
             "minecraft:oak_stairs[facing=north,half=top,shape=straight]",
         );
@@ -318,17 +426,30 @@ mod tests {
             "bot north stair + top slab seal shared X face"
         );
 
-        let snow4 = FaceOcclusion::for_block_state("minecraft:snow", "minecraft:snow[layers=4]");
-        assert!(
-            snow4.blocks_step(air, Dir::Down),
-            "snow layer blocks downward"
-        );
-        assert!(
-            !snow4.blocks_step(top, Dir::West),
-            "snow layers 1..=7 stay open next to top slab"
-        );
+        // Measured on official 26.3: every snow layer blocks downward; beside a
+        // top slab layers 4 to 7 seal the shared side and 1 to 3 do not; two
+        // snow layers never seal each other sideways.
+        for layers in 1..=7 {
+            let snow = shape(
+                "minecraft:snow",
+                &format!("minecraft:snow[layers={layers}]"),
+            );
+            assert!(
+                snow.blocks_step(air, Dir::Down),
+                "snow {layers} blocks downward"
+            );
+            assert_eq!(
+                snow.blocks_step(top, Dir::West),
+                layers >= 4,
+                "snow {layers} beside a top slab"
+            );
+            assert!(
+                !snow.blocks_step(snow, Dir::West),
+                "snow {layers} beside snow"
+            );
+        }
 
-        let farm = FaceOcclusion::for_block_state("minecraft:farmland", "minecraft:farmland");
+        let farm = shape("minecraft:farmland", "minecraft:farmland");
         assert!(farm.blocks_step(air, Dir::Down), "farmland blocks downward");
         assert!(
             !farm.blocks_step(air, Dir::West),

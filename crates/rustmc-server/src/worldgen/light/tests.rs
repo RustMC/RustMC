@@ -1,4 +1,9 @@
-//! The flood against a plain queue-based reference, and speed measurements.
+//! The flood against a plain queue-based reference, against light measured on
+//! the official server, and speed measurements.
+//!
+//! The reference uses the same block shapes as the flood, so it only proves the
+//! fast flood right. That the shapes are vanilla's is what the comparison with
+//! `testdata/official_26_3_partial_light.json` shows.
 
 use std::path::Path;
 use std::time::Instant;
@@ -56,7 +61,7 @@ impl Reference {
                 let row = index / SIDE / SIDE;
                 let from_shape = blocks.occlusion(states[index]);
                 let mut visit = |inside: bool, next: usize, dir: occlusion::Dir| {
-                    if !inside || blocks.is_opaque(states[next]) {
+                    if !inside || blocks.opacity(states[next]) == MAX_LEVEL {
                         return;
                     }
                     if from_shape.blocks_step(blocks.occlusion(states[next]), dir) {
@@ -220,43 +225,22 @@ fn empty_and_full_worlds_have_no_nibbles() {
 
 #[test]
 fn slabs_stairs_farmland_and_snow_match_reference_in_random_volumes() {
-    let report = serde_json::json!({
-        "minecraft:air": {"states": [{"id": 0, "default": true}]},
-        "minecraft:stone": {"states": [{"id": 1, "default": true}]},
-        "minecraft:glowstone": {"states": [{"id": 2, "default": true}]},
-        "minecraft:stone_slab": {"states": [
-            {"id": 3, "properties": {"type": "bottom", "waterlogged": "false"}, "default": true},
-            {"id": 4, "properties": {"type": "top", "waterlogged": "false"}},
-            {"id": 5, "properties": {"type": "double", "waterlogged": "false"}},
-            {"id": 6, "properties": {"type": "bottom", "waterlogged": "true"}}
-        ]},
-        "minecraft:oak_stairs": {"states": [
-            {"id": 7, "properties": {"facing": "north", "half": "bottom", "shape": "straight", "waterlogged": "false"}, "default": true},
-            {"id": 8, "properties": {"facing": "east", "half": "bottom", "shape": "straight", "waterlogged": "false"}},
-            {"id": 9, "properties": {"facing": "east", "half": "top", "shape": "straight", "waterlogged": "false"}},
-            {"id": 10, "properties": {"facing": "east", "half": "bottom", "shape": "inner_left", "waterlogged": "false"}},
-            {"id": 11, "properties": {"facing": "east", "half": "bottom", "shape": "outer_left", "waterlogged": "false"}},
-            {"id": 12, "properties": {"facing": "north", "half": "top", "shape": "straight", "waterlogged": "false"}}
-        ]},
-        "minecraft:farmland": {"states": [{"id": 13, "default": true}]},
-        "minecraft:dirt_path": {"states": [{"id": 14, "default": true}]},
-        "minecraft:snow": {"states": [
-            {"id": 15, "properties": {"layers": "1"}, "default": true},
-            {"id": 16, "properties": {"layers": "4"}},
-            {"id": 17, "properties": {"layers": "8"}}
-        ]}
-    });
-    let blocks = BlockTable::from_report(&report, BlockTags::default()).expect("table");
+    let blocks = partial_table();
+    let shaped = (0..18).filter(|&s| blocks.occlusion(s).is_shaped()).count();
+    assert!(
+        shaped >= 10,
+        "slabs, stairs, farmland and snow must be shaped"
+    );
     let scratch = &mut LightScratch::new();
     let mut rng = Random(0x2026_0317);
-    let palette: [State; 18] = std::array::from_fn(|i| i as State);
+    let palette: Vec<State> = (0..=*PARTIAL.end()).collect();
     for round in 0..8 {
         let mut around = filled(AIR);
         for chunk in &mut around {
             for row in 60..72 {
                 for z in 0..16 {
                     for x in 0..16 {
-                        let pick = rng.below(24) as usize;
+                        let pick = rng.below(130) as usize;
                         chunk[cell(x, row, z)] = if pick < palette.len() {
                             palette[pick]
                         } else {
@@ -270,13 +254,171 @@ fn slabs_stairs_farmland_and_snow_match_reference_in_random_volumes() {
     }
 }
 
+/// First and last state id of the partial blocks in [`partial_table`].
+const PARTIAL: std::ops::RangeInclusive<State> = 3..=105;
+
+/// Air (0), stone (1), glowstone (2), then every state of a slab, a stair,
+/// farmland, dirt path and snow, laid out as in the official block report
+/// (block-level property lists, states as their full product), with the
+/// official slab and stair tags.
+fn partial_table() -> BlockTable {
+    let mut report = serde_json::Map::new();
+    let mut next = 0u32;
+    let mut block = |name: &str, properties: &[(&str, &[&str])]| {
+        let mut states = vec![serde_json::Map::new()];
+        for (key, values) in properties {
+            states = states
+                .into_iter()
+                .flat_map(|state| {
+                    values.iter().map(move |value| {
+                        let mut state = state.clone();
+                        state.insert((*key).to_owned(), serde_json::json!(value));
+                        state
+                    })
+                })
+                .collect();
+        }
+        let states: Vec<serde_json::Value> = states
+            .into_iter()
+            .enumerate()
+            .map(|(i, props)| {
+                next += 1;
+                let mut state = serde_json::json!({"id": next - 1, "default": i == 0});
+                if !props.is_empty() {
+                    state["properties"] = serde_json::Value::Object(props);
+                }
+                state
+            })
+            .collect();
+        let mut entry = serde_json::json!({"states": states});
+        if !properties.is_empty() {
+            entry["properties"] = properties
+                .iter()
+                .map(|(key, values)| ((*key).to_owned(), serde_json::json!(values)))
+                .collect::<serde_json::Map<_, _>>()
+                .into();
+        }
+        report.insert(name.to_owned(), entry);
+    };
+    block("minecraft:air", &[]);
+    block("minecraft:stone", &[]);
+    block("minecraft:glowstone", &[]);
+    block(
+        "minecraft:stone_slab",
+        &[
+            ("type", &["top", "bottom", "double"]),
+            ("waterlogged", &["true", "false"]),
+        ],
+    );
+    block(
+        "minecraft:oak_stairs",
+        &[
+            ("facing", &["north", "south", "west", "east"]),
+            ("half", &["top", "bottom"]),
+            (
+                "shape",
+                &[
+                    "straight",
+                    "inner_left",
+                    "inner_right",
+                    "outer_left",
+                    "outer_right",
+                ],
+            ),
+            ("waterlogged", &["true", "false"]),
+        ],
+    );
+    block(
+        "minecraft:farmland",
+        &[("moisture", &["0", "1", "2", "3", "4", "5", "6", "7"])],
+    );
+    block("minecraft:dirt_path", &[]);
+    block(
+        "minecraft:snow",
+        &[("layers", &["1", "2", "3", "4", "5", "6", "7", "8"])],
+    );
+    let tags = BlockTags::from_pairs(&[
+        ("minecraft:slabs", &["minecraft:stone_slab"]),
+        ("minecraft:stairs", &["minecraft:oak_stairs"]),
+    ]);
+    let table = BlockTable::from_report(&serde_json::Value::Object(report), tags).expect("table");
+    assert_eq!(table.len(), usize::from(*PARTIAL.end()) + 1);
+    table
+}
+
+/// Every cell of `rows` in all nine chunks, cycling through the shaped states.
+fn shaped_rows(rows: std::ops::Range<usize>) -> Vec<Vec<State>> {
+    let mut around = filled(AIR);
+    for chunk in &mut around {
+        for row in rows.clone() {
+            for z in 0..16 {
+                for x in 0..16 {
+                    let span = usize::from(PARTIAL.end() - PARTIAL.start()) + 1;
+                    chunk[cell(x, row, z)] =
+                        PARTIAL.start() + ((x + 3 * z + 5 * row) % span) as State;
+                }
+            }
+        }
+    }
+    around
+}
+
 #[test]
-#[ignore = "needs RUSTMC_VANILLA_DATA and RUSTMC_LIGHT_OFFICIAL json from official 26.3"]
+fn whole_rows_of_partial_blocks_match_the_reference() {
+    let blocks = partial_table();
+    let scratch = &mut LightScratch::new();
+    // A glowstone layer below makes block light cross the shaped rows too.
+    let mut around = shaped_rows(60..66);
+    for chunk in &mut around {
+        for z in 0..16 {
+            for x in 0..16 {
+                chunk[cell(x, 58, z)] = 2;
+            }
+        }
+    }
+    check(&blocks, &around, scratch, "whole shaped rows");
+}
+
+#[test]
+#[ignore = "a measurement; run with --release --nocapture"]
+fn shaped_rows_cost_grows_linearly() {
+    let blocks = partial_table();
+    let scratch = &mut LightScratch::new();
+    let mut per_row = Vec::new();
+    for rows in [1usize, 2, 4, 8, 16] {
+        let around = shaped_rows(60..60 + rows);
+        let slices: [&[State]; REGION_CHUNKS] = std::array::from_fn(|i| around[i].as_slice());
+        let mut best = f64::MAX;
+        for _ in 0..20 {
+            let start = Instant::now();
+            std::hint::black_box(light(&blocks, slices, scratch));
+            best = best.min(start.elapsed().as_secs_f64());
+        }
+        per_row.push((rows, best * 1e3));
+    }
+    for (rows, ms) in &per_row {
+        println!("{rows:>2} full 48x48 shaped rows: {ms:.3} ms");
+    }
+}
+
+/// Light measured on the official 26.3 server for 71 cases of slabs, stairs,
+/// farmland, dirt paths and snow (see docs/PROVENANCE.md for how).
+const OFFICIAL_PARTIAL_LIGHT: &str = include_str!("testdata/official_26_3_partial_light.json");
+
+#[test]
 fn matches_official_26_3_slab_stair_light_chambers() {
-    let blocks = vanilla_table();
-    let path = std::env::var("RUSTMC_LIGHT_OFFICIAL").expect("set RUSTMC_LIGHT_OFFICIAL");
-    let doc: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(&path).expect("read")).expect("json");
+    compare_with_official(&partial_table());
+}
+
+#[test]
+#[ignore = "needs RUSTMC_VANILLA_DATA, the directory holding data/ and reports/"]
+fn matches_official_26_3_slab_stair_light_chambers_with_the_official_report() {
+    compare_with_official(&vanilla_table());
+}
+
+/// Builds each measured case and compares every probe with the official values.
+fn compare_with_official(blocks: &BlockTable) {
+    let doc: serde_json::Value = serde_json::from_str(OFFICIAL_PARTIAL_LIGHT).expect("json");
     let scratch = &mut LightScratch::new();
 
     let state_of = |key: &str| -> State {
@@ -367,7 +509,7 @@ fn matches_official_26_3_slab_stair_light_chambers() {
             around[4][cell(x, (y - MIN_Y) as usize, z)] = st;
         }
         let lit = light(
-            &blocks,
+            blocks,
             std::array::from_fn(|i| around[i].as_slice()),
             scratch,
         );
@@ -422,7 +564,7 @@ fn matches_official_26_3_slab_stair_light_chambers() {
             [(13, 103, 2), (13, 102, 2), (13, 101, 2)]
         };
         let lit = light(
-            &blocks,
+            blocks,
             std::array::from_fn(|i| around[i].as_slice()),
             scratch,
         );
@@ -476,7 +618,15 @@ fn vanilla_blocks_have_only_the_opacities_the_flood_knows() {
             "{}",
             blocks.key(state)
         );
-        assert_eq!(opacity == MAX_LEVEL, blocks.is_opaque(state));
+        // Full snow absorbs all light (measured) without being a solid
+        // opaque block for world generation; nothing else differs.
+        let full_snow =
+            blocks.name(state) == "minecraft:snow" && blocks.property(state, "layers") == Some("8");
+        assert_eq!(opacity == MAX_LEVEL, blocks.is_opaque(state) || full_snow);
+        assert!(
+            !full_snow || !blocks.is_opaque(state),
+            "full snow stays non-opaque for world generation"
+        );
     }
 }
 
