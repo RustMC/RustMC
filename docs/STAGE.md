@@ -41,6 +41,7 @@ next version" are in the development branch but in no release yet.
 - [x] Stairs, logs, slabs, doors and beds placed the way you face and click
 - [x] Doors, trapdoors, gates, levers and buttons
 - [ ] Fences, walls, panes and stair corners that connect
+- [x] Chests that join to double chests (in the next version)
 - [x] Chests, barrels, the crafting table and furnaces, saved in official chunks
 - [x] Water and lava flowing, sand and gravel falling (in the next version)
 - [x] Writing on signs, with dyes, glow ink and wax (in the next version)

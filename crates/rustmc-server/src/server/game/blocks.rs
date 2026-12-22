@@ -466,9 +466,14 @@ impl Game {
     fn destroys_unread_stacks(&mut self, pos: (i32, i32, i32), old: u32, new: u32) -> bool {
         let tables = &self.source.tables;
         let base = |state| tables.state_name(state).map(|name| split_state(name).0);
-        let Some(old_base) = base(old).filter(|old| base(new) != Some(*old)) else {
+        let (Some(old_base), new_base) = (base(old), base(new)) else {
             return false;
         };
+        // A copper chest that joins another may change its name.
+        let is_chest = |base| placement::is_chest_block(base, &self.block_tags);
+        if new_base == Some(old_base) || (is_chest(old_base) && new_base.is_some_and(is_chest)) {
+            return false;
+        }
         let old_base = old_base.to_owned();
         self.holds_unread_stacks(pos, &old_base)
     }
@@ -511,6 +516,7 @@ impl Game {
             }
         }
         self.sign_block_changed((x, y, z), current, state);
+        self.chest_block_changed((x, y, z), current, state);
         self.on_block_changed((x, y, z), previous, state);
         true
     }
