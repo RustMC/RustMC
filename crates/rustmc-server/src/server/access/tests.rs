@@ -8,6 +8,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use super::*;
 use crate::net::identity::offline_uuid;
 
+/// Where the players of these tests connect from.
+const HOME: IpAddr = IpAddr::V4(std::net::Ipv4Addr::LOCALHOST);
+
 fn temp_dir(tag: &str) -> PathBuf {
     let mut dir = std::env::temp_dir();
     let pid = std::process::id();
@@ -23,6 +26,7 @@ fn shared(dir: &Path, whitelist_on: bool, ops: &[[u8; 16]]) -> SharedAccess {
     SharedAccess::new(AccessControl::load(
         &dir.join("whitelist.json"),
         &dir.join("banned-players.json"),
+        &dir.join("banned-ips.json"),
         whitelist_on,
         false,
         ops.iter().copied(),
@@ -106,13 +110,13 @@ fn malformed_files_start_empty_and_bad_entries_are_skipped() {
         let ban = &c.bans[0];
         assert_eq!(ban.name, "Good");
         // Unreadable dates fall back like vanilla: created now, permanent.
-        assert_eq!(ban.expires, None);
-        assert_eq!(ban.source, UNKNOWN_SOURCE);
-        assert_eq!(ban.display_reason(), DEFAULT_BAN_REASON);
+        assert_eq!(ban.terms.expires, None);
+        assert_eq!(ban.terms.source, UNKNOWN_SOURCE);
+        assert_eq!(ban.terms.display_reason(), DEFAULT_BAN_REASON);
     });
     assert!(
         access
-            .read(|c| c.check(&GameProfile::offline("Good")))
+            .read(|c| c.check(&GameProfile::offline("Good"), HOME))
             .is_some()
     );
     let _ = std::fs::remove_dir_all(&dir);
@@ -134,21 +138,21 @@ fn players_match_by_uuid_only() {
     let mut impostor = GameProfile::offline("steve");
     impostor.uuid = offline_uuid("someone else");
     assert_eq!(
-        access.read(|c| c.check(&impostor)),
+        access.read(|c| c.check(&impostor, HOME)),
         Some(Refusal::NotWhitelisted)
     );
     let mut renamed = GameProfile::offline("Alex");
     renamed.uuid = offline_uuid("another");
     assert_eq!(
-        access.read(|c| c.check(&renamed)),
+        access.read(|c| c.check(&renamed, HOME)),
         Some(Refusal::NotWhitelisted)
     );
-    assert_eq!(access.read(|c| c.check(&listed)), None);
+    assert_eq!(access.read(|c| c.check(&listed, HOME)), None);
 
     // A new name with the same UUID is still listed.
     let mut new_name = GameProfile::offline("Steve2");
     new_name.uuid = listed.uuid;
-    assert_eq!(access.read(|c| c.check(&new_name)), None);
+    assert_eq!(access.read(|c| c.check(&new_name, HOME)), None);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -186,14 +190,14 @@ fn lists_persist_in_the_official_format_and_ops_bypass_the_whitelist() {
     let guest = GameProfile::offline("Guest");
     let griefer = GameProfile::offline("Griefer");
     let access = shared(&dir, true, &[op.uuid]);
-    assert_eq!(access.read(|c| c.check(&op)), None);
+    assert_eq!(access.read(|c| c.check(&op, HOME)), None);
     assert_eq!(
-        access.check_login(&guest),
+        access.check_login(&guest, HOME),
         Some(r#"{"translate":"multiplayer.disconnect.not_whitelisted"}"#.to_owned())
     );
     assert!(access.whitelist_add(guest.uuid, &guest.name).expect("add"));
     assert!(!access.whitelist_add(guest.uuid, &guest.name).expect("dup"));
-    assert_eq!(access.check_login(&guest), None);
+    assert_eq!(access.check_login(&guest, HOME), None);
 
     assert!(
         access
@@ -211,7 +215,7 @@ fn lists_persist_in_the_official_format_and_ops_bypass_the_whitelist() {
             .expect("dup")
     );
     assert_eq!(
-        access.check_login(&griefer),
+        access.check_login(&griefer, HOME),
         Some(
             r#"{"translate":"multiplayer.disconnect.banned.reason","with":["griefing"]}"#
                 .to_owned()
@@ -224,8 +228,11 @@ fn lists_persist_in_the_official_format_and_ops_bypass_the_whitelist() {
     assert!(parse_date(created).is_some(), "{created}");
 
     let reloaded = shared(&dir, true, &[op.uuid]);
-    assert_eq!(reloaded.check_login(&guest), None);
-    assert_eq!(reloaded.check_login(&griefer), access.check_login(&griefer));
+    assert_eq!(reloaded.check_login(&guest, HOME), None);
+    assert_eq!(
+        reloaded.check_login(&griefer, HOME),
+        access.check_login(&griefer, HOME)
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -245,10 +252,13 @@ fn timed_bans_expire_and_name_their_end_in_the_message() {
     )
     .expect("write");
     let access = shared(&dir, false, &[]);
-    assert_eq!(access.check_login(&GameProfile::offline("Past")), None);
+    assert_eq!(
+        access.check_login(&GameProfile::offline("Past"), HOME),
+        None
+    );
     let json: Value = serde_json::from_str(
         &access
-            .check_login(&GameProfile::offline("Future"))
+            .check_login(&GameProfile::offline("Future"), HOME)
             .expect("refused"),
     )
     .expect("json");
@@ -260,6 +270,7 @@ fn timed_bans_expire_and_name_their_end_in_the_message() {
     );
     let shown = json["extra"][0]["with"][0].as_str().expect("date");
     assert!(shown.starts_with("2999-01-0"), "{shown}");
+    assert!(shown.contains(" at "), "{shown}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -275,10 +286,11 @@ fn refusals_encode_as_network_nbt() {
         expected
     );
 
-    let banned = Refusal::Banned {
-        reason: Some("x".to_owned()),
-        expires: None,
-    }
+    let banned = Refusal::Banned(Terms::forever(
+        Timestamp::now(),
+        "Server",
+        Some("x".to_owned()),
+    ))
     .to_network_nbt()
     .expect("nbt");
     let mut expected = vec![TAG_COMPOUND, TAG_STRING, 0, 9];
@@ -292,10 +304,11 @@ fn refusals_encode_as_network_nbt() {
     expected.extend_from_slice(&[0, 1, b'x', TAG_END, TAG_END]);
     assert_eq!(banned, expected);
 
-    let too_long = Refusal::Banned {
-        reason: Some("x".repeat(70_000)),
-        expires: None,
-    };
+    let too_long = Refusal::Banned(Terms::forever(
+        Timestamp::now(),
+        "Server",
+        Some("x".repeat(70_000)),
+    ));
     assert!(too_long.to_network_nbt().is_err());
 }
 
@@ -320,7 +333,14 @@ fn changes_made_at_the_same_time_are_all_kept() {
     let dir = std::env::temp_dir().join(format!("rustmc-access-turns-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("dir");
     let (whitelist, bans) = (dir.join("whitelist.json"), dir.join("banned-players.json"));
-    let shared = SharedAccess::new(AccessControl::load(&whitelist, &bans, false, false, []));
+    let shared = SharedAccess::new(AccessControl::load(
+        &whitelist,
+        &bans,
+        &dir.join("banned-ips.json"),
+        false,
+        false,
+        [],
+    ));
     let writers: Vec<_> = (0..4u8)
         .map(|writer| {
             let shared = shared.clone();
@@ -338,8 +358,36 @@ fn changes_made_at_the_same_time_are_all_kept() {
         writer.join().expect("writer");
     }
     assert_eq!(shared.read(|access| access.whitelist_names().len()), 32);
-    let saved = AccessControl::load(&whitelist, &bans, false, false, []);
+    let saved = AccessControl::load(
+        &whitelist,
+        &bans,
+        &dir.join("banned-ips.json"),
+        false,
+        false,
+        [],
+    );
     assert_eq!(saved.whitelist_names().len(), 32);
     assert_eq!(saved.active_bans().len(), 32);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The official server was started in each of these zones.
+#[test]
+fn the_end_of_a_ban_reads_as_on_the_official_server() {
+    let at = parse_date("2027-01-05 10:00:00 +0000").expect("date");
+    let posix = |rules| TimeZone::posix(rules).expect("zone");
+    for (zone, shown) in [
+        (TimeZone::UTC, "2027-01-05 at 10:00:00 UTC"),
+        (posix("<+0530>-5:30"), "2027-01-05 at 15:30:00 GMT+05:30"),
+        (
+            posix("EST5EDT,M3.2.0,M11.1.0"),
+            "2027-01-05 at 05:00:00 GMT-05:00",
+        ),
+        (
+            posix("GMT0BST,M3.5.0/1,M10.5.0"),
+            "2027-01-05 at 10:00:00 GMT",
+        ),
+    ] {
+        assert_eq!(message_date(at, &zone), shown);
+    }
 }

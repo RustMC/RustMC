@@ -21,7 +21,7 @@ Version 0.3.0 for Minecraft Java 26.3. Last updated 22 December 2026.
 - [x] Shows up in the server list
 - [x] Join with the normal client, in offline mode
 - [ ] Join with a checked Minecraft account: built, but not tried with a real one
-- [x] Whitelist and player bans (bans by IP address are missing)
+- [x] Whitelist, and bans of players and IP addresses
 - [ ] Bedrock Edition
 
 ## World

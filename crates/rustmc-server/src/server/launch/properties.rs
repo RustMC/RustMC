@@ -20,6 +20,7 @@ use std::path::Path;
 use std::str::FromStr;
 
 use crate::net::crypto::random_bytes;
+use crate::server::access::ip_bans::DEFAULT_BANNED_IPS_FILE;
 use crate::server::access::{DEFAULT_BANNED_PLAYERS_FILE, DEFAULT_WHITELIST_FILE};
 use crate::server::config::{
     DEFAULT_OPS_FILE, MAX_MOTD_BYTES, MAX_PLAYERS, ServerConfig, VIEW_DISTANCE,
@@ -305,6 +306,7 @@ pub fn apply(
     config.ops_file = folder.join(DEFAULT_OPS_FILE);
     config.whitelist_file = folder.join(DEFAULT_WHITELIST_FILE);
     config.banned_players_file = folder.join(DEFAULT_BANNED_PLAYERS_FILE);
+    config.banned_ips_file = folder.join(DEFAULT_BANNED_IPS_FILE);
     config.properties_file = Some(folder.join(super::PROPERTIES_FILE));
     config.whitelist = get("white-list")
         .to_ascii_lowercase()
