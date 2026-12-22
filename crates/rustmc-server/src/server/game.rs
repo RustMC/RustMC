@@ -55,7 +55,7 @@ pub use hunger::Difficulty;
 pub use players::PLAYER_ENTITY_TYPE;
 mod persist;
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
@@ -229,6 +229,9 @@ pub struct Game {
     random: RandomSource,
     /// Set while neighbours are being reshaped.
     reshaping: bool,
+    /// Changed blocks whose neighbours may have lost what held them, while
+    /// `drop_unsupported` works through them; `None` at other times.
+    support_checks: Option<VecDeque<(i32, i32, i32)>>,
     players: HashMap<ConnectionId, Player>,
     next_entity_id: i32,
     /// Where new and respawning players appear.
@@ -321,6 +324,7 @@ impl Game {
             difficulty,
             random: RandomSource::from_world_seed(level.seed as u64),
             reshaping: false,
+            support_checks: None,
             ids,
             dynamic_ids,
             config,

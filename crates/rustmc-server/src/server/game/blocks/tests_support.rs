@@ -39,3 +39,28 @@ fn a_whole_chain_comes_down_and_the_rest_stays() {
     drop(game);
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// Players decide how long a chain is, so its length must not use up the
+/// stack: each banner here hangs on the one before it.
+#[test]
+fn a_chain_of_thousands_comes_down_without_running_out_of_stack() {
+    const LENGTH: i32 = 6400;
+    let chunks: Vec<_> = (0..=LENGTH / 16).map(|cx| (cx, 0)).collect();
+    let (mut game, dir) = test_game(&chunks);
+    let id = |game: &super::Game, key: &str| game.source.tables.state(key).expect("state").id;
+    let stone = id(&game, "minecraft:stone");
+    let banner = id(&game, "minecraft:white_wall_banner[facing=east]");
+    let air = game.source.tables.air_state();
+
+    assert!(game.set_block((0, 100, 3), stone));
+    for x in 1..LENGTH {
+        assert!(game.set_block((x, 100, 3), banner));
+    }
+    assert!(game.set_block((0, 100, 3), air));
+    for x in 0..LENGTH {
+        assert_eq!(game.store.block(x, 100, 3), Some(air), "banner {x}");
+    }
+
+    drop(game);
+    let _ = std::fs::remove_dir_all(dir);
+}

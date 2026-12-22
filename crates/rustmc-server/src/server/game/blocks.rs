@@ -21,6 +21,8 @@
 //! Acknowledge Block Change); `Attribute` (`block_interaction_range` 4.5,
 //! plus 0.5 in Creative); `Player` (eye height 1.62, hitbox 0.6 × 1.8).
 
+use std::collections::VecDeque;
+
 use super::chat::system_message;
 use super::chests::is_container_block;
 pub use super::reach::within_reach;
@@ -503,9 +505,22 @@ impl Game {
     }
 
     /// Takes away the blocks around `pos` that lost what held them, dropping
-    /// their items. Each removal is a change of its own, so a whole chain
-    /// comes down.
-    pub(super) fn drop_unsupported(&mut self, (x, y, z): (i32, i32, i32)) {
+    /// their items, and then what those held. Each removal is a change that
+    /// comes back here, where it only joins the list: a player decides how
+    /// long a chain is, so it must not grow the stack.
+    pub(super) fn drop_unsupported(&mut self, pos: (i32, i32, i32)) {
+        if let Some(waiting) = &mut self.support_checks {
+            waiting.push_back(pos);
+            return;
+        }
+        self.support_checks = Some(VecDeque::from([pos]));
+        while let Some(next) = self.support_checks.as_mut().and_then(VecDeque::pop_front) {
+            self.drop_unsupported_around(next);
+        }
+        self.support_checks = None;
+    }
+
+    fn drop_unsupported_around(&mut self, (x, y, z): (i32, i32, i32)) {
         const AROUND: [(i32, i32, i32); 6] = [
             (0, 1, 0),
             (0, -1, 0),

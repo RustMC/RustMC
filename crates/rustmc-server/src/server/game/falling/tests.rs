@@ -49,6 +49,7 @@ fn test_tables() -> Arc<RegistryTables> {
     add("minecraft:torch", None);
     add("minecraft:short_grass", None);
     add("minecraft:white_carpet", None);
+    add("minecraft:white_wall_banner[facing=east]", None);
     add("minecraft:snow[layers=1]", Some("minecraft:snow"));
     add("minecraft:snow[layers=2]", None);
     add("minecraft:snow[layers=8]", None);
