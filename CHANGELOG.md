@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Items on the ground stay there after a restart and after a crash, in the entity files of the official server. Before, they were gone. They do not grow older while nobody is near.
 - Items from another version or a modded server that RustMC cannot read are no longer lost. Nothing can be put into their slots, and a chest, barrel or furnace that holds one does not break; the player is told why.
 - After a crash, blocks, chests, furnaces and inventories are as they were at the end of the last tick, all together. Before, a placed block could stay while its item was back in the inventory, and a stack on the cursor or in a crafting grid was lost.
 - What waits in the journal of a server of version 0.2 is taken over at the first start. An older version cannot read the new journal, so stop the server normally before going back.

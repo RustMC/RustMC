@@ -103,7 +103,8 @@ impl Player {
 
     /// The inventory as it would be if every window were closed now.
     /// TODO: a stack that finds no room would be thrown then; here it is
-    /// left out, because items on the ground are not saved yet.
+    /// left out, so a crash still loses it. It could be recorded as an item
+    /// on the ground.
     fn inventory_to_save(&self) -> PlayerInventory {
         let mut inventory = self.inventory.clone();
         for stack in self.held_stacks() {
@@ -141,11 +142,7 @@ impl Game {
         events: &Receiver<Event>,
     ) -> Result<(), StorageError> {
         let mut later = Vec::new();
-        let changed: BTreeSet<(i32, i32)> = edits
-            .iter()
-            .filter_map(Edit::pos)
-            .map(chunk_of_block)
-            .collect();
+        let changed: BTreeSet<(i32, i32)> = edits.iter().flat_map(Edit::chunks).collect();
         self.load(changed, events, &mut later);
         for edit in edits {
             if let Edit::Block(edit) = edit {
@@ -277,6 +274,7 @@ impl Game {
             let tag = player_file(&self.player_data(player));
             edits.push(Edit::Player { uuid, tag });
         }
+        edits.extend(self.take_item_edits());
         // A record that is refused does not hold up the others; the caller
         // then saves the world.
         let mut problem = None;
@@ -342,8 +340,10 @@ impl Game {
     /// because those columns are never saved.
     fn empty_journal(&mut self) -> bool {
         let store = &self.store;
+        let unsaved_items = self.items_not_in_files();
         let emptied = self.journal.retain(|subject| match subject {
             Subject::Block(pos) => store.is_journal_only(chunk_of_block(pos)),
+            Subject::Item(uuid) => unsaved_items.contains(&uuid),
             Subject::Container(_) | Subject::Player(_) => false,
         });
         if let Err(error) = &emptied {
@@ -392,8 +392,9 @@ impl Game {
                 false
             }
         };
+        complete &= self.save_items(timestamp);
         if complete && journaled.is_err() {
-            // Every block and container is in its chunk now; the journal's
+            // Every block, container and item is in its chunk now; the journal's
             // old player records must not outlive the files written next.
             complete = self.empty_journal();
         }

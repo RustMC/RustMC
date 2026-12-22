@@ -204,6 +204,7 @@ pub struct Game {
     fluid_rules: fluids::FluidRules,
     recipes: Option<Recipes>,
     drops: HashMap<i32, drops::Dropped>,
+    item_work: drops::persist::ItemWork,
     animals: HashMap<i32, animals::Animal>,
     falling: BTreeMap<i32, falling::FallingBlock>,
     resting_heights: falling::heights::RestingHeights,
@@ -291,6 +292,7 @@ impl Game {
             fluid_rules: fluids::FluidRules::default(),
             recipes: rules.recipes,
             drops: HashMap::new(),
+            item_work: drops::persist::ItemWork::default(),
             animals: HashMap::new(),
             falling: BTreeMap::new(),
             resting_heights: Default::default(),
@@ -378,6 +380,7 @@ impl Game {
                 let (cx, cz) = (ready.column.x, ready.column.z);
                 let saved = ready.saved;
                 if !self.store.is_loaded((cx, cz)) {
+                    self.add_saved_items((cx, cz), &ready.items);
                     self.load_chunk_ticks(
                         (cx, cz),
                         ready.column.block_ticks(),
@@ -699,9 +702,12 @@ impl Game {
                 .collect();
             let unloaded = self.store.unload_unviewed(|position| {
                 falling_chunks.contains(&position)
+                    || self.item_work.is_unsaved(position)
                     || players.values().any(|p| p.view.contains(position))
             });
             self.unload_chunk_ticks(&unloaded);
+            let unloaded: HashSet<(i32, i32)> = unloaded.into_iter().collect();
+            self.forget_items(|chunk| unloaded.contains(&chunk));
             self.prune_unloaded_containers();
             self.prune_unloaded_furnaces();
         }

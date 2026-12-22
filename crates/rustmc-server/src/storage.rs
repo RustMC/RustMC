@@ -7,6 +7,7 @@
 
 pub mod chunk;
 pub mod containers;
+pub mod entities;
 pub mod furnaces;
 pub mod items;
 pub mod journal;

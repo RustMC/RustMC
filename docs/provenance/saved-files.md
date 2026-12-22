@@ -48,3 +48,25 @@ world was saved. The player file and the packets the bot received showed:
 The ignored test `an_official_player_file_survives_a_load_and_a_save` loads and
 saves such a file and requires every tag to be unchanged. No game data or saved
 file is in the repository.
+
+## Items on the ground (22 December 2026)
+
+On a flat world of the official 26.3 server a bot threw a stack, two items were
+summoned from the console (one with no gravity, a name and no end to its life),
+and the world was saved with `save-all flush`. Its files showed:
+
+- Entities are in region files of their own, `entities/r.X.Z.mca` next to
+  `region/`. A chunk is `DataVersion`, `Position` (chunk x and z as an int
+  array) and `Entities`.
+- An item has `id`, `UUID` (four ints), `Pos` and `Motion` (three doubles),
+  `Item` (`id`, `count`, `components`), `Age` and `PickupDelay` (shorts),
+  `Health` (short, 5), `Air` (short, 300), `Fire` (short), `fall_distance`
+  (double), `OnGround`, `Invulnerable` (bytes), `PortalCooldown` (int) and
+  `Rotation` (two floats). A thrown one also has `Thrower`.
+- An `Age` of -32,768 never grows and a `PickupDelay` of 32,767 never runs down.
+
+Exchange in both directions: three stacks thrown on RustMC, which was then
+stopped with `kill -9` and started again, were read by the official server with
+the right items and counts. A named item that never despawns and a cow, saved by
+the official server, were in the file with all their tags after RustMC had
+loaded the chunk, shown the item to a player and saved.

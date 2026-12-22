@@ -155,6 +155,7 @@ fn empty_game(
             packet: None,
             damaged: false,
             saved: false,
+            items: Vec::new(),
         });
     }
     let config = Arc::new(ServerConfig::with_registries(
@@ -352,7 +353,7 @@ fn concrete_powder_hardens_in_water_and_occupied_blocks_drop_items() {
     let gravel_drops = game
         .drops
         .values()
-        .filter(|d| d.stack.item() == "minecraft:gravel")
+        .filter(|d| d.item.stack.item() == "minecraft:gravel")
         .count();
     assert_eq!(gravel_drops, 3);
     let _ = std::fs::remove_dir_all(dir);
@@ -386,7 +387,7 @@ fn what_a_falling_block_lands_on_decides_block_or_item() {
     let items = game
         .drops
         .values()
-        .filter(|drop| drop.stack.item() == "minecraft:gravel");
+        .filter(|drop| drop.item.stack.item() == "minecraft:gravel");
     assert_eq!(items.count(), 2);
     let _ = std::fs::remove_dir_all(dir);
 }

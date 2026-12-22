@@ -60,6 +60,15 @@ fn player(id: u8, health: f32) -> Edit {
     }
 }
 
+fn item(id: u8, saved_in: Option<(i32, i32)>, count: Option<i32>) -> Edit {
+    Edit::Item {
+        uuid: [id; UUID_BYTES],
+        chunk: (-3, 4),
+        saved_in,
+        tag: count.map(|count| compound(&[("Count", Tag::Int(count))])),
+    }
+}
+
 fn write(journal: &mut Journal, edits: &[Edit]) {
     for edit in edits {
         journal.append(edit).expect("append");
@@ -72,7 +81,12 @@ fn every_kind_of_change_comes_back_in_order() {
     let dir = Dir::new();
     let (mut journal, replay) = dir.open();
     assert!(replay.is_empty() && journal.is_empty());
-    let first = [block(1, 10), chest(2, 5), player(7, 20.0)];
+    let first = [
+        block(1, 10),
+        chest(2, 5),
+        player(7, 20.0),
+        item(7, None, Some(2)),
+    ];
     let second = [block(-1, 0), Edit::Remove { pos: (2, 64, 3) }];
     write(&mut journal, &first);
     write(&mut journal, &second);
@@ -150,6 +164,14 @@ fn compaction_keeps_the_newest_record_of_each_subject() {
     let dir = Dir::new();
     let (mut journal, _) = dir.open();
     write(&mut journal, &[block(1, 10), chest(2, 1), player(1, 9.0)]);
+    write(
+        &mut journal,
+        &[
+            item(1, None, Some(1)),
+            item(2, None, Some(1)),
+            item(1, Some((-4, 4)), None),
+        ],
+    );
     write(&mut journal, &[chest(2, 2), player(2, 8.0), block(1, 11)]);
     // A block and a container at the same place are different subjects.
     let gone = Edit::Remove { pos: (2, 64, 3) };
@@ -167,6 +189,8 @@ fn compaction_keeps_the_newest_record_of_each_subject() {
     drop(journal);
     let expected = [
         player(1, 9.0),
+        item(2, None, Some(1)),
+        item(1, Some((-4, 4)), None),
         player(2, 8.0),
         block(1, 11),
         gone,
