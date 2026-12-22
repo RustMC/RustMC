@@ -51,7 +51,8 @@ Version 0.3.0 for Minecraft Java 26.3. Last updated 22 December 2026.
 
 - [x] A start on land in new worlds, players spread around it, and compasses that point at it
 - [x] Health, fall damage, death and respawning
-- [x] Lava, fire, drowning, suffocation, magma blocks, cactus and campfires
+- [x] Lava, fire, drowning, suffocation, powder snow, magma blocks, cactus and campfires
+- [x] Water, hay, slime, beds, ladders and webs that soften or end a fall
 - [x] Mined blocks drop items, and you pick them up
 - [x] The whole inventory, armor slots, off hand and throwing items
 - [x] Faster and slower tools that wear out
