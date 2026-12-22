@@ -177,6 +177,33 @@ fn send_command(client: &mut Client, cmd: &str) {
     client.send(play::serverbound::CHAT_COMMAND, &body);
 }
 
+/// What a failed assertion tells: the player's health and the entities that
+/// came, in order, in the part before and in this one.
+fn seen(before: &[Packet], now: &[Packet]) -> String {
+    let short = |packets: &[Packet]| -> Vec<String> {
+        packets
+            .iter()
+            .filter_map(|p| match p.id {
+                play::clientbound::SET_HEALTH => {
+                    let health = f32::from_be_bytes(p.body[..4].try_into().ok()?);
+                    Some(format!("health {health:.1}"))
+                }
+                play::clientbound::ADD_ENTITY => {
+                    let (id, kind) = parse_add_entity(&p.body);
+                    Some(format!("entity {id} of type {kind}"))
+                }
+                play::clientbound::REMOVE_ENTITIES => Some(format!("removed {:?}", p.body)),
+                play::clientbound::SET_ENTITY_DATA => Some(format!("data {:?}", p.body)),
+                play::clientbound::SYSTEM_CHAT => {
+                    Some(String::from_utf8_lossy(&p.body).into_owned())
+                }
+                _ => None,
+            })
+            .collect()
+    };
+    format!("before: {:?}, now: {:?}", short(before), short(now))
+}
+
 fn send_attack(client: &mut Client, entity_id: i32) {
     let mut body = Vec::new();
     put_varint(entity_id as u32, &mut body);
@@ -284,6 +311,7 @@ fn zombie_skeleton_creeper_peaceful_and_pvp_combat_work_end_to_end() {
         })
         .expect("arrow");
     assert!(drawn < shot);
+    let before = pkts;
 
     // 3. Summon Creeper 1.8 blocks away -> swells (`10 01 01`), primes, explodes with 82-byte `EXPLODE` (36)!
     // The skeleton goes first: on a slow runner its arrows killed the player
@@ -312,10 +340,11 @@ fn zombie_skeleton_creeper_peaceful_and_pvp_combat_work_end_to_end() {
         })
         .expect("creeper spawned");
     let _ = creeper_eid;
+    let seen = seen(&before, &pkts);
     let explode = pkts
         .iter()
         .find(|p| p.id == play::clientbound::EXPLODE)
-        .expect("creeper must detonate and send EXPLODE (36)");
+        .unwrap_or_else(|| panic!("creeper must detonate and send EXPLODE (36); {seen}"));
     assert_eq!(
         explode.body.len(),
         82,
