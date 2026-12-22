@@ -299,7 +299,7 @@ impl Game {
             }
         }
         if let Some(packet) = system_message(&message) {
-            self.broadcast(packet);
+            self.tell_all(packet);
         }
         crate::server::log::event("player_died", &[("message", &message)]);
     }

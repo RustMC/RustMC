@@ -17,7 +17,6 @@ use super::{Game, TICKS_PER_SECOND};
 use crate::chunk_adapter::SUPPORTED_VERSION;
 use crate::discovery_java::PROTOCOL;
 use crate::protocol::chat::{ChatColor, ChatComponent};
-use crate::server::connection::Outgoing;
 use crate::server::log;
 
 /// Where the code and the issue list are.
@@ -87,7 +86,7 @@ impl Game {
                     if let Some(player) = self.players.get(&id)
                         && let Some(packet) = system_component(line)
                     {
-                        player.handle.send(Outgoing::Packet(packet));
+                        player.tell(packet);
                     }
                 }
             }

@@ -551,6 +551,18 @@ fn every_packet_id_matches_the_official_report() {
         (
             "play",
             "clientbound",
+            "minecraft:player_chat",
+            play::clientbound::PLAYER_CHAT,
+        ),
+        (
+            "play",
+            "clientbound",
+            "minecraft:disguised_chat",
+            play::clientbound::DISGUISED_CHAT,
+        ),
+        (
+            "play",
+            "clientbound",
             "minecraft:take_item_entity",
             play::clientbound::TAKE_ITEM_ENTITY,
         ),
