@@ -23,8 +23,8 @@
 //!   take the shape their neighbours give them (`connect`).
 //!
 //! TODO: snow layer, candle, pickle and petal stacking; hanging-sign `attached` under
-//! narrow supports; redstone wire shapes; and popping blocks off when their
-//! support breaks.
+//! narrow supports; and redstone wire shapes. What holds attached blocks, and
+//! which kinds still miss it, is in `support`.
 //!
 //! Sources: measured against the official 26.3 server (docs/PROVENANCE.md,
 //! block placement); official 26.3 `reports/blocks.json`, block tags and loot
@@ -35,6 +35,8 @@ mod chest;
 mod connect;
 mod double;
 mod single;
+pub mod support;
+pub mod surfaces;
 
 use std::collections::BTreeMap;
 
@@ -423,58 +425,82 @@ pub fn plan(
         return None;
     }
 
-    let (placed_block, is_wall_variant) =
-        single::resolve_wall_variant(&base_block, request.face, tables)?;
-    let mut props = default_properties(tables, &placed_block)?;
+    // A torch, button or ladder that does not hold on the clicked block looks
+    // for another one around its cell.
+    let on_face = |face: Face| {
+        let request = &PlacementRequest { face, ..*request };
+        let (placed_block, is_wall_variant) =
+            single::resolve_wall_variant(&base_block, request.face, tables)?;
+        let mut props = default_properties(tables, &placed_block)?;
 
-    if !single::has_required_support(
-        &placed_block,
-        is_wall_variant,
-        request.face,
-        target_pos,
-        below_key,
-        above_key,
-        target_key,
-        tables,
-        tags,
-        &block_at,
-    ) {
-        return None;
-    }
-
-    single::apply_single_block_properties(
-        &placed_block,
-        is_wall_variant,
-        &mut props,
-        request,
-        target_key,
-        below_key,
-        above_key,
-        tables,
-        tags,
-    )?;
-
-    let chests = Chests {
-        tables,
-        tags,
-        block_at: &block_at,
-    };
-    let placed_block = chests.join_placed(placed_block, &mut props, request, target_pos);
-    let mut edits = if let Some(kind) = double::classify(&placed_block, &props, tags) {
-        double::plan_two_part(
-            kind,
+        if !single::has_required_support(
             &placed_block,
-            props,
-            target_pos,
+            is_wall_variant,
+            request.face,
+            below_key,
+            above_key,
+            target_key,
+            tags,
+        ) {
+            return None;
+        }
+
+        single::apply_single_block_properties(
+            &placed_block,
+            is_wall_variant,
+            &mut props,
             request,
+            target_key,
             tables,
             tags,
-            &block_at,
-        )?
+        )?;
+
+        let chests = Chests {
+            tables,
+            tags,
+            block_at: &block_at,
+        };
+        let placed_block = chests.join_placed(placed_block, &mut props, request, target_pos);
+        let edits = if let Some(kind) = double::classify(&placed_block, &props, tags) {
+            double::plan_two_part(
+                kind,
+                &placed_block,
+                props,
+                target_pos,
+                request,
+                tables,
+                tags,
+                &block_at,
+            )?
+        } else {
+            let state_id = lookup_state(tables, &placed_block, &props)?;
+            let shaped = connect::recompute_placed(target_pos, state_id, tables, tags, &block_at);
+            vec![(target_pos, shaped)]
+        };
+
+        // Nothing is placed where it could not stay, seen with its other half.
+        let planned = |at| {
+            let edit = edits.iter().find(|edit| edit.0 == at);
+            edit.map(|edit| edit.1).or_else(|| block_at(at))
+        };
+        let falls = |&(at, state): &(BlockPos, u32)| {
+            let key = tables.state_name(state);
+            key.is_some_and(|key| !support::stays(key, at, tables, tags, &planned))
+        };
+        if edits.iter().any(falls) {
+            return None;
+        }
+        Some(edits)
+    };
+    let looks_around = support::can_judge(tags) && single::looks_for_support(&base_block, tags);
+    let mut edits = if looks_around {
+        let on_a_wall = single::resolve_wall_variant(&base_block, Face::North, tables);
+        let has_wall_form = on_a_wall.is_some_and(|(_, is_wall_variant)| is_wall_variant);
+        single::faces_to_try(request, replacing_clicked, has_wall_form)
+            .into_iter()
+            .find_map(on_face)?
     } else {
-        let state_id = lookup_state(tables, &placed_block, &props)?;
-        let shaped = connect::recompute_placed(target_pos, state_id, tables, tags, &block_at);
-        vec![(target_pos, shaped)]
+        on_face(request.face)?
     };
 
     double::append_replaced_partners(&mut edits, tables, &block_at);
@@ -487,3 +513,5 @@ mod tests;
 mod tests_connect;
 #[cfg(test)]
 mod tests_double;
+#[cfg(test)]
+mod tests_support;

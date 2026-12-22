@@ -44,6 +44,7 @@ fn roll(
         block,
         state: &state,
         tool: tool.map(|(item, _)| (item, &levels)),
+        by_entity: true,
         explosion: None,
         random: &mut random,
         neighbour: &|_| None,
@@ -115,6 +116,7 @@ fn an_explosion_leaves_one_drop_in_as_many_as_its_power() {
                 block,
                 state: &BTreeMap::new(),
                 tool: None,
+                by_entity: true,
                 explosion,
                 random: &mut random,
                 neighbour: &|_| None,
@@ -129,6 +131,29 @@ fn an_explosion_leaves_one_drop_in_as_many_as_its_power() {
     // The official server: 1.31 balls and 0.28 chests in the recording.
     assert!((mean("minecraft:clay", clay, Some(3.0)) - 4.0 / 3.0).abs() < 0.06);
     assert!((mean("minecraft:chest", chest, Some(3.0)) - 1.0 / 3.0).abs() < 0.03);
+}
+
+/// Measured on the official server: a layer of snow that loses its ground
+/// drops nothing, one that a player breaks drops snowballs.
+#[test]
+fn snow_drops_only_when_somebody_breaks_it() {
+    let snow = r#"{"pools":[{"rolls":1,"condition":{"type":"minecraft:entity_properties","entity":"this","predicate":{}},"entries":[{"type":"minecraft:item","name":"minecraft:snowball"}]}]}"#;
+    let tables = LootTables::from_json("minecraft:snow", snow).expect("table");
+    for by_entity in [true, false] {
+        let drops = tables
+            .block("minecraft:snow")
+            .expect("snow")
+            .roll(&mut Context {
+                block: "minecraft:snow",
+                state: &BTreeMap::new(),
+                tool: None,
+                by_entity,
+                explosion: None,
+                random: &mut RandomSource::from_world_seed(1),
+                neighbour: &|_| None,
+            });
+        assert_eq!(!drops.is_empty(), by_entity);
+    }
 }
 
 #[test]
@@ -158,6 +183,7 @@ fn every_vanilla_block_table_loads() {
             block,
             state: &state,
             tool: None,
+            by_entity: true,
             explosion: None,
             random: &mut random,
             neighbour: &|_| None,

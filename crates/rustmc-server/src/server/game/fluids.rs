@@ -819,7 +819,7 @@ impl Game {
             match incoming.kind {
                 FluidKind::Water => {
                     if let Some(old_id) = old_state {
-                        self.drop_block_loot_without_tool(target, old_id);
+                        self.drop_loot_of_fallen_block(target, old_id);
                     }
                 }
                 FluidKind::Lava => {

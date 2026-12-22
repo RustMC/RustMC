@@ -274,6 +274,7 @@ fn compare_all_blocks_by_hand_drops() {
                     block,
                     state: &props,
                     tool: None,
+                    by_entity: true,
                     explosion: None,
                     random: &mut random,
                     neighbour: &|_| None,

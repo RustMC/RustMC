@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Torches, ladders, rails, signs, doors, carpets, lanterns, flowers, crops and other
+  attached blocks fall and drop when what holds them is gone, as on the official server,
+  and cannot be placed where they could not stay. When the clicked side cannot hold them,
+  they take another one. Vines, cactus, sugar cane, bamboo and a few other plants still
+  stay.
+- Snow that loses its ground or is washed away no longer drops snowballs.
+- Doors placed against the side of a block get the same hinge as on the official server.
 - Fences, walls, glass panes, bars, fence gates and stairs take the shape that their
   neighbours give them, as on the official server. Leaves placed by players stay.
 - Monsters that players leave behind go away as on the official server: at once beyond 128 blocks, and by chance after 30 seconds with nobody within 32. One with `PersistenceRequired` stays.

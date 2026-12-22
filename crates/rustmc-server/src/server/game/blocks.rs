@@ -502,6 +502,38 @@ impl Game {
         self.reshaping = false;
     }
 
+    /// Takes away the blocks around `pos` that lost what held them, dropping
+    /// their items. Each removal is a change of its own, so a whole chain
+    /// comes down.
+    pub(super) fn drop_unsupported(&mut self, (x, y, z): (i32, i32, i32)) {
+        const AROUND: [(i32, i32, i32); 6] = [
+            (0, 1, 0),
+            (0, -1, 0),
+            (0, 0, -1),
+            (0, 0, 1),
+            (-1, 0, 0),
+            (1, 0, 0),
+        ];
+        for (dx, dy, dz) in AROUND {
+            let at = (x + dx, y + dy, z + dz);
+            let Some(state) = self.store.block(at.0, at.1, at.2) else {
+                continue;
+            };
+            let tables = &self.source.tables;
+            let block_at = |p: (i32, i32, i32)| self.store.block(p.0, p.1, p.2);
+            let falls = tables.state_name(state).is_some_and(|key| {
+                !placement::support::stays(key, at, tables, &self.block_tags, &block_at)
+            });
+            if !falls {
+                continue;
+            }
+            let left = placement::clear_state_for(at, tables, block_at);
+            if self.set_block(at, left) {
+                self.drop_loot_of_fallen_block(at, state);
+            }
+        }
+    }
+
     /// Changes one block: the journal, the store and every viewer. An edit
     /// the journal does not take is refused, so nobody is shown a change
     /// that a crash would lose, and so is one that would destroy stacks
@@ -548,3 +580,5 @@ impl Game {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_support;

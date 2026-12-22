@@ -215,7 +215,7 @@ impl Game {
         let (loot_pos, loot_state) =
             placement::loot_source(pos, state, partner, &self.source.tables);
         let odds = (loot_pos == pos).then_some(power);
-        let loot = self.block_loot(loot_pos, loot_state, None, odds);
+        let loot = self.block_loot(loot_pos, loot_state, None, odds, true);
         if !self.set_block(pos, self.source.tables.air_state()) {
             return;
         }

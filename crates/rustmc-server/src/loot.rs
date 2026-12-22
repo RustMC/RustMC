@@ -180,6 +180,9 @@ pub struct Context<'a> {
     pub state: &'a BTreeMap<String, String>,
     /// The tool's item name and enchantment levels; `None` for an empty hand.
     pub tool: Option<(&'a str, &'a BTreeMap<String, u8>)>,
+    /// Whether a player or mob broke the block, itself or with an explosion,
+    /// and it did not just fall or wash away.
+    pub by_entity: bool,
     /// The power of the explosion that broke the block, if one did.
     pub explosion: Option<f32>,
     pub random: &'a mut RandomSource,
@@ -206,7 +209,7 @@ impl Condition {
     fn test(&self, context: &mut Context<'_>) -> bool {
         match self {
             Self::SurvivesExplosion => context.survives_explosion(),
-            Self::EntityPresent => true,
+            Self::EntityPresent => context.by_entity,
             Self::MatchBlock { block, state } => {
                 block == context.block
                     && state
