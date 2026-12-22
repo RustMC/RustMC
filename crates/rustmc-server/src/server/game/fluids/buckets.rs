@@ -186,7 +186,7 @@ impl Game {
                     && kind == FluidKind::Water
                     && let Some(old_id) = self.store.block(target.0, target.1, target.2)
                 {
-                    self.drop_block_loot_without_tool(target, old_id);
+                    self.drop_loot_of_fallen_block(target, old_id);
                 }
                 self.set_block(target, state_id)
             } else {

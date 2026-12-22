@@ -10,9 +10,8 @@
 //! `pitcher_plant`, `small_dripleaf`), clearing the other half when overwriting
 //! a replaceable two-high plant, partner removal on break, and selecting the
 //! loot-bearing half so Survival drops once.
-//! TODO: redstone powering of doors, sleeping in beds, and popping a door or
-//! plant off when the block below is removed. Opening doors is in
-//! `server::game::use_block`.
+//! TODO: redstone powering of doors and sleeping in beds. Opening doors is in
+//! `server::game::use_block`, and what a door or plant stands on in `support`.
 //!
 //! Sources: measured against the official 26.3 server (docs/PROVENANCE.md,
 //! block placement); official 26.3 `reports/blocks.json`, block tags, and
@@ -97,7 +96,7 @@ pub(super) fn plan_two_part(
                 return None;
             }
             let facing = horizontal_from_yaw(request.yaw);
-            let hinge = door_hinge(facing, target_pos, request.cursor, tables, tags, block_at);
+            let hinge = door_hinge(facing, target_pos, request, tables, tags, block_at);
             props.insert("facing".to_owned(), facing.as_str().to_owned());
             props.insert("hinge".to_owned(), hinge.to_owned());
             props.insert("half".to_owned(), "lower".to_owned());
@@ -159,7 +158,7 @@ pub(super) fn plan_two_part(
 fn door_hinge(
     facing: Face,
     pos: BlockPos,
-    cursor: [f32; 3],
+    request: &PlacementRequest<'_>,
     tables: &RegistryTables,
     tags: &BlockTags,
     block_at: &impl Fn(BlockPos) -> Option<u32>,
@@ -188,9 +187,14 @@ fn door_hinge(
     if (door_right && !door_left) || blocks_left > blocks_right {
         return "left";
     }
-    // How far right of the middle the click was, seen by the player.
+    // How far right of the middle of the door's cell the click was, seen by
+    // the player. The cursor counts from the clicked block, which is another
+    // one unless that was replaced.
     let (x, _, z) = right.offset();
-    let aside = (cursor[0] - 0.5) * x as f32 + (cursor[2] - 0.5) * z as f32;
+    let (clicked, cursor) = (request.clicked_pos, request.cursor);
+    let along_x = (clicked.0 - pos.0) as f32 + cursor[0] - 0.5;
+    let along_z = (clicked.2 - pos.2) as f32 + cursor[2] - 0.5;
+    let aside = along_x * x as f32 + along_z * z as f32;
     if aside > 0.0 { "right" } else { "left" }
 }
 

@@ -53,6 +53,7 @@ page of its own in `docs/provenance`, so that changes do not collide.
 | **Players and mobs** | |
 | [Visible players](provenance/visible-players.md) | Visible players: sneak, swing, equipment and skin layers |
 | [Whitelist and bans](provenance/whitelist-and-bans.md) | Whitelist and player bans |
+| [Block support](provenance/block-support.md) | What holds torches, rails, signs, doors, carpets and plants, and what falls without it |
 | [Harmful blocks and fluids](provenance/harmful-blocks.md) | Lava, fire, drowning, suffocation, magma, cactus and campfires |
 | [Hunger, eating and experience](provenance/hunger-and-experience.md) | Survival hunger, healing and starving; Eating and drinking; Experience orbs and `Set Experience` |
 | [Animals and monsters](provenance/animals-and-monsters.md) | Cow animal behavior and protocol packets; Pig, sheep, and chicken packets and behavior; Hostile monsters, equipment, motion, and explosions |

@@ -247,6 +247,8 @@ impl BlockTags {
                 "minecraft:causes_suffocation",
                 &[
                     "minecraft:stone",
+                    "minecraft:dirt",
+                    "minecraft:grass_block",
                     "minecraft:glass",
                     "minecraft:oak_leaves",
                     "minecraft:oak_slab",

@@ -243,28 +243,29 @@ impl Game {
                     stack.components().enchantments().clone(),
                 )
             });
-        self.drop_block_loot_with_tool(pos, state, tool);
+        for (item, count) in self.block_loot(pos, state, tool.as_ref(), None, true) {
+            self.spawn_loot(&item, count, pos);
+        }
     }
 
-    /// Rolls the loot of a block washed away or broken without a tool and drops it.
-    pub(super) fn drop_block_loot_without_tool(&mut self, pos: (i32, i32, i32), state: u32) {
-        self.drop_block_loot_with_tool(pos, state, None);
-    }
-
-    fn drop_block_loot_with_tool(&mut self, pos: (i32, i32, i32), state: u32, tool: Option<Tool>) {
-        for (item, count) in self.block_loot(pos, state, tool.as_ref(), None) {
+    /// Rolls the loot of a block that nobody broke, as it was washed away or
+    /// lost what held it, and drops it. Snow, for one, drops nothing then.
+    pub(super) fn drop_loot_of_fallen_block(&mut self, pos: (i32, i32, i32), state: u32) {
+        for (item, count) in self.block_loot(pos, state, None, None, false) {
             self.spawn_loot(&item, count, pos);
         }
     }
 
     /// Rolls what the block at `pos` drops, broken with `tool` or by an
-    /// explosion of the power `explosion`.
+    /// explosion of the power `explosion`. `by_entity` tells whether anybody
+    /// broke it at all.
     pub(super) fn block_loot(
         &mut self,
         pos: (i32, i32, i32),
         state: u32,
         tool: Option<&Tool>,
         explosion: Option<f32>,
+        by_entity: bool,
     ) -> Vec<(String, u32)> {
         let (Some(loot), Some(key)) = (&self.loot, self.source.tables.state_name(state)) else {
             return Vec::new();
@@ -282,6 +283,7 @@ impl Game {
             block: &block,
             state: &properties,
             tool: tool.map(|(item, levels)| (item.as_str(), levels)),
+            by_entity,
             explosion,
             random: &mut self.random,
             neighbour: &neighbour,

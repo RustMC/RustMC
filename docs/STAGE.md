@@ -11,7 +11,7 @@ next version" are in the development branch but in no release yet.
 | 1 | Join, build and play together | Done |
 | 2 | Vanilla-style terrain | Done, without structures |
 | 3 | Inventory, health and saving | Done |
-| 4 | Doors, chests, stairs, water and lava | **In progress**: water, lava and falling blocks in the next version; connected stairs, fences and walls are missing |
+| 4 | Doors, chests, stairs, water and lava | **In progress**: water, lava, falling blocks, connected fences and walls, and blocks that fall without support in the next version; redstone is missing |
 | 5 | Crafting, furnaces, tools and hunger | **In progress**: crafting and furnaces done; tools, hunger and experience in the next version |
 | 6 | Animals, then monsters and fighting | Started: four animals and four monsters in the next version |
 | 7 | Villages and other structures | Planned |
@@ -40,7 +40,8 @@ next version" are in the development branch but in no release yet.
 - [x] Creative inventory
 - [x] Stairs, logs, slabs, doors and beds placed the way you face and click
 - [x] Doors, trapdoors, gates, levers and buttons
-- [ ] Fences, walls, panes and stair corners that connect
+- [x] Fences, walls, panes and stair corners that connect (in the next version)
+- [x] Torches, rails, signs, doors, carpets and flowers that fall when what holds them is gone (in the next version; vines, cactus, sugar cane and bamboo still stay)
 - [x] Chests that join to double chests (in the next version)
 - [x] Chests, barrels, the crafting table and furnaces, saved in official chunks
 - [x] Water and lava flowing, sand and gravel falling (in the next version)
