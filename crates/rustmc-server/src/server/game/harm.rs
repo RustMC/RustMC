@@ -33,7 +33,7 @@ use std::sync::Arc;
 
 mod freeze;
 
-pub use freeze::Pace;
+pub use freeze::WalkingSpeed;
 
 use super::Game;
 use super::combat::{damage_after_armor, worn_armor_stats};
@@ -532,10 +532,10 @@ impl Game {
                 let cold = player.health.tick_freezing(&at, &player.inventory, tick);
                 harmed.hits.extend(cold.filter(|_| vulnerable));
             }
-            let pace = Pace::of(player, at.over_block);
-            if pace != player.pace {
-                player.pace = pace;
-                if let Some(packet) = pace.packet(player.entity_id, &self.ids) {
+            let speed = WalkingSpeed::of(player, at.over_block);
+            if speed != player.walking_speed {
+                player.walking_speed = speed;
+                if let Some(packet) = speed.packet(player.entity_id, &self.ids) {
                     player.handle.send(Outgoing::Packet(packet));
                 }
             }

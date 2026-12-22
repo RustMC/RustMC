@@ -21,7 +21,7 @@ use std::sync::Arc;
 
 use super::Game;
 use super::chat::system_message;
-use super::harm::{Body, Hazard, Pace};
+use super::harm::{Body, Hazard, WalkingSpeed};
 use crate::chunk_adapter::OVERWORLD_MIN_Y as MIN_Y;
 use crate::java_packets::play::clientbound;
 use crate::java_wire::{put_nbt_text, put_varint, read_varint};
@@ -352,7 +352,7 @@ impl Game {
         // Official 26.3 forgets the sneaking key until the client reports it.
         player.sneaking = false;
         player.pose = super::appearance::POSE_STANDING;
-        player.pace = Pace::default();
+        player.walking_speed = WalkingSpeed::default();
         let Ok(packet) = respawn(player.game_mode, sea_level, &self.manifest) else {
             return;
         };

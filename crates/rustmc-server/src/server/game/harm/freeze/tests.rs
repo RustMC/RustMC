@@ -110,7 +110,7 @@ fn hex(text: &str) -> Vec<u8> {
 
 #[test]
 fn the_speed_packet_equals_captured_ones() {
-    let packet = |frozen, sprinting| Pace { frozen, sprinting }.speed_packet(1, 26).body;
+    let packet = |frozen, sprinting| WalkingSpeed { frozen, sprinting }.speed_packet(1, 26).body;
     let snow = "156d696e6563726166743a706f776465725f736e6f77";
     let start = "01011a3fb99999a0000000";
     // Official 26.3: the first ticks, and the packet after thawing.

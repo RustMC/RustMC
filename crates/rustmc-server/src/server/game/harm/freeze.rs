@@ -90,13 +90,13 @@ impl Health {
 
 /// What makes a player walk slower or faster than usual.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Pace {
+pub struct WalkingSpeed {
     /// How frozen the player is, or 0 where that does not slow them down.
     frozen: i32,
     sprinting: bool,
 }
 
-impl Pace {
+impl WalkingSpeed {
     pub fn of(player: &Player, over_block: bool) -> Self {
         Self {
             frozen: if over_block { player.health.frozen } else { 0 },
