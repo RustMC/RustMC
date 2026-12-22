@@ -1,12 +1,11 @@
-//! Entity files: the items on the ground of a chunk.
+//! Entity files: what lies, walks and flies in a chunk.
 //!
-//! Why: what players drop has to be there after a restart, and a world has to
-//! open on the official server with the same items lying in it.
-//! Done: reading and writing items in `entities/r.X.Z.mca` with all their
-//! tags; every other entity in such a file, and an item RustMC cannot read, is
-//! written back unchanged.
-//! TODO: animals and monsters, experience orbs, arrows and falling blocks, which
-//! are not kept in these files yet (#240).
+//! Why: what players drop and breed has to be there after a restart, and a world
+//! has to open on the official server with the same items and animals in it.
+//! Done: reading and writing `entities/r.X.Z.mca`; items with all their tags
+//! (animals and monsters: `mobs`). An entity RustMC cannot read is written back
+//! unchanged.
+//! TODO: experience orbs, arrows and falling blocks.
 //!
 //! Sources: the files the official 26.3 server wrote for thrown, summoned and
 //! unmoving items (docs/provenance/saved-files.md).
@@ -24,8 +23,8 @@ use super::world_files::{StorageError, WorldFiles};
 use crate::item::ItemStack;
 
 const ITEM: &str = "minecraft:item";
-/// Blocks per tick no item reaches. More is damage in the file and would
-/// carry the item out of the world.
+/// Blocks per tick no entity reaches. More is damage in the file and would
+/// carry it out of the world.
 const FASTEST: f64 = 10.0;
 
 /// The tag with the health of an entity.
@@ -48,9 +47,63 @@ fn new_item_tags() -> BTreeMap<String, Tag> {
     tags.map(|(name, tag)| (name.to_owned(), tag)).into()
 }
 
-/// Whether an entity is an item on the ground.
-pub fn is_item(entity: &Tag) -> bool {
-    entity.get("id").and_then(Tag::as_str) == Some(ITEM)
+/// The name of an entity's kind.
+pub(super) fn entity_id(entity: &Tag) -> Option<&str> {
+    entity.get("id")?.as_str()
+}
+
+/// Where an entity is and how it moves, with the number that tells it apart.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Placed {
+    pub uuid: [u8; 16],
+    pub position: [f64; 3],
+    pub velocity: [f64; 3],
+    pub on_ground: bool,
+}
+
+impl Placed {
+    /// Adds what it says to the tags of an entity.
+    pub(super) fn write(&self, tags: &mut BTreeMap<String, Tag>) {
+        let vector = |values: [f64; 3]| Tag::List(values.map(Tag::Double).to_vec());
+        let uuid = self.uuid.as_chunks::<4>().0;
+        tags.extend(
+            [
+                (
+                    "UUID",
+                    Tag::IntArray(uuid.iter().map(|part| i32::from_be_bytes(*part)).collect()),
+                ),
+                ("Pos", vector(self.position)),
+                ("Motion", vector(self.velocity)),
+                ("OnGround", Tag::Byte(i8::from(self.on_ground))),
+            ]
+            .map(|(name, tag)| (name.to_owned(), tag)),
+        );
+    }
+
+    /// Reads it from an entity, unless that is not in `chunk`.
+    pub(super) fn read(tag: &Tag, chunk: (i32, i32)) -> Option<Self> {
+        let vector = |name| -> Option<[f64; 3]> {
+            let values = tag.get(name)?.as_list()?.iter().map(|value| match value {
+                Tag::Double(value) if value.is_finite() => Some(*value),
+                _ => None,
+            });
+            values.collect::<Option<Vec<_>>>()?.try_into().ok()
+        };
+        let Some(Tag::IntArray(parts)) = tag.get("UUID") else {
+            return None;
+        };
+        let parts: [i32; 4] = parts.as_slice().try_into().ok()?;
+        let position = vector("Pos")?;
+        let inside = position.iter().all(|at| at.abs() <= MAX_SAVED_COORDINATE)
+            && chunk_of(position) == chunk;
+        inside.then_some(Self {
+            uuid: parts.map(i32::to_be_bytes).as_flattened().try_into().ok()?,
+            position,
+            velocity: vector("Motion")?
+                .map(|speed| if speed.abs() <= FASTEST { speed } else { 0.0 }),
+            on_ground: tag.get("OnGround").and_then(Tag::as_i32) == Some(1),
+        })
+    }
 }
 
 /// An item on the ground as its file has it.
@@ -104,20 +157,18 @@ impl GroundItem {
 
     /// The entity as it stands in a file.
     pub fn tag(&self) -> Tag {
-        let vector = |values: [f64; 3]| Tag::List(values.map(Tag::Double).to_vec());
-        let uuid = self.uuid.as_chunks::<4>().0;
         let mut tags = self.other.clone();
+        let placed = Placed {
+            uuid: self.uuid,
+            position: self.position,
+            velocity: self.velocity,
+            on_ground: self.on_ground,
+        };
+        placed.write(&mut tags);
         tags.extend(
             [
                 ("id", Tag::String(ITEM.to_owned())),
-                (
-                    "UUID",
-                    Tag::IntArray(uuid.iter().map(|part| i32::from_be_bytes(*part)).collect()),
-                ),
                 ("Item", stack_tag(&self.stack)),
-                ("Pos", vector(self.position)),
-                ("Motion", vector(self.velocity)),
-                ("OnGround", Tag::Byte(i8::from(self.on_ground))),
                 ("Age", Tag::Short(self.age)),
                 ("PickupDelay", Tag::Short(self.pickup_delay)),
             ]
@@ -135,38 +186,21 @@ impl GroundItem {
         let Tag::Compound(tags) = tag else {
             return None;
         };
-        if !is_item(tag) {
+        if entity_id(tag) != Some(ITEM) {
             return None;
         }
-        let vector = |name| -> Option<[f64; 3]> {
-            let values = tag.get(name)?.as_list()?.iter().map(|value| match value {
-                Tag::Double(value) if value.is_finite() => Some(*value),
-                _ => None,
-            });
-            values.collect::<Option<Vec<_>>>()?.try_into().ok()
-        };
         let short = |name| match tag.get(name) {
             Some(Tag::Short(value)) => Some(*value),
             None => Some(0),
             Some(_) => None,
         };
-        let Some(Tag::IntArray(parts)) = tag.get("UUID") else {
-            return None;
-        };
-        let parts: [i32; 4] = parts.as_slice().try_into().ok()?;
-        let position = vector("Pos")?;
-        let inside = position.iter().all(|at| at.abs() <= MAX_SAVED_COORDINATE)
-            && chunk_of(position) == chunk;
-        if !inside {
-            return None;
-        }
+        let placed = Placed::read(tag, chunk)?;
         let item = Self {
-            uuid: parts.map(i32::to_be_bytes).as_flattened().try_into().ok()?,
+            uuid: placed.uuid,
             stack: read_stack(tag.get("Item")?, max_stack).ok()?,
-            position,
-            velocity: vector("Motion")?
-                .map(|speed| if speed.abs() <= FASTEST { speed } else { 0.0 }),
-            on_ground: tag.get("OnGround").and_then(Tag::as_i32) == Some(1),
+            position: placed.position,
+            velocity: placed.velocity,
+            on_ground: placed.on_ground,
             age: short("Age")?,
             pickup_delay: short("PickupDelay")?,
             other: tags.clone(),
@@ -212,10 +246,10 @@ impl WorldFiles {
         }
     }
 
-    /// Writes the items of chunks into the entity files, in the place of
+    /// Writes the entities of chunks into the entity files, in the place of
     /// those the files have. `is_readable` says which saved entities they
     /// replace; the others stay.
-    pub fn save_ground_items(
+    pub fn save_entities(
         &self,
         chunks: BTreeMap<(i32, i32), Vec<Tag>>,
         is_readable: impl Fn(&Tag, (i32, i32)) -> bool,

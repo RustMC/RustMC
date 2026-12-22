@@ -61,7 +61,7 @@ fn player(id: u8, health: f32) -> Edit {
 }
 
 fn item(id: u8, saved_in: Option<(i32, i32)>, count: Option<i32>) -> Edit {
-    Edit::Item {
+    Edit::Entity {
         uuid: [id; UUID_BYTES],
         chunk: (-3, 4),
         saved_in,

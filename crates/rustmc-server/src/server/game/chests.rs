@@ -272,14 +272,14 @@ impl Game {
             if self.replay_furnace_edit(edit)? {
                 continue;
             }
-            if let Edit::Item {
+            if let Edit::Entity {
                 uuid,
                 chunk,
                 saved_in,
                 tag,
             } = edit
             {
-                self.replay_item(uuid, *chunk, *saved_in, tag.as_ref());
+                self.replay_entity(uuid, *chunk, *saved_in, tag.as_ref());
                 continue;
             }
             let Some(pos) = edit.pos() else {
@@ -305,7 +305,7 @@ impl Game {
                     self.containers.blocks.remove(pos);
                     self.store.mark_dirty(pos.0, pos.2);
                 }
-                Edit::Block(_) | Edit::Player { .. } | Edit::Item { .. } => {}
+                Edit::Block(_) | Edit::Player { .. } | Edit::Entity { .. } => {}
             }
         }
         Ok(())

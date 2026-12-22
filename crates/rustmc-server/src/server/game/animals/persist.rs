@@ -1,198 +1,187 @@
-//! Atomic persistence of passive animals across server restarts.
+//! Animals between the world and its files.
 //!
 //! Why: players who breed herds of cows, pigs, sheep, and chickens expect
 //! their farms to survive server restarts instead of vanishing.
-//! Done: serializing live passive animals (species, UUID, position, angles,
-//! health, age, breeding cooldown, sheep wool color & sheared state) to
-//! `<world_dir>/animals.json` with atomic replacement and reloading on startup.
-//! TODO: vanilla `entities/r.X.Z.mca` region NBT export.
+//! Done: what each kind adds to the tags all mobs have; animals of the
+//! `animals.json` of earlier versions move into the entity files once.
+//! TODO: the look of cows, pigs and chickens from warm and cold places is kept
+//! but not shown.
 //!
-//! Sources: `crate::storage::region_file::replace_atomically` for crash-safe
-//! writes; UUID formatting via `crate::net::identity::uuid_text`.
+//! Sources: the files the official 26.3 server wrote (docs/provenance/saved-files.md).
 
-use std::path::{Path, PathBuf};
+use std::collections::BTreeMap;
+use std::path::Path;
 
-use serde_json::{Value, json};
+use serde_json::Value;
 
-use super::{Animal, AnimalKind};
-use crate::net::identity::uuid_text;
-use crate::storage::region_file::replace_atomically;
+use super::{Animal, AnimalKind, BABY_AGE_TICKS};
+use crate::server::game::Game;
+use crate::server::game::entity_files::{ChunkPos, Kept};
+use crate::server::log;
+use crate::server::world::view::chunk_of;
+use crate::storage::mobs::SavedMob;
+use crate::storage::nbt::Tag;
 
-/// Filename stored inside `world_dir`.
-const ANIMALS_FILE: &str = "animals.json";
+/// Where earlier versions kept animals, in the world's folder.
+const OLD_FILE: &str = "animals.json";
+/// The name it gets when its animals are in the entity files.
+const OLD_FILE_DONE: &str = "animals.json.old";
 
-/// Saved snapshot of one passive animal.
-#[derive(Debug, Clone, PartialEq)]
-pub struct SavedAnimal {
-    pub kind: AnimalKind,
-    pub uuid: [u8; 16],
-    pub position: [f64; 3],
-    pub yaw: f32,
-    pub pitch: f32,
-    pub health: f32,
-    pub age: i32,
-    pub breed_cooldown: u32,
-    pub wool_color: u8,
-    pub sheared: bool,
-}
+/// Young if negative, and else how long until it can breed again.
+const AGE: &str = "Age";
+const IN_LOVE: &str = "InLove";
+const COLOR: &str = "Color";
+const SHEARED: &str = "Sheared";
+const EGG_TIME: &str = "EggLayTime";
 
-pub fn animals_path(world_dir: &Path) -> PathBuf {
-    world_dir.join(ANIMALS_FILE)
-}
+/// Wool colors there are.
+const COLORS: i32 = 16;
 
-/// Atomically writes all living animals to `<world_dir>/animals.json`.
-pub fn save_animals<'a>(
-    world_dir: &Path,
-    animals: impl IntoIterator<Item = &'a Animal>,
-) -> Result<(), String> {
-    let list: Vec<Value> = animals
-        .into_iter()
-        .filter(|a| a.is_alive())
-        .map(|a| {
-            json!({
-                "kind": a.kind.entity_id_name(),
-                "uuid": uuid_text(&a.uuid),
-                "x": a.position[0],
-                "y": a.position[1],
-                "z": a.position[2],
-                "yaw": a.yaw,
-                "pitch": a.pitch,
-                "health": a.health,
-                "age": a.age,
-                "breed_cooldown": a.breed_cooldown,
-                "wool_color": a.wool_color,
-                "sheared": a.sheared,
-            })
-        })
-        .collect();
-    let path = animals_path(world_dir);
-    if list.is_empty() && !path.exists() {
-        return Ok(());
+impl Kept for Animal {
+    fn uuid(&self) -> [u8; 16] {
+        self.uuid
     }
-    let text = serde_json::to_string_pretty(&list).map_err(|e| e.to_string())?;
-    replace_atomically(&path, &[text.as_bytes()]).map_err(|e| e.to_string())
+
+    fn position(&self) -> [f64; 3] {
+        self.position
+    }
+
+    fn saved_in(&mut self) -> &mut Option<ChunkPos> {
+        &mut self.saved_in
+    }
+
+    fn tag(&self) -> Option<Tag> {
+        if !self.is_alive() {
+            return None;
+        }
+        let ticks = |ticks: u32| i32::try_from(ticks).unwrap_or(i32::MAX);
+        let mut mob = SavedMob::new(
+            self.kind.entity_id_name(),
+            self.uuid,
+            self.position,
+            self.yaw,
+            self.health,
+        );
+        mob.placed.velocity = self.velocity;
+        mob.placed.on_ground = self.on_ground;
+        mob.pitch = self.pitch;
+        mob.other.extend(self.other.clone());
+        let mut set = |name: &str, tag| mob.other.insert(name.to_owned(), tag);
+        let age = if self.is_baby() {
+            self.age
+        } else {
+            ticks(self.breed_cooldown)
+        };
+        set(AGE, Tag::Int(age));
+        set(IN_LOVE, Tag::Int(ticks(self.in_love_ticks)));
+        match self.kind {
+            AnimalKind::Sheep => {
+                set(COLOR, Tag::Byte(self.wool_color as i8));
+                set(SHEARED, Tag::Byte(i8::from(self.sheared)));
+            }
+            AnimalKind::Chicken => {
+                set(EGG_TIME, Tag::Int(ticks(self.egg_ticks)));
+            }
+            AnimalKind::Cow | AnimalKind::Pig => {}
+        }
+        Some(mob.tag())
+    }
 }
 
-/// Loads saved passive animals from `<world_dir>/animals.json`; a missing file
-/// returns an empty vector.
-pub fn load_animals(world_dir: &Path) -> Result<Vec<SavedAnimal>, String> {
-    let path = animals_path(world_dir);
-    let text = match std::fs::read_to_string(&path) {
-        Ok(t) => t,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(e) => return Err(e.to_string()),
-    };
-    if text.trim().is_empty() {
-        return Ok(Vec::new());
+impl Animal {
+    /// Takes over what the tags of its kind say.
+    pub(super) fn read_tags(&mut self, tags: BTreeMap<String, Tag>) {
+        let number = |name| tags.get(name).and_then(Tag::as_i32);
+        let ticks = |name| number(name).and_then(|ticks| u32::try_from(ticks).ok());
+        self.age = number(AGE).unwrap_or(0).clamp(BABY_AGE_TICKS, 0);
+        self.breed_cooldown = ticks(AGE).unwrap_or(0);
+        self.in_love_ticks = ticks(IN_LOVE).unwrap_or(0);
+        self.wool_color = number(COLOR)
+            .filter(|color| (0..COLORS).contains(color))
+            .unwrap_or(0) as u8;
+        self.sheared = number(SHEARED) == Some(1);
+        if let Some(ticks) = ticks(EGG_TIME) {
+            self.egg_ticks = ticks;
+        }
+        self.other = tags;
     }
-    let root: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
-    let Some(entries) = root.as_array() else {
-        return Err("animals.json is not a JSON array".to_owned());
-    };
-    let mut out = Vec::with_capacity(entries.len());
-    for entry in entries {
-        let Some(kind) = entry
-            .get("kind")
-            .and_then(Value::as_str)
-            .and_then(AnimalKind::parse)
-        else {
-            continue;
-        };
-        let Some(uuid) = entry
-            .get("uuid")
-            .and_then(Value::as_str)
-            .and_then(parse_uuid)
-        else {
-            continue;
-        };
-        let (Some(x), Some(y), Some(z)) = (
-            entry.get("x").and_then(Value::as_f64),
-            entry.get("y").and_then(Value::as_f64),
-            entry.get("z").and_then(Value::as_f64),
-        ) else {
-            continue;
-        };
-        let yaw = entry.get("yaw").and_then(Value::as_f64).unwrap_or(0.0) as f32;
-        let pitch = entry.get("pitch").and_then(Value::as_f64).unwrap_or(0.0) as f32;
-        let health = entry
-            .get("health")
-            .and_then(Value::as_f64)
-            .map_or(kind.max_health(), |v| v as f32)
-            .clamp(0.5, kind.max_health());
-        let age = entry
-            .get("age")
-            .and_then(Value::as_i64)
-            .unwrap_or(0)
-            .clamp(super::BABY_AGE_TICKS as i64, 0) as i32;
-        let breed_cooldown = entry
-            .get("breed_cooldown")
-            .and_then(Value::as_u64)
-            .unwrap_or(0) as u32;
-        let wool_color = entry
-            .get("wool_color")
-            .and_then(Value::as_u64)
-            .unwrap_or(0)
-            .min(15) as u8;
-        let sheared = entry
-            .get("sheared")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        out.push(SavedAnimal {
-            kind,
-            uuid,
-            position: [x, y, z],
-            yaw,
-            pitch,
-            health,
-            age,
-            breed_cooldown,
-            wool_color,
-            sheared,
+}
+
+impl Game {
+    /// Moves the animals of an earlier version into the entity files. If that
+    /// fails they stay where they are for the next start.
+    pub(in crate::server::game) fn adopt_old_animals(&mut self) {
+        let path = self.source.files.folder().join(OLD_FILE);
+        let moved = read_old_animals(&path).and_then(|animals| {
+            let Some(animals) = animals else {
+                return Ok(0);
+            };
+            let count = animals.len();
+            let mut chunks: BTreeMap<ChunkPos, Vec<Tag>> = BTreeMap::new();
+            for animal in &animals {
+                let [x, _, z] = animal.placed.position;
+                chunks.entry(chunk_of(x, z)).or_default().push(animal.tag());
+            }
+            // A start that was cut short may have written them already.
+            let is_written = |tag: &Tag, chunk| {
+                SavedMob::read(tag, chunk).is_some_and(|saved| {
+                    let uuid = saved.placed.uuid;
+                    animals.iter().any(|animal| animal.placed.uuid == uuid)
+                })
+            };
+            let files = &self.source.files;
+            files
+                .save_entities(chunks, is_written, 0)
+                .map_err(|error| error.to_string())?;
+            std::fs::rename(&path, path.with_file_name(OLD_FILE_DONE))
+                .map_err(|error| error.to_string())?;
+            Ok(count)
         });
+        match moved {
+            Ok(0) => {}
+            Ok(count) => log::event("old_animals_moved", &[("count", &count)]),
+            Err(error) => log::event("old_animals_failed", &[("error", &error)]),
+        }
     }
-    Ok(out)
+}
+
+/// The animals of an earlier version; none if there is no such file.
+fn read_old_animals(path: &Path) -> Result<Option<Vec<SavedMob>>, String> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.to_string()),
+    };
+    let entries: Vec<Value> = serde_json::from_str(&text).map_err(|error| error.to_string())?;
+    Ok(Some(entries.iter().filter_map(read_old_animal).collect()))
+}
+
+fn read_old_animal(entry: &Value) -> Option<SavedMob> {
+    let number = |name| entry.get(name).and_then(Value::as_f64);
+    let whole = |name| entry.get(name).and_then(Value::as_i64).unwrap_or(0) as i32;
+    let kind = AnimalKind::parse(entry.get("kind")?.as_str()?)?;
+    let uuid = parse_uuid(entry.get("uuid")?.as_str()?)?;
+    let position = [number("x")?, number("y")?, number("z")?];
+    let yaw = number("yaw").unwrap_or(0.0) as f32;
+    let health = number("health").map_or(kind.max_health(), |health| health as f32);
+    let mut animal = SavedMob::new(kind.entity_id_name(), uuid, position, yaw, health);
+    let mut set = |name: &str, tag| animal.other.insert(name.to_owned(), tag);
+    let age = whole("age");
+    let cooldown = whole("breed_cooldown");
+    set(AGE, Tag::Int(if age < 0 { age } else { cooldown }));
+    if kind == AnimalKind::Sheep {
+        let sheared = entry.get("sheared").and_then(Value::as_bool);
+        set(COLOR, Tag::Byte(whole("wool_color") as i8));
+        set(SHEARED, Tag::Byte(i8::from(sheared == Some(true))));
+    }
+    Some(animal)
 }
 
 fn parse_uuid(text: &str) -> Option<[u8; 16]> {
-    let hex: String = text.chars().filter(|c| *c != '-').collect();
-    if hex.len() != 32 {
-        return None;
-    }
-    let mut out = [0u8; 16];
-    for (i, slot) in out.iter_mut().enumerate() {
-        *slot = u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).ok()?;
-    }
-    Some(out)
+    let hex = text.replace('-', "");
+    let number = u128::from_str_radix(&hex, 16).ok()?;
+    (hex.len() == 32).then_some(number.to_be_bytes())
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::time::{SystemTime, UNIX_EPOCH};
-
-    #[test]
-    fn animals_save_and_load_roundtrip_all_fields() {
-        let mut dir = std::env::temp_dir();
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos());
-        dir.push(format!(
-            "rustmc-animals-persist-{}-{nanos}",
-            std::process::id()
-        ));
-        std::fs::create_dir_all(&dir).expect("dir");
-
-        let sheep =
-            Animal::new_for_test(AnimalKind::Sheep, 5, [12.5, 64.0, -3.25], -1200, 14, true);
-        save_animals(&dir, [&sheep]).expect("save");
-        let loaded = load_animals(&dir).expect("load");
-        assert_eq!(loaded.len(), 1);
-        assert_eq!(loaded[0].kind, AnimalKind::Sheep);
-        assert_eq!(loaded[0].position, [12.5, 64.0, -3.25]);
-        assert_eq!(loaded[0].age, -1200);
-        assert_eq!(loaded[0].wool_color, 14);
-        assert!(loaded[0].sheared);
-
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-}
+mod tests;

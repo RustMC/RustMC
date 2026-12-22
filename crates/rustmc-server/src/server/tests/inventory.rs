@@ -452,11 +452,9 @@ fn an_item_that_moved_or_vanished_before_a_crash_is_not_doubled() {
     let (moved, vanished, stayed) = (item(1, 15.5), item(2, 4.5), item(3, 5.5));
     let saved = [&moved, &vanished, &stayed].map(GroundItem::tag).to_vec();
     let chunks = std::collections::BTreeMap::from([((0, 0), saved)]);
-    files
-        .save_ground_items(chunks, |_, _| false, 0)
-        .expect("save");
+    files.save_entities(chunks, |_, _| false, 0).expect("save");
     let (mut journal, _) = Journal::open(&files.journal_directory()).expect("journal");
-    let record = |uuid, chunk, tag| Edit::Item {
+    let record = |uuid, chunk, tag| Edit::Entity {
         uuid,
         chunk,
         saved_in: Some((0, 0)),

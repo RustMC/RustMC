@@ -150,7 +150,7 @@ fn a_save_replaces_items_and_keeps_every_other_entity() {
     let files = WorldFiles::new(&dir.0);
     let save = |items: Vec<Tag>| {
         let chunks = BTreeMap::from([(CHUNK, items)]);
-        files.save_ground_items(chunks, is_readable, 1)
+        files.save_entities(chunks, is_readable, 1)
     };
     assert_eq!(files.load_entities(CHUNK).expect("load"), None);
     save(Vec::new()).expect("nothing to write");
@@ -187,9 +187,7 @@ fn a_damaged_chunk_is_an_error_and_the_next_save_replaces_it() {
         Err(StorageError::Malformed(..))
     ));
     let chunks = BTreeMap::from([(CHUNK, vec![official()])]);
-    files
-        .save_ground_items(chunks, is_readable, 1)
-        .expect("save");
+    files.save_entities(chunks, is_readable, 1).expect("save");
     let expected = Some(vec![official()]);
     assert_eq!(files.load_entities(CHUNK).expect("load"), expected);
 }
