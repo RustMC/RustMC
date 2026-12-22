@@ -192,13 +192,21 @@ impl ChunkWorkers {
         }
     }
 
-    /// A column near the origin to spawn in, where the terrain has to be
-    /// looked at to know.
+    /// The chunk players spawned in with RustMC 0.3 and earlier.
     pub fn spawn_chunk(&self) -> Option<(i32, i32)> {
         match self {
             #[cfg(test)]
             Self::Flat(_) => None,
             Self::Vanilla(engine) => Some(engine.spawn_chunk()),
+        }
+    }
+
+    /// Where the spawn of a new world should be, as a block column.
+    pub fn search_spawn(&self) -> Option<(i32, i32)> {
+        match self {
+            #[cfg(test)]
+            Self::Flat(_) => None,
+            Self::Vanilla(engine) => Some(engine.search_spawn()),
         }
     }
 

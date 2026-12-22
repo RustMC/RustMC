@@ -48,6 +48,7 @@ mod stats;
 mod ticks;
 mod use_block;
 mod windows;
+mod world_spawn;
 mod xp;
 
 pub use chat::Sender;
@@ -229,6 +230,10 @@ pub struct Game {
     random: RandomSource,
     /// Set while neighbours are being reshaped.
     reshaping: bool,
+    /// The spawn block that is saved with the world, once it is known.
+    world_spawn: Option<[i32; 3]>,
+    /// Whether the world was made just now, so its spawn has to be chosen.
+    new_world: bool,
     /// Changed blocks whose neighbours may have lost what held them, while
     /// `drop_unsupported` works through them; `None` at other times.
     support_checks: Option<VecDeque<(i32, i32, i32)>>,
@@ -249,6 +254,8 @@ pub struct World {
     pub store: ChunkStore,
     pub journal: Journal,
     pub level: LevelData,
+    /// Whether the world was made just now.
+    pub new_world: bool,
 }
 
 /// Who may do what, and the item, block-tag, loot and recipe facts play needs.
@@ -283,6 +290,7 @@ impl Game {
             store,
             journal,
             level,
+            new_world,
         } = world;
         let spawn = first_spawn(store.sea_level());
         let dynamic_ids = DynamicRegistryIds::from_manifest(&manifest);
@@ -324,6 +332,8 @@ impl Game {
             difficulty,
             random: RandomSource::from_world_seed(level.seed as u64),
             reshaping: false,
+            world_spawn: level.spawn,
+            new_world,
             support_checks: None,
             ids,
             dynamic_ids,
@@ -460,7 +470,10 @@ impl Game {
         self.next_entity_id = self.next_entity_id.wrapping_add(1).max(1);
         let teleport_id = 1;
         let saved = self.load_player(&profile);
-        let data = saved.unwrap_or_else(|| PlayerData::new(self.spawn, self.config.game_mode));
+        let data = saved.unwrap_or_else(|| {
+            let mode = self.config.game_mode;
+            PlayerData::new(self.arrival(mode), mode)
+        });
         let position = data.position;
         // Vanilla uses the smaller of the server's and the client's distance.
         let view_distance = match join.settings.view_distance {
@@ -481,6 +494,7 @@ impl Game {
             online_mode: self.config.online_mode,
             day_time: self.day_time,
             world_age: self.tick,
+            compass: self.compass_target(),
         };
         let packets = match join_packets(&spawn, &self.manifest) {
             Ok(packets) => packets,
@@ -723,8 +737,10 @@ impl Game {
                 .values()
                 .map(falling::FallingBlock::chunk)
                 .collect();
+            let spawn_chunks = self.spawn_chunks();
             let unloaded = self.store.unload_unviewed(|position| {
-                falling_chunks.contains(&position)
+                spawn_chunks.contains(&position)
+                    || falling_chunks.contains(&position)
                     || self.entity_work.is_unsaved(position)
                     || players.values().any(|p| p.view.contains(position))
             });

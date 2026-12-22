@@ -111,17 +111,20 @@ pub fn run(
     );
     let files = WorldFiles::new(&config.world_dir);
     // A saved world keeps its own seed; the configured one starts new worlds.
-    let level = files
-        .load_level()
-        .map_err(ServerError::Storage)?
-        .unwrap_or(LevelData {
-            seed: config.seed,
-            world_age: 0,
-            day_time: 0,
-        });
+    let saved = files.load_level().map_err(ServerError::Storage)?;
+    let new_world = saved.is_none();
+    let level = saved.unwrap_or(LevelData {
+        seed: config.seed,
+        world_age: 0,
+        day_time: 0,
+        spawn: None,
+    });
     // Written before anyone joins, so player files never outlive the seed
-    // their positions were saved in.
-    files.save_level(&level).map_err(ServerError::Storage)?;
+    // their positions were saved in. A new world is written a little later,
+    // with its spawn: without one it would pass for a world of an old version.
+    if !new_world {
+        files.save_level(&level).map_err(ServerError::Storage)?;
+    }
     let (journal, replay) = Journal::open(&files.journal_directory()).map_err(|error| {
         ServerError::Storage(StorageError::Io(files.journal_directory(), error))
     })?;
@@ -289,6 +292,7 @@ pub fn run(
             store,
             journal,
             level,
+            new_world,
         },
         game::Rules {
             ops,

@@ -154,3 +154,56 @@ fn official_worlds_have_the_same_blocks() {
         }
     }
 }
+
+/// Seed and spawn chunk of worlds the official 26.3 server made. The last
+/// column of the search has to lie in the same chunk.
+#[test]
+#[ignore = "needs RUSTMC_VANILLA_DATA; run in release mode"]
+fn new_worlds_spawn_where_the_official_server_puts_them() {
+    const OFFICIAL: [(i64, (i32, i32)); 27] = [
+        (-5555555555, (-33, -4)),
+        (-77, (6, -14)),
+        (-1, (31, 24)),
+        (1, (10, 10)),
+        (2, (-2, 0)),
+        (3, (0, 0)),
+        (4, (-8, 1)),
+        (5, (0, 0)),
+        (6, (-4, 32)),
+        (7, (13, 33)),
+        (8, (0, 0)),
+        (9, (0, 0)),
+        (10, (0, 0)),
+        (42, (-2, 0)),
+        (99, (-6, 2)),
+        (1000, (-2, -5)),
+        (2026, (0, 0)),
+        (5155, (-66, 8)),
+        (5656, (21, 38)),
+        (5787, (-64, 12)),
+        (12345, (6, -2)),
+        (31337, (0, 0)),
+        (777777, (0, 0)),
+        (8675309, (1, 5)),
+        (20262026, (-7, 13)),
+        (123456789, (4, -3)),
+        (987654321, (0, 0)),
+    ];
+    let data =
+        PathBuf::from(std::env::var_os("RUSTMC_VANILLA_DATA").expect("set RUSTMC_VANILLA_DATA"));
+    for (seed, chunk) in OFFICIAL {
+        let settings = Settings {
+            data: &data,
+            seed,
+            workers: 1,
+            biome_id: &|_| Some(1),
+            biome_count: 67,
+            block_entity_id: &|_| Some(1),
+        };
+        let engine = Engine::start(&settings, |_, _| Lookup::New, |_| {}).expect("engine");
+        let begin = Instant::now();
+        let (x, z) = engine.search_spawn();
+        println!("seed {seed}: {x} {z} in {:.1?}", begin.elapsed());
+        assert_eq!((x >> 4, z >> 4), chunk, "seed {seed}");
+    }
+}

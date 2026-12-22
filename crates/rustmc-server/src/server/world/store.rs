@@ -160,9 +160,15 @@ impl ChunkStore {
         }
     }
 
-    /// A column near the origin to spawn in, unless a formula knows.
+    /// The chunk players spawned in with RustMC 0.3 and earlier.
     pub fn spawn_chunk(&self) -> Option<(i32, i32)> {
         self.workers.spawn_chunk()
+    }
+
+    /// Where the climate says the spawn of a new world should be, as a block
+    /// column, unless the world has no climate.
+    pub fn search_spawn(&self) -> Option<(i32, i32)> {
+        self.workers.search_spawn()
     }
 
     /// The sea level of the world.

@@ -21,13 +21,14 @@ use cells::{CELL_BLOCKS, CELLS_HIGH, CELLS_WIDE, Cell, Cells, Quad};
 use nearby::{Between, Nearby};
 
 use super::aquifer::{self, Aquifer, FluidIds, Fluids, Neighbourhood};
-use super::biomes::{BiomeTable, Blur, Hints};
+use super::biomes::{BiomeTable, Blur, Hints, quantize};
 use super::blocks::{AIR, BlockTable, State, StateSet};
 use super::carve::{self, Carved, Walks};
 use super::chunk::{COLUMNS, HEIGHT, MAX_Y, MIN_Y, TerrainChunk, cell, column};
 use super::climate::{CORNER_ROWS, Climate, ClimateIds};
 use super::noise::Rows;
 use super::program::{CELL_HEIGHT, CELL_WIDTH, Column, Compiler, Id, Program};
+use super::spawn::SpawnAreas;
 use super::surface::{BiomeSet, Deep, Surface};
 use crate::vanilla::aquifer::Fluid;
 use crate::vanilla::biome::BiomePlacement;
@@ -57,6 +58,8 @@ struct Vein {
 
 /// Everything fixed about one world's terrain, shared by all workers.
 pub struct Terrain {
+    /// The climates the spawn of a new world should have.
+    spawn_areas: SpawnAreas,
     pub blocks: Arc<BlockTable>,
     pub biomes: BiomeTable,
     pub blur: Blur,
@@ -179,6 +182,9 @@ impl Terrain {
             uncarvable: blocks.tag("minecraft:uncarvable"),
             world_seed,
             stone,
+            spawn_areas: SpawnAreas::read(
+                data.noise_settings(SETTINGS).ok_or("no noise settings")?,
+            )?,
             climates: ShardedBoundedCache::new(SHARED_CHUNKS),
             walks: ShardedBoundedCache::new(SHARED_CHUNKS),
             biomes,
@@ -301,6 +307,28 @@ impl<'a> TerrainWorker<'a> {
             climates: Recent::new(),
             walks: Recent::new(),
         }
+    }
+
+    /// Where the spawn of a new world goes, as a block column.
+    pub fn spawn(&mut self) -> (i32, i32) {
+        let (terrain, point) = (self.terrain, &mut self.point);
+        let ids = &terrain.climate;
+        terrain.spawn_areas.search(|x, z| {
+            // Climate is known for every fourth block.
+            let rows = Rows {
+                start: 0.0,
+                step: 1.0,
+            };
+            point.move_to(x & !3, z & !3, rows);
+            [
+                ids.temperature,
+                ids.vegetation,
+                ids.continents,
+                ids.erosion,
+                ids.ridges,
+            ]
+            .map(|id| quantize(point.flat(id)))
+        })
     }
 
     fn climate(&mut self, x: i32, z: i32) -> Arc<Climate> {
