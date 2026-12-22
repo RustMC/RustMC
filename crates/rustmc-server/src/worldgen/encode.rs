@@ -8,7 +8,7 @@
 //! entities with the text of signs, sky and block light with masks.
 //! TODO: what other block entities show, such as the food on a campfire, the
 //! creature in a spawner or the pattern of a banner; they are listed without
-//! data (#200).
+//! data (#252).
 //! Sources: the field layout of RustMC's `crate::chunk_adapter`, which a 26.3
 //! client accepts; minecraft.wiki `Java Edition protocol/Chunk format`
 //! (fetched 2026-12-16) for the section counts: the fluid count includes

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A saved chunk is read from its file once. What its chests and furnaces hold comes with it from the chunk workers, so the game no longer opens the file again during a tick.
 - Animals and monsters are kept in the entity files of the world, in the official format. The herds of a world from the official server appear, those of RustMC are there when it opens the world, and a crash no longer loses them. Tags RustMC does not use, such as names, are kept. Animals in `animals.json` move over at the first start, and that file becomes `animals.json.old`.
 - Animals and monsters rest while no player has their chunk in view.
 - Walls shield players from explosions, as much as the shape of their blocks does on the official server. Explosions now also hurt and push animals and monsters and destroy items and experience on the ground; nether stars withstand them. Zombies have their two points of armor.
