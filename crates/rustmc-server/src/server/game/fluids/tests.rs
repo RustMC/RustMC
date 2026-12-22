@@ -161,6 +161,7 @@ pub(in crate::server::game) fn make_game(
                 crate::server::access::AccessControl::load(
                     &dir.join("whitelist.json"),
                     &dir.join("banned-players.json"),
+                    &dir.join("banned-ips.json"),
                     false,
                     false,
                     [],

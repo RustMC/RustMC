@@ -208,6 +208,7 @@ pub fn run(
     let access = access::SharedAccess::new(access::AccessControl::load(
         &config.whitelist_file,
         &config.banned_players_file,
+        &config.banned_ips_file,
         config.whitelist,
         config.enforce_whitelist,
         ops.uuids(),

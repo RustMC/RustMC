@@ -25,7 +25,9 @@ on minecraft.wiki.
 | `kick` | 3 | a target and optionally a reason | Disconnects the player |
 | `ban` | 3 | a player name and optionally a reason | Adds the player to `banned-players.json` and disconnects them if online |
 | `pardon` | 3 | a player name | Removes the player's ban |
-| `banlist` | 3 | optionally `players` | Lists the bans |
+| `ban-ip` | 3 | an IP address, or a player who is online, and optionally a reason | Adds the address to `banned-ips.json` and disconnects everybody who plays from it |
+| `pardon-ip` | 3 | an IP address | Removes the ban of the address |
+| `banlist` | 3 | optionally `players` or `ips` | Lists the bans |
 | `whitelist` | 3 | `on`, `off`, `list`, `reload`, or `add`/`remove` with a player name | Manages `whitelist.json`; with `enforce-whitelist`, turning it on or reloading disconnects players not on it (operators stay) |
 | `op`, `deop` | 3 | a player name | Grants or removes operator level 4 and saves `ops.json` |
 | `stop` | 4 | none | Saves and shuts the server down |
@@ -42,5 +44,11 @@ cannot be reached, nothing changes and the reply says so.
 
 `whitelist on` and `off` are saved in `server.properties`. A server started with
 a TOML file keeps them only until it stops, and the reply names the setting to
-change. IP bans (`ban-ip`, `pardon-ip`) are not done yet.
+change.
+
+An address ban stops everybody behind that address, such as a family or a
+school, and many people get a new address now and then. If players reach the
+server through a proxy or tunnel, they all share its address: do not ban it.
+Operators are not spared, so banning your own address locks you out; the server
+console can lift it with `pardon-ip`.
 

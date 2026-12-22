@@ -10,6 +10,7 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::ops::RangeInclusive;
 use std::path::PathBuf;
 
+use super::access::ip_bans::DEFAULT_BANNED_IPS_FILE;
 use super::access::{DEFAULT_BANNED_PLAYERS_FILE, DEFAULT_WHITELIST_FILE};
 use super::game::Difficulty;
 use super::join::GameMode;
@@ -106,6 +107,8 @@ pub struct ServerConfig {
     pub whitelist_file: PathBuf,
     /// The player-ban file, in vanilla's `banned-players.json` format.
     pub banned_players_file: PathBuf,
+    /// The address-ban file, in vanilla's `banned-ips.json` format.
+    pub banned_ips_file: PathBuf,
     /// The `server.properties` the settings came from, if any; `/whitelist
     /// on` and `off` write `white-list` back to it, as the official server does.
     pub properties_file: Option<PathBuf>,
@@ -165,6 +168,7 @@ impl ServerConfig {
             enforce_whitelist: false,
             whitelist_file: PathBuf::from(DEFAULT_WHITELIST_FILE),
             banned_players_file: PathBuf::from(DEFAULT_BANNED_PLAYERS_FILE),
+            banned_ips_file: PathBuf::from(DEFAULT_BANNED_IPS_FILE),
             properties_file: None,
             console: false,
             seed: 0,
@@ -189,7 +193,7 @@ pub fn default_workers() -> usize {
         .clamp(*GENERATION_WORKERS.start(), *GENERATION_WORKERS.end())
 }
 
-const KEYS: [&str; 30] = [
+const KEYS: [&str; 31] = [
     "worldgen_data",
     "bind_address",
     "port",
@@ -213,6 +217,7 @@ const KEYS: [&str; 30] = [
     "enforce_whitelist",
     "whitelist_file",
     "banned_players_file",
+    "banned_ips_file",
     "autosave_interval_seconds",
     "session_server",
     "profile_server",
@@ -337,6 +342,12 @@ pub fn parse_server(value: &toml::Value) -> Result<ServerConfig, String> {
             return Err("`server.banned_players_file` must not be empty".to_owned());
         }
         config.banned_players_file = PathBuf::from(file);
+    }
+    if let Some(file) = text(table, "banned_ips_file")? {
+        if file.is_empty() {
+            return Err("`server.banned_ips_file` must not be empty".to_owned());
+        }
+        config.banned_ips_file = PathBuf::from(file);
     }
     config.autosave_interval_seconds = integer(
         table,

@@ -206,6 +206,7 @@ fn start_in_with(
     config.ops_file = dir.join("ops.json");
     config.whitelist_file = dir.join("whitelist.json");
     config.banned_players_file = dir.join("banned-players.json");
+    config.banned_ips_file = dir.join("banned-ips.json");
     // Every default-terrain block drops one cobblestone, so a test can mine
     // whatever lies under it.
     let loot = dir.join("data/minecraft/loot_table/blocks");

@@ -443,7 +443,10 @@ impl Game {
         let profile = join.profile;
         // Checked again here: a ban or whitelist change can land while the
         // player is still configuring, after the check at login.
-        if let Some(refusal) = self.access.read(|access| access.check(&profile)) {
+        if let Some(refusal) = self
+            .access
+            .read(|access| access.check(&profile, handle.peer.ip()))
+        {
             log::event("player_refused", &[("name", &profile.name)]);
             disconnect_refused(&handle, &refusal);
             return;

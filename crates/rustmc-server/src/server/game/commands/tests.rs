@@ -39,6 +39,8 @@ fn every_usage_line_parses_to_a_command_of_that_table_row() {
         "kick Steve",
         "ban Steve",
         "pardon Steve",
+        "ban-ip 10.0.0.7 being rude",
+        "pardon-ip 10.0.0.7",
         "banlist",
         "whitelist on",
         "op Steve",
@@ -167,6 +169,8 @@ fn every_command_has_the_level_listed_for_its_name() {
         "kick Alex",
         "ban Alex griefing",
         "pardon Alex",
+        "ban-ip Alex",
+        "pardon-ip 10.0.0.7",
         "banlist players",
         "whitelist add Alex",
         "op Alex",
@@ -179,4 +183,16 @@ fn every_command_has_the_level_listed_for_its_name() {
         .collect();
     let listed: Vec<&str> = COMMANDS.iter().map(|(name, _, _)| *name).collect();
     assert_eq!(names, listed);
+}
+
+#[test]
+fn the_ban_list_is_shown_whole_or_by_kind() {
+    for (line, kind) in [
+        ("banlist", BanKind::All),
+        ("banlist players", BanKind::Players),
+        ("banlist ips", BanKind::Addresses),
+    ] {
+        assert_eq!(parse(line), Ok(Command::BanList(kind)));
+    }
+    assert!(parse("banlist everything").is_err());
 }
