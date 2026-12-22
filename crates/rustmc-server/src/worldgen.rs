@@ -31,6 +31,7 @@ pub mod noise;
 pub mod program;
 pub mod region;
 pub mod schedule;
+pub mod spawn;
 pub mod surface;
 pub mod terrain;
 
