@@ -6,6 +6,7 @@
 - New players, and players who died, appear spread over the 21 by 21 blocks around it, as on the official server, instead of all on one block. Compasses point at it.
 - A [guide](docs/HOSTING.md) shows how to run a server as a service, update it, back it up, keep it safe, and what it stores about players.
 - IP bans: `/ban-ip`, `/pardon-ip` and `/banlist ips`, saved in `banned-ips.json` in the official format, so a list from an official server can be used. Everybody who plays from a banned address is disconnected at once.
+- The server checks how players move, by the limits of the official server: moves into or through walls and moves that are too far are undone, and players who hover in Survival or move twice in a tick are disconnected.
 - The end of a timed ban is shown to the banned player in the way the official server writes it.
 
 ## 0.3.0 for Minecraft Java 26.3 (22 December 2026)

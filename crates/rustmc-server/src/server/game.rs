@@ -166,6 +166,8 @@ struct Player {
     view: View,
     entity_id: i32,
     on_ground: bool,
+    /// How much they moved lately.
+    pace: movement::pace::Pace,
     /// Moved since other players were last told.
     moved: bool,
     /// Entity ids of the other players spawned on this client.
@@ -561,6 +563,7 @@ impl Game {
                 view: View::new(chunk_of(position[0], position[2]), view_distance),
                 entity_id,
                 on_ground: false,
+                pace: movement::pace::Pace::default(),
                 moved: false,
                 seen: HashSet::new(),
                 creative_drop_spam: 0,
@@ -639,11 +642,16 @@ impl Game {
                 Ok(confirmed) => {
                     if player.awaiting_teleport == u32::try_from(confirmed.teleport_id).ok() {
                         player.awaiting_teleport = None;
+                        player.pace.restart(player.position);
                     }
                     Ok(())
                 }
                 Err(_) => Err(reason::BAD_PACKET),
             },
+            serverbound::CLIENT_TICK_END => {
+                player.pace.client_tick();
+                Ok(())
+            }
             serverbound::PLAYER_ABILITIES => match body {
                 [flags] => {
                     let allowed = player.game_mode.ability_flags() & ability::ALLOW_FLYING != 0;
@@ -706,6 +714,7 @@ impl Game {
         for (id, text) in dropped {
             self.remove_player(id, text);
         }
+        self.tick_pace();
         // Changes go to those who already see a player before new viewers
         // get the player whole.
         self.sync_entity_data();

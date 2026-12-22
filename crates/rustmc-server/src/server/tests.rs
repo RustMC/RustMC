@@ -529,7 +529,13 @@ fn joined_players_receive_terrain_and_walking_moves_the_view() {
     assert!(saw_center && saw_forget, "moving recentres and forgets");
 }
 
-/// Reads the first Synchronize Player Position after joining.
+/// Ends a tick of the client, and waits so long that the next move comes in
+/// another tick of the server.
+fn end_tick(client: &mut Client) {
+    client.send(play::serverbound::CLIENT_TICK_END, &[]);
+    std::thread::sleep(super::game::TICK * 2);
+}
+
 /// Moves the player from `from` to `to` in steps short enough to be
 /// accepted as walking.
 fn walk_to(client: &mut Client, from: [f64; 3], to: [f64; 3]) {
@@ -549,9 +555,11 @@ fn walk_to(client: &mut Client, from: [f64; 3], to: [f64; 3]) {
         }
         body.push(1);
         client.send(play::serverbound::MOVE_PLAYER_POS, &body);
+        end_tick(client);
     }
 }
 
+/// Reads the first Synchronize Player Position after joining.
 fn spawn_position(client: &mut Client) -> [f64; 3] {
     // finish_login stops at the teleport; its body starts with the teleport
     // id VarInt (1) and then x, y, z as doubles.
@@ -923,6 +931,60 @@ fn a_move_of_more_than_ten_blocks_is_undone() {
     assert_eq!(x, spawn[0], "back to the last accepted position");
 }
 
+#[test]
+fn a_client_that_moves_twice_in_one_tick_is_disconnected() {
+    let server = start(false, None);
+    let mut client = join_playing(server.address, "Twice");
+    let [x, y, z] = spawn_position(&mut client);
+    let mut body = Vec::new();
+    for value in [x, y + 0.1, z] {
+        body.extend(value.to_be_bytes());
+    }
+    body.push(0);
+    client.send(play::serverbound::MOVE_PLAYER_POS, &body);
+    client.send(play::serverbound::MOVE_PLAYER_POS, &body);
+    receive_until(&mut client, play::clientbound::DISCONNECT);
+}
+
+#[test]
+fn a_survival_player_cannot_stay_in_the_air_nor_pass_the_floor() {
+    let dir = temp_dir();
+    std::fs::create_dir_all(&dir).expect("dir");
+    std::fs::write(
+        dir.join("ops.json"),
+        format!(
+            r#"[{{"uuid":"{}","name":"Hover","level":4,"bypassesPlayerLimit":false}}]"#,
+            crate::net::identity::uuid_text(&offline_uuid("Hover"))
+        ),
+    )
+    .expect("ops");
+    let server = start_in(&dir, false, None);
+    let mut client = join_playing(server.address, "Hover");
+    receive_until(&mut client, play::clientbound::CHUNK_BATCH_FINISHED);
+    run_command(&mut client, "gamemode survival");
+    receive_until(&mut client, play::clientbound::GAME_EVENT);
+    let x = spawn_position(&mut client)[0];
+    let top = f64::from(crate::server::world::flat::SURFACE_Y);
+    move_to(&mut client, [x, top, 0.5], true);
+    move_to(&mut client, [x, top - 1.0, 0.5], true);
+    let back = receive_until(&mut client, play::clientbound::PLAYER_POSITION);
+    let (teleport, n) = read_varint(&back.body).unwrap().unwrap();
+    let y = f64::from_be_bytes(back.body[n + 8..n + 16].try_into().expect("y"));
+    assert_eq!(y, top, "back on the floor");
+    let mut accept = Vec::new();
+    put_varint(teleport, &mut accept);
+    client.send(play::serverbound::ACCEPT_TELEPORTATION, &accept);
+
+    let began = std::time::Instant::now();
+    move_to(&mut client, [x, top + 4.0, 0.5], false);
+    let bye = receive_until(&mut client, play::clientbound::DISCONNECT);
+    assert!(
+        began.elapsed() >= Duration::from_secs(3),
+        "a jump is allowed"
+    );
+    assert!(String::from_utf8_lossy(&bye.body).contains("multiplayer.disconnect.flying"));
+}
+
 /// Sends a Chat Command (the command text without its slash).
 fn run_command(client: &mut Client, command: &str) {
     let mut body = Vec::new();
@@ -1111,12 +1173,7 @@ fn blocks_mined_in_survival_drop_items_that_players_pick_up() {
     receive_until(&mut miner, play::clientbound::GAME_EVENT);
     // Stand beside the ground block two columns from spawn and mine it.
     let top = crate::server::world::flat::SURFACE_Y;
-    let mut stand = Vec::new();
-    for value in [2.5f64, f64::from(top) - 1.0, 1.5] {
-        stand.extend(value.to_be_bytes());
-    }
-    stand.push(1);
-    miner.send(play::serverbound::MOVE_PLAYER_POS, &stand);
+    move_to(&mut miner, [2.5, f64::from(top), 1.5], true);
     let mut start = Vec::new();
     put_varint(0, &mut start); // started digging
     start.extend(crate::java_wire::pack_block_position(2, top - 1, 0).to_be_bytes());
@@ -1136,6 +1193,8 @@ fn blocks_mined_in_survival_drop_items_that_players_pick_up() {
     let (entity, n) = read_varint(&spawned.body).unwrap().unwrap();
     let (entity_type, _) = read_varint(&spawned.body[n + 16..]).unwrap().unwrap();
     assert_eq!(entity_type, 72, "an item entity");
+    // Into the hole, where the item lies.
+    move_to(&mut miner, [2.5, f64::from(top) - 1.0, 0.5], true);
     let metadata = receive_until(&mut miner, play::clientbound::SET_ENTITY_DATA);
     assert_eq!(read_varint(&metadata.body).unwrap().unwrap().0, entity);
     // The inventory update comes first, then the pickup animation.
@@ -1156,6 +1215,7 @@ fn move_to(client: &mut Client, [x, y, z]: [f64; 3], on_ground: bool) {
     }
     body.push(u8::from(on_ground));
     client.send(play::serverbound::MOVE_PLAYER_POS, &body);
+    end_tick(client);
 }
 
 #[test]

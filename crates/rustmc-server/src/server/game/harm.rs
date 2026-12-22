@@ -166,7 +166,7 @@ pub enum Body {
 }
 
 impl Body {
-    fn height(self) -> f64 {
+    pub(super) fn height(self) -> f64 {
         match self {
             Self::Standing => STANDING_HEIGHT,
             Self::Crouching => CROUCHING_HEIGHT,
@@ -297,7 +297,7 @@ fn suffocating_height(state: &str, tags: &BlockTags) -> Option<f64> {
 }
 
 /// The kind of fluid in a cell and how far up the cell it stands.
-fn fluid_in(state: &str) -> Option<(FluidKind, f64)> {
+pub(super) fn fluid_in(state: &str) -> Option<(FluidKind, f64)> {
     if WATER_PLANTS.contains(&short(state)) {
         return Some((FluidKind::Water, 8.0 / FLUID_PARTS));
     }
