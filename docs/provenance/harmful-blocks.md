@@ -126,6 +126,9 @@ spider and creeper of 1,000 health each, tick by tick as above.
 | Stone in the cell above the feet | hurts those whose eyes are in it: not pigs, chickens and spiders |
 | Falls of 3.2, 4, 5, 8, 11.6 and 24 blocks | 0, 1, 2, 5, 8 and 21, the rule of players; chickens none; on hay from 12 blocks 1 |
 | Into one block of water, 16 heights from 5 to 17 blocks | none |
+| Held at y = -128, -128.1 and -1000 | nothing at -128; below it 4 damage at once and every 10 ticks, for a zombie too |
+| Falling from y = -100, all eight | a chicken falls 0.114 blocks per tick and reaches the void after 12.4 seconds, the others after 1.5 |
+| An item thrown at y = -80 | falls on and is gone 3.06 seconds later (RustMC: 3.10), without a hit |
 | Zombie and skeleton at noon | `Fire` becomes 160 again and again, in 1,307 of 32,000 ticks (4.1%), and burns on under a roof |
 
 Damage that comes before the move of a tick (burning, walls, drowning) still
@@ -140,8 +143,9 @@ measurements.
 
 Both servers were then given one world with 104 mobs in 13 kinds of pens, and a
 watching client compared them. In 98 pens the kind of hits was the same and the
-deaths were at most 0.25 seconds apart. The other six: four mobs froze to death
-0.4 seconds later, since a frozen mob is hurt by a clock of 40 ticks that starts
+deaths were at most 0.25 seconds apart (in one run of three 97, when a spider
+climbed out of the fire). The other six: four mobs froze to death 0.4 to 0.8
+seconds later, since a frozen mob is hurt by a clock of 40 ticks that starts
 elsewhere; the official spider climbed out of the snow; and a chicken in lava
 died here in the tick in which it appeared. 48 animals beside
 lava, fire, magma, powder snow and cliffs lost nobody in 80 seconds on either

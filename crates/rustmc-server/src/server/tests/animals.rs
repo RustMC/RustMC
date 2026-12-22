@@ -620,3 +620,26 @@ fn pig_sheep_chicken_and_restart_persistence_match_26_3() {
     drop(server2);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_cow_out_of_the_world_loses_four_health_at_a_time_until_it_is_gone() {
+    let dir = temp_dir();
+    std::fs::create_dir_all(&dir).expect("dir");
+    let server = start_animal_server(&dir, crate::server::world::flat::SURFACE_Y);
+    let mut client = join_playing(server.address, "Farmer");
+    receive_until(&mut client, play::clientbound::CHUNK_BATCH_FINISHED);
+    send_command(&mut client, "summon cow 2.5 -127 0.5");
+
+    let mut seen: Vec<Packet> = Vec::new();
+    let is_gone = |packet: &Packet| packet.id == play::clientbound::REMOVE_ENTITIES;
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    while !seen.iter().any(is_gone) && std::time::Instant::now() < deadline {
+        seen.extend(collect_for(&mut client, Duration::from_millis(200)));
+    }
+    assert!(seen.iter().any(is_gone), "removed");
+    let hits = seen
+        .iter()
+        .filter(|packet| packet.id == play::clientbound::DAMAGE_EVENT)
+        .count();
+    assert_eq!(hits, 3, "4 of 10 health at a time");
+}

@@ -102,8 +102,8 @@ const SOUND_SOURCE_NEUTRAL: u32 = 6;
 const SOUND_BASE_RANGE: f64 = 16.0;
 const SOUND_COORD_SCALE: i32 = 8;
 const ANIMAL_SOUND_VOLUME: f32 = 0.4;
-/// How fast a chicken falls, flapping its wings.
-const CHICKEN_FALL: f64 = -0.08;
+/// How fast a chicken falls, flapping its wings, as measured.
+const CHICKEN_FALL: f64 = -0.114;
 
 /// Maximum naturally spawned passive animals kept per loaded world.
 const NATURAL_ANIMAL_CAP: usize = 20;
