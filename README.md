@@ -26,8 +26,7 @@ Minecraft Java 26.3 client, no mods needed.
 | **Multiplayer** | Players chat and see each other move, sneak, swing, hold items and wear armor. Offline mode works; online mode is built but not yet tried with a real account |
 | **Running it** | `server.properties`, operators, a whitelist, player bans and [commands](docs/COMMANDS.md). Worlds and players are saved in Minecraft's own file formats |
 
-Some of this is in the development branch and not in a release yet;
-[Where RustMC is now](docs/STAGE.md) says which, and what comes next.
+[Where RustMC is now](docs/STAGE.md) says more, and what comes next.
 
 **Not there yet:** redstone, enchanting and brewing, villages and other
 structures, weather, the Nether and the End, and all other mobs. Bedrock Edition

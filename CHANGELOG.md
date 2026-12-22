@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.3.0 for Minecraft Java 26.3 (22 December 2026)
+
+Survival: mobs and fighting, tools and hunger, water and lava, and blocks that connect, fall and drop as on the official server.
+
+Stop a server of version 0.2 with `stop` before updating it. Version 0.2 cannot open the journal of this one.
+
 - Torches, ladders, rails, signs, doors, carpets, lanterns, flowers, crops and other
   attached blocks fall and drop when what holds them is gone, as on the official server,
   and cannot be placed where they could not stay. When the clicked side cannot hold them,
@@ -36,16 +42,21 @@
 - Added the whitelist and player bans: `whitelist.json`, `banned-players.json`, `white-list` and `enforce-whitelist`, and the commands `whitelist`, `ban`, `pardon` and `banlist`, in the formats of the official server.
 - `ban`, `whitelist add` and `op` work in online mode for players who are not online: their account is looked up at Mojang without holding up the game. `op` used to accept only players who were online.
 - Changing one setting in `server.properties` keeps every other byte, and values may go on in the next line as in Java.
-- Removed `/speed`: it was a tool for local testing, not a vanilla command.
-- Removed the `terrain` setting and the simple hill generator: new worlds are always the vanilla Overworld. A `server.toml` that still sets `terrain` gets a clear error asking to delete the line.
-- Removed the `load_test` bots from `rustmc-tools`; they were a local benchmarking tool.
-- Worlds made with the old `terrain = "simple"` setting should be started fresh (a new `world_dir`): new chunks are vanilla and would not match the old ones.
 - Removed the early read-only terrain preview: `--run` with a `[listener]` table (the loopback discovery listener and its Java preview session), the `prepare_preview_cache` tool and the packet cache. `--run` now always starts the server and needs a `[server]` table; an old `[listener]` table is refused with a clear message.
 - Renamed the tool `prepare_preview_registry` to `prepare_registry_manifest`, which is what it makes.
 - Removed `log_level` from `server.toml`: it was required but never had an effect. A file that still has it works and prints a notice.
 - An error before the port opens now exits with `4`, as documented, and a busy port is named in the message.
 - Removed world code that only the preview used, the `uuid` dependency and the `measure_startup` tool, which timed the preview.
 - Rewrote the architecture, compatibility and testing pages for the server as it is now.
+
+## 0.2.1 for Minecraft Java 26.3 (19 December 2026)
+
+RustMC is server software like Paper and Folia: vanilla gameplay, faster. This release removes three things that were only made for local testing.
+
+- Removed `/speed`: it was a tool for local testing, not a vanilla command.
+- Removed the `terrain` setting and the simple hill generator: new worlds are always the vanilla Overworld. A `server.toml` that still sets `terrain` gets a clear error asking to delete the line.
+- Removed the `load_test` bots from `rustmc-tools`; they were a local benchmarking tool.
+- Worlds made with the old `terrain = "simple"` setting should be started fresh (a new `world_dir`): new chunks are vanilla and would not match the old ones.
 
 ## 0.2.0 for Minecraft Java 26.3 (18 December 2026)
 
