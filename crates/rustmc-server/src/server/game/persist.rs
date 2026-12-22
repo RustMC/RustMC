@@ -448,6 +448,7 @@ impl Game {
             food_tick_timer: player.health.food_tick_timer,
             air: player.health.air,
             fire: player.health.fire,
+            frozen: player.health.frozen,
             xp_level: player.xp.level,
             xp_progress: player.xp.progress,
             xp_total: player.xp.total,
