@@ -790,6 +790,7 @@ impl Game {
                     || self.entity_work.is_unsaved(position)
                     || players.values().any(|p| p.view.contains(position))
             });
+            self.store.set_players(self.players.len());
             self.unload_chunk_ticks(&unloaded);
             let unloaded: HashSet<(i32, i32)> = unloaded.into_iter().collect();
             self.forget_entities(|chunk| unloaded.contains(&chunk));

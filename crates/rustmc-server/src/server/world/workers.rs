@@ -231,6 +231,15 @@ impl ChunkWorkers {
         }
     }
 
+    /// Says how many players there are, who may all explore.
+    pub fn set_players(&self, players: usize) {
+        match self {
+            #[cfg(test)]
+            Self::Flat(_) => {}
+            Self::Vanilla(engine) => engine.set_players(players),
+        }
+    }
+
     /// Gives up on requested columns; `false` if this generator cannot, whose
     /// queue is short instead.
     pub fn cancel(&self, positions: &[(i32, i32)]) -> bool {
