@@ -34,6 +34,12 @@ const TALL: f64 = 24.0;
 const NARROW: [&str; 4] = ["chest", "trapped_chest", "ender_chest", "cactus"];
 
 impl Cuboid {
+    /// A whole cell.
+    pub(in crate::server::game) const WHOLE: Self = Self {
+        from: [0.0; 3],
+        to: [1.0; 3],
+    };
+
     /// A box from its corners in parts of a block.
     fn new(from: [f64; 3], to: [f64; 3]) -> Self {
         Self {

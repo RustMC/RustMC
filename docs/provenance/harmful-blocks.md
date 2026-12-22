@@ -139,12 +139,11 @@ official data. The entity type tags `fall_damage_immune`,
 measurements.
 
 Both servers were then given one world with 104 mobs in 13 kinds of pens, and a
-watching client compared them. In 91 pens the kind of hits was the same and the
-deaths were at most 0.25 seconds apart. The other 13: seven mobs stand too high
-on a campfire here ([issue 301](https://github.com/RustMC/RustMC/issues/301));
-four froze to death 0.4 seconds later, since a frozen mob is hurt by a clock of
-40 ticks that starts elsewhere; the official spider climbed out of the snow; and
-a chicken in lava died here in the tick in which it appeared. 48 animals beside
+watching client compared them. In 98 pens the kind of hits was the same and the
+deaths were at most 0.25 seconds apart. The other six: four mobs froze to death
+0.4 seconds later, since a frozen mob is hurt by a clock of 40 ticks that starts
+elsewhere; the official spider climbed out of the snow; and a chicken in lava
+died here in the tick in which it appeared. 48 animals beside
 lava, fire, magma, powder snow and cliffs lost nobody in 80 seconds on either
 server. How RustMC's mobs keep clear of these is its own rule. In the noon sun
 the first of 48 undead died after 16.0 seconds there and 16.5 here; the official

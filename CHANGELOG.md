@@ -22,6 +22,7 @@
 - The log now also says when the server itself disconnected a player, and why.
 - Powder snow freezes players as on the official server: they get slower, take damage once frozen through, and stay warm with a piece of leather armor. The frost around the screen goes away again; before, it stayed.
 - Animals and monsters are hurt by lava, fire, water, walls, cold and falls like players, with the exceptions of the official server: chickens fall softly, and zombies and skeletons do not drown. They keep clear of such places on their own. Animals that die burning leave cooked meat, and zombies and skeletons burn on for a while after they reach the shade.
+- Animals and monsters stand on slabs, stairs, campfires and other low blocks at their real height, step up without a jump, do not jump over fences, and fall faster the longer they fall. Before, every block was a full one to them.
 - Water, cobwebs, berry bushes, powder snow, ladders and vines end a fall, hay, honey, beds and slime soften it, and the tip of a dripstone makes it worse, as on the official server. Fall damage is rounded down, so 3.5 blocks no longer hurt.
 
 ## 0.3.0 for Minecraft Java 26.3 (22 December 2026)

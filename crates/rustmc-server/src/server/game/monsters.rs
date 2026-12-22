@@ -44,14 +44,14 @@ pub(super) use species::{Monster, MonsterTypeIds};
 
 use super::Game;
 use super::animals::{
-    ATTACK_REACH, DEATH_REMOVE_TICKS, ENTITY_EVENT_DEATH, box_clear, is_passable_block,
-    weapon_damage,
+    ATTACK_REACH, DEATH_REMOVE_TICKS, ENTITY_EVENT_DEATH, is_passable_block, weapon_damage,
 };
 use super::combat::{Difficulty, damage_after_armor};
 use super::entity_files::{ChunkPos, Kept};
 use super::explosion::blast::Blast;
 use super::harm::{EASY_DROP, Exposure, Protection, Source, drop_dared};
 use super::health::{Cause, takes_damage};
+use super::stride::{Legs, Stance};
 use crate::chunk_adapter::StateKind;
 use crate::item::ItemStack;
 use crate::java_packets::play::clientbound;
@@ -66,10 +66,6 @@ use crate::storage::mobs::SavedMob;
 
 /// Players closer than this are told of an explosion.
 const EXPLOSION_SEEN_WITHIN: f64 = 64.0;
-const GRAVITY: f64 = 0.08;
-const JUMP_VELOCITY: f64 = 0.42;
-const WATER_BUOYANCY: f64 = 0.05;
-const BOX_EPS: f64 = 0.01;
 
 const KNOCKBACK_HORIZONTAL: f64 = 0.38;
 const KNOCKBACK_VERTICAL: f64 = 0.28;
@@ -550,109 +546,30 @@ impl Game {
         }
     }
 
-    fn step_monster_physics(&self, mob: &mut Monster, desired_vel: [f64; 2]) {
-        let prev_pos = mob.position;
-        let prev_yaw = mob.yaw;
-        let (hw, h) = mob.kind.bounds();
-        let is_solid = |x: i32, y: i32, z: i32| self.is_monster_solid(x, y, z);
-
-        let vx = if mob.protection.is_knocked() {
-            mob.velocity[0] * 0.85
-        } else {
-            desired_vel[0]
+    fn step_monster_physics(&mut self, mob: &mut Monster, way: [f64; 2]) {
+        let (half_width, height) = mob.kind.bounds();
+        let legs = Legs {
+            half_width,
+            height,
+            slowest_fall: None,
+            climbs: mob.kind == MonsterKind::Spider,
         };
-        let vz = if mob.protection.is_knocked() {
-            mob.velocity[2] * 0.85
-        } else {
-            desired_vel[1]
+        let before = mob.position;
+        let mut stance = Stance {
+            position: mob.position,
+            velocity: mob.velocity,
+            on_ground: mob.on_ground,
         };
-        mob.velocity[0] = vx;
-        mob.velocity[2] = vz;
-
-        let mut blocked = false;
-        let mut need_jump = false;
-        let try_x = mob.position[0] + vx;
-        if box_clear(try_x, mob.position[1], mob.position[2], hw, h, &is_solid) {
-            mob.position[0] = try_x;
-        } else {
-            blocked = true;
-            if mob.on_ground
-                && box_clear(
-                    try_x,
-                    mob.position[1] + 1.0,
-                    mob.position[2],
-                    hw,
-                    h,
-                    &is_solid,
-                )
-            {
-                need_jump = true;
-            }
+        let knocked = mob.protection.is_knocked();
+        if self.stride_in_world(&mut stance, legs, way, knocked) {
+            mob.wander_target = None;
         }
-        let try_z = mob.position[2] + vz;
-        if box_clear(mob.position[0], mob.position[1], try_z, hw, h, &is_solid) {
-            mob.position[2] = try_z;
-        } else {
-            blocked = true;
-            if mob.on_ground
-                && box_clear(
-                    mob.position[0],
-                    mob.position[1] + 1.0,
-                    try_z,
-                    hw,
-                    h,
-                    &is_solid,
-                )
-            {
-                need_jump = true;
-            }
-        }
-
-        // Spiders climb vertical walls when blocked horizontally!
-        if blocked && mob.kind == MonsterKind::Spider {
-            mob.velocity[1] = 0.20;
-            mob.on_ground = false;
-        } else if need_jump && mob.on_ground {
-            mob.velocity[1] = JUMP_VELOCITY;
-            mob.on_ground = false;
-        }
-
-        if self.monster_in_fluid(mob.position) {
-            mob.velocity[1] = (mob.velocity[1] + WATER_BUOYANCY).min(0.15);
-            let ny = mob.position[1] + mob.velocity[1];
-            if box_clear(mob.position[0], ny, mob.position[2], hw, h, &is_solid) {
-                mob.position[1] = ny;
-            }
-            mob.on_ground = false;
-        } else {
-            let ny = mob.position[1] + mob.velocity[1];
-            if mob.velocity[1] <= 0.0 {
-                let below_y = (ny - BOX_EPS).floor() as i32;
-                if footprint_solid(mob.position[0], below_y, mob.position[2], hw, &is_solid) {
-                    mob.position[1] = f64::from(below_y + 1);
-                    mob.velocity[1] = 0.0;
-                    mob.on_ground = true;
-                } else {
-                    mob.position[1] = ny;
-                    mob.velocity[1] = ((mob.velocity[1] - GRAVITY) * 0.98).max(-1.0);
-                    mob.on_ground = false;
-                }
-            } else if box_clear(mob.position[0], ny, mob.position[2], hw, h, &is_solid) {
-                mob.position[1] = ny;
-                mob.velocity[1] = ((mob.velocity[1] - GRAVITY) * 0.98).max(-1.0);
-                mob.on_ground = false;
-            } else {
-                mob.velocity[1] = 0.0;
-                mob.on_ground = false;
-            }
-        }
-
-        let moved_sq = (mob.position[0] - prev_pos[0]).powi(2)
-            + (mob.position[1] - prev_pos[1]).powi(2)
-            + (mob.position[2] - prev_pos[2]).powi(2);
-        if moved_sq > 1e-6 || (mob.yaw - prev_yaw).abs() > 0.5 {
-            mob.moved = true;
-        }
+        Stance {
+            position: mob.position,
+            velocity: mob.velocity,
+            on_ground: mob.on_ground,
+        } = stance;
+        mob.moved |= mob.position != before;
     }
 
     pub(super) fn is_monster_solid(&self, x: i32, y: i32, z: i32) -> bool {
@@ -669,17 +586,6 @@ impl Game {
             .tables
             .state_name(state)
             .is_none_or(|n| !is_passable_block(n))
-    }
-
-    fn monster_in_fluid(&self, pos: [f64; 3]) -> bool {
-        self.store
-            .block(
-                pos[0].floor() as i32,
-                pos[1].floor() as i32,
-                pos[2].floor() as i32,
-            )
-            .and_then(|s| self.source.tables.kind(s))
-            == Some(StateKind::Fluid)
     }
 
     /// Whether the sun shines on a mob at `pos`.
@@ -910,22 +816,4 @@ fn closest_target(
         }
     }
     best
-}
-
-fn footprint_solid<F>(x: f64, y: i32, z: f64, hw: f64, is_solid: &F) -> bool
-where
-    F: Fn(i32, i32, i32) -> bool,
-{
-    let min_x = (x - hw + BOX_EPS).floor() as i32;
-    let max_x = (x + hw - BOX_EPS).floor() as i32;
-    let min_z = (z - hw + BOX_EPS).floor() as i32;
-    let max_z = (z + hw - BOX_EPS).floor() as i32;
-    for bz in min_z..=max_z {
-        for bx in min_x..=max_x {
-            if is_solid(bx, y, bz) {
-                return true;
-            }
-        }
-    }
-    false
 }

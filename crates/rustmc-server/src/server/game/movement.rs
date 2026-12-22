@@ -17,9 +17,10 @@
 //! docs/provenance/movement-checks.md.
 
 pub(super) mod pace;
+pub(super) mod room;
 mod walls;
 
-pub(super) use walls::Shapes as WallShapes;
+pub(super) use walls::{STEP, Shapes as WallShapes};
 
 use super::explosion::shapes::Cuboid;
 use super::fluids::FluidKind;
@@ -53,14 +54,14 @@ pub(super) fn in_world([x, y, z]: [f64; 3]) -> bool {
 }
 
 /// The blocks of the world as walls see them.
-struct WorldBlocks<'a> {
-    store: &'a ChunkStore,
-    tables: &'a RegistryTables,
-    tags: &'a BlockTags,
-    shapes: &'a mut WallShapes,
+pub(super) struct WorldBlocks<'a> {
+    pub store: &'a ChunkStore,
+    pub tables: &'a RegistryTables,
+    pub tags: &'a BlockTags,
+    pub shapes: &'a mut WallShapes,
 }
 
-impl walls::Blocks for WorldBlocks<'_> {
+impl room::Blocks for WorldBlocks<'_> {
     fn each_box(&mut self, [x, y, z]: [i32; 3], take: &mut dyn FnMut(&Cuboid)) {
         if let Some(id) = self.store.block(x, y, z)
             && let Some(state) = self.tables.state_name(id)
