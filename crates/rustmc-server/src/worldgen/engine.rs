@@ -19,6 +19,7 @@ use super::region::{Decoration, REGION_CHUNKS, Region, merge};
 use super::schedule::{Schedule, Stage, Task};
 use super::terrain::{Terrain, TerrainWorker};
 use crate::server::world::column::SavedTick;
+use crate::storage::nbt::Tag;
 use crate::storage::signs::Signs;
 use crate::vanilla::feature::BlockTags;
 
@@ -55,6 +56,8 @@ pub struct Saved {
     pub block_ticks: Vec<SavedTick>,
     pub fluid_ticks: Vec<SavedTick>,
     pub signs: Signs,
+    /// What is in its chests, furnaces and the like, for the game to read.
+    pub block_entities: Arc<[Tag]>,
 }
 
 /// What the save file says about a chunk.
@@ -82,6 +85,8 @@ pub struct Finished {
     pub block_ticks: Vec<SavedTick>,
     pub fluid_ticks: Vec<SavedTick>,
     pub signs: Signs,
+    /// As in [`Saved::block_entities`].
+    pub block_entities: Arc<[Tag]>,
     pub damaged: bool,
     /// Read from the world's files rather than generated.
     pub saved: bool,
@@ -97,6 +102,7 @@ impl Finished {
             block_ticks: saved.block_ticks,
             fluid_ticks: saved.fluid_ticks,
             signs: saved.signs,
+            block_entities: saved.block_entities,
             damaged: false,
             saved: true,
         }
@@ -378,6 +384,7 @@ fn finish(shared: &Shared, x: i32, z: i32, inputs: &[Piece]) -> Option<Finished>
         block_ticks: Vec::new(),
         fluid_ticks: Vec::new(),
         signs: Signs::new(),
+        block_entities: Arc::default(),
         damaged,
         saved: false,
         shade,

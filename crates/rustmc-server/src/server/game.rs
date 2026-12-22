@@ -385,7 +385,15 @@ impl Game {
         match event {
             Event::ChunkReady(ready) => {
                 let (cx, cz) = (ready.column.x, ready.column.z);
-                let saved = ready.saved;
+                if ready.saved {
+                    self.add_saved_block_entities((cx, cz), &ready.block_entities);
+                } else {
+                    // A chunk generated just now holds nothing to read.
+                    self.furnaces.loaded_chunks.insert((cx, cz));
+                    if !ready.damaged {
+                        self.containers.loaded_chunks.insert((cx, cz));
+                    }
+                }
                 if !self.store.is_loaded((cx, cz)) {
                     self.add_saved_entities((cx, cz), &ready.entities);
                     self.load_chunk_ticks(
@@ -395,12 +403,6 @@ impl Game {
                     );
                 }
                 self.store.insert(*ready);
-                // A chunk generated just now holds no furnace to read.
-                if saved {
-                    self.ensure_chunk_furnaces((cx, cz));
-                } else {
-                    self.furnaces.loaded_chunks.insert((cx, cz));
-                }
             }
             Event::Joined { handle, join } => self.join(handle, *join),
             Event::Packet { id, packet } => self.packet(id, packet),

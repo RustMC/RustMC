@@ -36,6 +36,8 @@ pub struct ReadyChunk {
     pub damaged: bool,
     /// Read from the world's files, so it may hold block entities.
     pub saved: bool,
+    /// What is in its saved chests, furnaces and the like.
+    pub block_entities: Arc<[Tag]>,
     /// Its saved entities: items on the ground, animals, monsters and others.
     pub entities: Vec<Tag>,
 }
@@ -370,11 +372,17 @@ impl ChunkStore {
     }
 
     /// Records that these columns now match their saved copies.
-    pub fn mark_saved(&mut self, positions: &[(i32, i32)]) {
+    /// `block_entities` tells what is in the chests and furnaces of a chunk.
+    pub fn mark_saved(
+        &mut self,
+        positions: &[(i32, i32)],
+        block_entities: impl Fn((i32, i32)) -> Vec<Tag>,
+    ) {
         for position in positions {
             if let Some(stored) = self.columns.get_mut(position) {
                 stored.dirty = false;
-                self.workers.saved(&stored.column);
+                self.workers
+                    .saved(&stored.column, || block_entities(*position));
             }
         }
     }

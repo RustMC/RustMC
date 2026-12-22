@@ -125,6 +125,7 @@ fn make_game(
             packet: None,
             damaged: false,
             saved: false,
+            block_entities: Default::default(),
             entities: Vec::new(),
         });
     }

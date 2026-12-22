@@ -148,8 +148,8 @@ impl ChunkWorkers {
             block_entity_id: &|name| ids.block_entity_type_id(name),
         };
         let files = Arc::clone(&source);
-        let lookup = move |x, z| match files.files.load_column(x, z, &files.tables) {
-            Ok(Some(column)) => Lookup::Saved(saved(&column)),
+        let lookup = move |x, z| match files.files.load_chunk(x, z, &files.tables) {
+            Ok(Some(chunk)) => Lookup::Saved(saved(&chunk.column, chunk.block_entities)),
             Ok(None) => Lookup::New,
             Err(error) => {
                 log::event(
@@ -173,6 +173,7 @@ impl ChunkWorkers {
                 })),
                 damaged: finished.damaged,
                 saved: finished.saved,
+                block_entities: Arc::clone(&finished.block_entities),
                 entities: entities.saved_entities(made.x, made.z),
             };
             // Fails only while the server shuts down.
@@ -209,12 +210,15 @@ impl ChunkWorkers {
         }
     }
 
-    /// Passes on that an edited column was saved.
-    pub fn saved(&self, column: &Column) {
+    /// Passes on that an edited column was saved, with what its chests and
+    /// furnaces hold now.
+    pub fn saved(&self, column: &Column, block_entities: impl FnOnce() -> Vec<Tag>) {
         match self {
             #[cfg(test)]
             Self::Flat(_) => {}
-            Self::Vanilla(engine) => engine.saved((column.x, column.z), || saved(column)),
+            Self::Vanilla(engine) => {
+                engine.saved((column.x, column.z), || saved(column, block_entities()))
+            }
         }
     }
 
@@ -232,8 +236,8 @@ impl ChunkWorkers {
     }
 }
 
-/// A column in the engine's form.
-fn saved(column: &Column) -> Saved {
+/// A chunk in the engine's form.
+fn saved(column: &Column, block_entities: Vec<Tag>) -> Saved {
     Saved {
         cells: column.cells(),
         biomes: column
@@ -244,6 +248,7 @@ fn saved(column: &Column) -> Saved {
         block_ticks: column.block_ticks().to_vec(),
         fluid_ticks: column.fluid_ticks().to_vec(),
         signs: column.signs().clone(),
+        block_entities: block_entities.into(),
     }
 }
 
@@ -257,23 +262,26 @@ fn work(queue: &Mutex<Receiver<(i32, i32)>>, source: &ColumnSource, results: &Sy
         };
         // A damaged saved chunk is served as generated terrain so players are
         // not stuck, but marked so it is never saved over the damaged data.
-        let (column, damaged, saved) = match source.files.load_column(x, z, &source.tables) {
-            Ok(Some(column)) => (column, false, true),
-            Ok(None) => (source.generated(x, z), false, false),
-            Err(error) => {
-                log::event(
-                    "chunk_load_failed",
-                    &[("x", &x), ("z", &z), ("error", &error)],
-                );
-                (source.generated(x, z), true, false)
-            }
-        };
+        let made = |damaged| (source.generated(x, z), Vec::new(), damaged, false);
+        let (column, block_entities, damaged, saved) =
+            match source.files.load_chunk(x, z, &source.tables) {
+                Ok(Some(chunk)) => (chunk.column, chunk.block_entities, false, true),
+                Ok(None) => made(false),
+                Err(error) => {
+                    log::event(
+                        "chunk_load_failed",
+                        &[("x", &x), ("z", &z), ("error", &error)],
+                    );
+                    made(true)
+                }
+            };
         let packet = encode(&column, &source.tables);
         let ready = ReadyChunk {
             column,
             packet,
             damaged,
             saved,
+            block_entities: block_entities.into(),
             entities: source.saved_entities(x, z),
         };
         if results.send(Event::ChunkReady(Box::new(ready))).is_err() {

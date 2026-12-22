@@ -42,7 +42,9 @@ use crate::server::world::view::chunk_of_block;
 use crate::storage::containers::{
     CONTAINER_SLOTS, ContainerData, entity_id_for_block, read_container_entity,
 };
+use crate::storage::furnaces::read_furnace_entity;
 use crate::storage::journal::Edit;
+use crate::storage::nbt::Tag;
 use crate::storage::signs::Sign;
 use crate::storage::world_files::StorageError;
 use crate::vanilla::feature::BlockTags;
@@ -238,6 +240,24 @@ impl Game {
             self.containers.blocks.entry(pos).or_insert(data);
         }
         Ok(())
+    }
+
+    /// Takes over what the chests and furnaces of a chunk hold, as the chunk
+    /// worker read it, so the file is not opened again on the game thread.
+    pub(super) fn add_saved_block_entities(&mut self, chunk: (i32, i32), entities: &[Tag]) {
+        let containers = self.containers.loaded_chunks.insert(chunk);
+        let furnaces = self.furnaces.loaded_chunks.insert(chunk);
+        let max_stack = |item: &str| self.items.max_stack(item);
+        for tag in entities {
+            // Keep any entry already there, such as one replayed from the journal.
+            if let Some((pos, data)) = read_container_entity(tag, max_stack) {
+                if containers {
+                    self.containers.blocks.entry(pos).or_insert(data);
+                }
+            } else if furnaces && let Some((pos, data)) = read_furnace_entity(tag, max_stack) {
+                self.furnaces.blocks.entry(pos).or_insert(data);
+            }
+        }
     }
 
     /// [`Self::try_ensure_chunk_containers`], logging a failure; `true` when loaded.

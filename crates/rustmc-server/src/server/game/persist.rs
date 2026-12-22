@@ -12,7 +12,7 @@
 //! TODO: saving off the game thread (a save of many changed columns pauses the
 //! tick it runs in).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
@@ -131,6 +131,17 @@ impl Player {
         };
         changed
     }
+}
+
+/// The entries of `blocks` that lie in a chunk.
+fn in_chunk<T>(
+    blocks: &BTreeMap<BlockPos, T>,
+    chunk: (i32, i32),
+) -> impl Iterator<Item = (&BlockPos, &T)> {
+    let west = chunk.0 * 16;
+    blocks
+        .range((west, i32::MIN, i32::MIN)..(west + 16, i32::MIN, i32::MIN))
+        .filter(move |(pos, _)| chunk_of_block(**pos) == chunk)
 }
 
 impl Game {
@@ -408,7 +419,14 @@ impl Game {
         );
         let mut complete = match columns {
             Ok(_) => {
-                self.store.mark_saved(&dirty);
+                self.store.mark_saved(&dirty, |chunk| {
+                    let containers = in_chunk(&self.containers.blocks, chunk);
+                    let furnaces = in_chunk(&self.furnaces.blocks, chunk);
+                    containers
+                        .map(|(pos, data)| container_tag(*pos, data))
+                        .chain(furnaces.map(|(pos, data)| furnace_tag(*pos, data)))
+                        .collect()
+                });
                 true
             }
             Err(error) => {
@@ -507,5 +525,20 @@ impl Game {
                 None
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_blocks_of_the_chunk_are_picked() {
+        let inside = [(-16, -64, 32), (-1, 319, 47)];
+        let outside = [(-17, 0, 40), (0, 0, 40), (-8, 0, 31), (-8, 0, 48)];
+        let blocks = inside.iter().chain(&outside).map(|pos| (*pos, ()));
+        let blocks: BTreeMap<BlockPos, ()> = blocks.collect();
+        let picked: Vec<BlockPos> = in_chunk(&blocks, (-1, 2)).map(|(pos, ())| *pos).collect();
+        assert_eq!(picked, inside);
     }
 }

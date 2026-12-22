@@ -71,6 +71,14 @@ pub struct LevelData {
     pub day_time: u64,
 }
 
+/// A chunk read from the world's files.
+#[derive(Debug)]
+pub struct LoadedChunk {
+    pub column: Column,
+    /// What its chests, furnaces and other such blocks hold, unread.
+    pub block_entities: Vec<Tag>,
+}
+
 /// The files of one world directory.
 #[derive(Debug, Clone)]
 pub struct WorldFiles {
@@ -187,13 +195,13 @@ impl WorldFiles {
         }))
     }
 
-    /// The saved column at `(chunk_x, chunk_z)`, if one was saved.
-    pub fn load_column(
+    /// Reads one saved chunk; none if it was never saved.
+    pub fn load_chunk(
         &self,
         chunk_x: i32,
         chunk_z: i32,
         tables: &RegistryTables,
-    ) -> Result<Option<Column>, StorageError> {
+    ) -> Result<Option<LoadedChunk>, StorageError> {
         let path = self.region_path(chunk_x, chunk_z);
         let side = REGION_SIDE as i32;
         let bytes = read_chunk(
@@ -215,9 +223,35 @@ impl WorldFiles {
         if stored != (Some(chunk_x), Some(chunk_z)) {
             return Err(StorageError::Malformed(path, "chunk coordinates"));
         }
-        decode(&tag, tables)
-            .map(Some)
-            .map_err(|error| StorageError::Chunk(path, error))
+        let column = decode(&tag, tables).map_err(|error| StorageError::Chunk(path, error))?;
+        let mut block_entities = match tag {
+            Tag::Compound(mut fields) => match fields.remove("block_entities") {
+                Some(Tag::List(entities)) => entities,
+                _ => Vec::new(),
+            },
+            _ => Vec::new(),
+        };
+        let at = |entity: &Tag, axis| entity.get(axis).and_then(Tag::as_i32);
+        block_entities.retain(|entity| {
+            at(entity, "x")
+                .zip(at(entity, "z"))
+                .is_some_and(|(x, z)| chunk_of_block((x, 0, z)) == (chunk_x, chunk_z))
+        });
+        Ok(Some(LoadedChunk {
+            column,
+            block_entities,
+        }))
+    }
+
+    /// The blocks of a saved chunk, for those who need nothing else of it.
+    pub fn load_column(
+        &self,
+        chunk_x: i32,
+        chunk_z: i32,
+        tables: &RegistryTables,
+    ) -> Result<Option<Column>, StorageError> {
+        let chunk = self.load_chunk(chunk_x, chunk_z, tables)?;
+        Ok(chunk.map(|chunk| chunk.column))
     }
 
     /// Reads chest and barrel block entities saved in chunk `(chunk_x, chunk_z)`.
