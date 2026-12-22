@@ -28,6 +28,7 @@ mod drops;
 #[cfg(test)]
 pub(crate) use drops::CREATIVE_DROP_COST;
 mod eating;
+mod explosion;
 mod falling;
 mod fluids;
 mod furnaces;

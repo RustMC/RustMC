@@ -1,7 +1,7 @@
 //! End-to-end tests of chests, double chests, and barrels over real loopback
 //! connections: opening, two-player synchronization, Block Event lid counts,
-//! blocked lids, barrel `open` state, breaking drops, and persistence across
-//! restart.
+//! blocked lids, barrel `open` state, breaking drops, explosions, and
+//! persistence across restart.
 //!
 //! Why: two players in one chest are the usual way to double items.
 
@@ -73,6 +73,7 @@ const CHEST_REGISTRIES: &str = r#"{
     "minecraft:potion": { "entries": { "minecraft:water": { "protocol_id": 0 } } },
     "minecraft:mob_effect": { "entries": { "minecraft:speed": { "protocol_id": 0 } } },
     "minecraft:entity_type": { "entries": {
+        "minecraft:creeper": { "protocol_id": 32 },
         "minecraft:item": { "protocol_id": 72 },
         "minecraft:player": { "protocol_id": 159 }
     } },
@@ -462,5 +463,69 @@ fn a_chest_with_an_unreadable_stack_does_not_break() {
     let saved = files.load_chunk_containers(0, 0, |_| None).expect("load");
     let kept = saved.into_iter().find(|(at, _)| *at == pos).expect("chest");
     assert_eq!(kept.1.kept[0].tag, unknown);
+    drop(guard);
+}
+
+#[test]
+fn a_creeper_blows_what_a_chest_holds_out_of_it() {
+    use crate::storage::containers::{ContainerData, container_tag};
+    let dir = temp_dir();
+    let guard = TempDir(dir.clone());
+    std::fs::create_dir_all(&dir).expect("dir");
+    let (table, ids) = chest_registry_table();
+    let state = ids["minecraft:chest[facing=north,type=single,waterlogged=false]"];
+    let top = crate::server::world::flat::SURFACE_Y;
+    let pos = (4, top, 4);
+    let mut data = ContainerData::empty("minecraft:chest");
+    data.slots[3] = crate::item::ItemStack::try_new("minecraft:stone", 12, 64).ok();
+    let files = crate::storage::world_files::WorldFiles::new(&dir.join("world"));
+    let (mut journal, _) = Journal::open(&files.journal_directory()).expect("journal");
+    let (x, y, z) = pos;
+    for edit in [
+        Edit::Block(BlockEdit { x, y, z, state }),
+        Edit::Set {
+            pos,
+            tag: container_tag(pos, &data),
+        },
+    ] {
+        journal.append(&edit).expect("append");
+    }
+    journal.sync().expect("sync");
+    drop(journal);
+
+    let (server, _) = start_chest_server(&dir, &[]);
+    let mut client = join_playing(server.address, "Alpha");
+    receive_until(&mut client, play::clientbound::CHUNK_BATCH_FINISHED);
+    move_to(&mut client, [1.5, f64::from(top), 4.5], true);
+    run_command(&mut client, &format!("summon creeper 3.0 {top} 4.5"));
+    receive_until(&mut client, play::clientbound::EXPLODE);
+    drop(client);
+    drop(server);
+
+    let tables = crate::chunk_adapter::RegistryTables::from_provisioned(&table).expect("tables");
+    let column = files.load_column(0, 0, &tables).expect("load");
+    let left = column.expect("saved").get(4, top, 4);
+    assert_eq!(left, Some(tables.air_state()));
+    let chests = files.load_chunk_containers(0, 0, |_| Some(64));
+    assert_eq!(chests.expect("load").len(), 0, "nothing stays in the file");
+    let mut stones = 0;
+    for chunk in [(0, 0), (-1, 0), (0, -1), (-1, -1)] {
+        for item in files
+            .load_entities(chunk)
+            .expect("load")
+            .unwrap_or_default()
+        {
+            let stack = item.get("Item").expect("an item");
+            assert_eq!(
+                stack.get("id").and_then(|id| id.as_str()),
+                Some("minecraft:stone")
+            );
+            stones += stack
+                .get("count")
+                .and_then(|count| count.as_i32())
+                .unwrap_or(1);
+        }
+    }
+    assert_eq!(stones, 12);
     drop(guard);
 }

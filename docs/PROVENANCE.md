@@ -55,5 +55,6 @@ page of its own in `docs/provenance`, so that changes do not collide.
 | [Whitelist and bans](provenance/whitelist-and-bans.md) | Whitelist and player bans |
 | [Hunger, eating and experience](provenance/hunger-and-experience.md) | Survival hunger, healing and starving; Eating and drinking; Experience orbs and `Set Experience` |
 | [Animals and monsters](provenance/animals-and-monsters.md) | Cow animal behavior and protocol packets; Pig, sheep, and chicken packets and behavior; Hostile monsters, equipment, motion, and explosions |
+| [Explosions](provenance/explosions.md) | Blast resistance of every block; which blocks break and what they drop |
 | **Bedrock Edition** | |
 | [Bedrock Edition](provenance/bedrock.md) | Bedrock session packets; Bedrock batch framing; Bedrock chunk packets |
