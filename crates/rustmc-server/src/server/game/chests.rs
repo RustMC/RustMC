@@ -453,7 +453,8 @@ impl Game {
         if !is_chest(old) && !is_chest(new) {
             return;
         }
-        if let Some((beside, state)) = self.chest_halves().beside_changed(pos, old, new) {
+        let beside = self.chest_halves().beside_changed(pos, old, new);
+        if let Some((beside, state)) = beside {
             self.set_block(beside, state);
         }
     }
