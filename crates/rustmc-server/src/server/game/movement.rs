@@ -135,7 +135,7 @@ impl Game {
                 return Err(reason::SLOW);
             }
         }
-        self.after_move(id, position[1], on_ground);
+        self.after_move(id, prev_position, on_ground);
         self.after_move_hunger(id, prev_position, position, prev_on_ground, on_ground);
         Ok(())
     }
