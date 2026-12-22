@@ -2,8 +2,7 @@
 //!
 //! Why: these features look for a wall, floor or ceiling around a position
 //! and attach to it.
-//! Done: `vines`, `multiface_growth` and `underwater_magma`. Not done:
-//! nothing known.
+//! Done: `vines`, `multiface_growth` and `underwater_magma`.
 //!
 //! Sources: minecraft.wiki `Vines`, `Glow Lichen`, `Sculk Vein`, `Magma
 //! Block`, `Configured feature`.

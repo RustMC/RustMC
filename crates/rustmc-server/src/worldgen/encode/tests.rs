@@ -1,5 +1,7 @@
 //! Decodes packets back and compares them with the blocks they came from and
 //! with `crate::chunk_adapter`, whose packets a 26.3 client accepts.
+//!
+//! Why: a wrong byte in a chunk disconnects the player.
 
 use std::time::Instant;
 
@@ -8,6 +10,8 @@ use crate::chunk_adapter::{
     RegistryTables, SUPPORTED_PROTOCOL, SUPPORTED_VERSION, VanillaChunk, encode_chunk_body,
 };
 use crate::java_wire::read_varint;
+use crate::storage::nbt::{Tag, parse_network};
+use crate::storage::signs::{Sign, SignKind};
 use crate::worldgen::chunk::{CELLS, HEIGHT};
 use crate::worldgen::light::fixture::*;
 use crate::worldgen::light::{LightScratch, light};
@@ -69,6 +73,8 @@ impl<'a> Wire<'a> {
 
 #[derive(Debug, Default, PartialEq)]
 struct Decoded {
+    /// Place in the chunk (x and z), y, type and data of each block entity.
+    entities: Vec<(u8, i16, usize, Option<Tag>)>,
     x: i32,
     z: i32,
     heightmaps: Vec<(usize, Vec<u16>)>,
@@ -105,7 +111,13 @@ fn decode(body: &[u8]) -> Decoded {
         decoded.biomes.extend(biomes);
     }
     assert!(data.0.is_empty(), "section data is used up");
-    assert_eq!(wire.varint(), 0, "block entities");
+    for _ in 0..wire.varint() {
+        let (place, y) = (wire.take(1)[0], wire.short() as u16 as i16);
+        let kind = wire.varint();
+        let (data, length) = parse_network(wire.0).expect("NBT");
+        wire.take(length);
+        decoded.entities.push((place, y, kind, data));
+    }
     decoded.masks = std::array::from_fn(|_| wire.bit_set());
     for layers in &mut decoded.layers {
         for _ in 0..wire.varint() {
@@ -131,13 +143,23 @@ fn round_trip(
     let light = lit(blocks, cells);
     let mut body = vec![0xaa];
     encode(
-        blocks, -3, 70_000, cells, biomes, &light, scratch, &mut body,
+        blocks,
+        -3,
+        70_000,
+        cells,
+        biomes,
+        &Signs::new(),
+        &Default::default(),
+        &light,
+        scratch,
+        &mut body,
     );
     assert_eq!(body[0], 0xaa, "encoding appends");
     let decoded = decode(&body[1..]);
     assert_eq!((decoded.x, decoded.z), (-3, 70_000));
     assert!(decoded.states == cells, "blocks");
     assert_eq!(decoded.biomes, biomes);
+    assert_eq!(decoded.entities, []);
     for (section, cells) in cells.chunks(4096).enumerate() {
         let non_air = cells.iter().filter(|s| !blocks.is_air(**s)).count();
         let fluid = cells.iter().filter(|s| blocks.has_fluid(**s)).count();
@@ -302,7 +324,18 @@ fn encode_speed() {
         let start = Instant::now();
         for (cells, light) in &chunks {
             out.clear();
-            encode(&blocks, 1, 2, cells, &biomes, light, scratch, &mut out);
+            encode(
+                &blocks,
+                1,
+                2,
+                cells,
+                &biomes,
+                &Signs::new(),
+                &Default::default(),
+                light,
+                scratch,
+                &mut out,
+            );
             std::hint::black_box(&out);
         }
         best = best.min(start.elapsed().as_secs_f64() / chunks.len() as f64);
@@ -311,5 +344,63 @@ fn encode_speed() {
         "ms per chunk: encode {:.3}, {} bytes",
         best * 1e3,
         out.len()
+    );
+}
+
+#[test]
+fn chests_and_signs_are_listed_as_block_entities() {
+    let states = ["air", "stone", "chest", "oak_sign", "bookshelf"];
+    let report: serde_json::Map<String, serde_json::Value> = states
+        .iter()
+        .enumerate()
+        .map(|(id, name)| {
+            let block = serde_json::json!({"states": [{"id": id, "default": true}]});
+            (format!("minecraft:{name}"), block)
+        })
+        .collect();
+    let mut blocks = BlockTable::from_report(&report.into(), Default::default()).expect("table");
+    let number = |name: &str| match name {
+        "minecraft:chest" => Some(1),
+        "minecraft:sign" => Some(7),
+        _ => None,
+    };
+    blocks.number_block_entities(number).expect("numbers");
+    let mut cells = vec![AIR; CELLS];
+    let at = |x: i32, y: i32, z: i32| {
+        crate::worldgen::chunk::cell(x as usize, (y - MIN_Y) as usize, z as usize)
+    };
+    cells[at(3, -64, 5)] = 2;
+    cells[at(15, 319, 0)] = 3;
+    cells[at(0, 70, 15)] = 3;
+    cells[at(1, 70, 15)] = 4;
+    let mut written = Sign::blank(SignKind::Sign);
+    written
+        .front
+        .write(["Hi".to_owned(), String::new(), String::new(), String::new()]);
+    // The chunk is at -2, 1, so its first block is at -32, 16.
+    let signs = Signs::from([((-32, 70, 31), written.clone())]);
+    let mut body = Vec::new();
+    let light = lit(&blocks, &cells);
+    let mut scratch = EncodeScratch::new(&blocks, BIOMES);
+    let biomes = vec![0; BIOME_CELLS];
+    encode(
+        &blocks,
+        -2,
+        1,
+        &cells,
+        &biomes,
+        &signs,
+        &Default::default(),
+        &light,
+        &mut scratch,
+        &mut body,
+    );
+    assert_eq!(
+        decode(&body).entities,
+        [
+            (0x35, -64, 1, None),
+            (0x0f, 70, 7, Some(written.client_tag())),
+            (0xf0, 319, 7, None),
+        ]
     );
 }

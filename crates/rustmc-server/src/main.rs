@@ -2,15 +2,19 @@
 
 //! The `rustmc-server` binary: runs the server of the current folder, or a
 //! TOML configuration, until it is stopped.
+//!
+//! Why: server owners and panels start this program, so its options, messages
+//! and exit codes are the way they control it.
 
 use std::{
+    cell::Cell,
     io::{self, Write},
     path::Path,
     sync::{Arc, atomic::AtomicBool},
     time::Instant,
 };
 
-use rustmc_server::runtime::{LifecycleState, RuntimeEvent, run_listener};
+use rustmc_server::runtime::{LifecycleState, RuntimeEvent};
 use rustmc_server::server::{
     config::ServerConfig,
     launch::{Options, Stop, prepare},
@@ -28,8 +32,7 @@ Usage:
       Runs the server in this folder, with its server.properties. The first
       start writes the settings and prepares the official data.
   rustmc-server --run <path>
-      Runs with a TOML configuration. Without a [server] table this is the
-      local discovery runtime.
+      Runs with a TOML configuration that has a [server] table.
   rustmc-server --check-config <path>
   rustmc-server --version
   rustmc-server --help
@@ -49,9 +52,6 @@ fn control_event(kind: &'static str, state: LifecycleState, started: Instant) {
         state,
         elapsed_us,
         elapsed_ms: elapsed_us / 1000,
-        address: None,
-        active_connections: None,
-        reason: None,
     });
 }
 
@@ -69,13 +69,20 @@ fn shutdown_flag(started: Instant) -> Result<Arc<AtomicBool>, i32> {
 }
 
 fn serve(config: ServerConfig, shutdown: Arc<AtomicBool>, started: Instant) -> i32 {
+    // Whether the port opened: an error before it is a startup error.
+    let bound = Cell::new(false);
     let ready = |_| {
+        bound.set(true);
         // The official server's words, which panels wait for.
         let seconds = started.elapsed().as_secs_f64();
         println!("Done ({seconds:.3}s)! For help, type \"help\"");
     };
     match rustmc_server::server::run(config, shutdown, None, ready) {
         Ok(()) => 0,
+        Err(error) if !bound.get() => {
+            eprintln!("startup error: {error}");
+            4
+        }
         Err(error) => {
             eprintln!("server error: {error}");
             5
@@ -112,6 +119,12 @@ fn launch(args: &[String], started: Instant) -> i32 {
     }
 }
 
+fn print_notices(config: &rustmc_server::Config) {
+    for notice in &config.notices {
+        eprintln!("configuration notice: {notice}");
+    }
+}
+
 fn run(path: &Path, started: Instant) -> i32 {
     let shutdown = match shutdown_flag(started) {
         Ok(shutdown) => shutdown,
@@ -126,22 +139,11 @@ fn run(path: &Path, started: Instant) -> i32 {
             return 3;
         }
     };
+    print_notices(&config);
     control_event("config_validated", LifecycleState::Configuring, started);
-    if let Some(mut server) = config.server {
-        server.console = true;
-        return serve(server, shutdown, started);
-    }
-    match run_listener(&config.listener, &shutdown, started, |event| {
-        if !event.kind.starts_with("connection_") || config.log_level.allows_connection_events() {
-            print_event(event);
-        }
-    }) {
-        Ok(()) => 0,
-        Err(error) => {
-            eprintln!("startup/runtime error: {error}");
-            error.exit_code()
-        }
-    }
+    let mut server = config.server;
+    server.console = true;
+    serve(server, shutdown, started)
 }
 
 fn main() {
@@ -158,7 +160,8 @@ fn main() {
         }
         [flag, path] if flag == "--check-config" => {
             match rustmc_server::check_config(Path::new(path)) {
-                Ok(_) => {
+                Ok(config) => {
+                    print_notices(&config);
                     println!("RustMC configuration is valid (schema version 1).");
                     0
                 }

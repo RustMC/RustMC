@@ -7,7 +7,7 @@
 //! trig matching Java 26.3 diagonal tie-breaking), 16-way standing rotation,
 //! standing/wall variant switching, single-block support checks, and all
 //! Part 1 state properties.
-//! Not done: snow layer stacking, candle/pickle/petal stacking, hanging-sign
+//! TODO: snow layer stacking, candle/pickle/petal stacking, hanging-sign
 //! `attached` under narrow ceilings, and redstone wire neighbour shapes.
 //!
 //! Sources: measured against the official 26.3 server (docs/PROVENANCE.md,
@@ -17,8 +17,8 @@
 use std::collections::BTreeMap;
 
 use super::{
-    BlockPos, Face, PlacementRequest, accepts_property_value, is_replaceable, is_slab,
-    is_water_source, parse_state_key,
+    Face, PlacementRequest, accepts_property_value, is_replaceable, is_slab, is_water_source,
+    parse_state_key,
 };
 use crate::chunk_adapter::RegistryTables;
 use crate::vanilla::feature::BlockTags;
@@ -50,25 +50,77 @@ fn quantized_sin_cos(radians: f32) -> (f32, f32) {
     (sin_val, cos_val)
 }
 
-/// The axis direction closest to where the player looks: the longest part of
-/// the view vector. Between equally long ones north and south win, then east
-/// and west, as measured at the diagonals.
-pub fn nearest_looking_direction(yaw: f32, pitch: f32) -> Face {
+/// The six directions, from the one the player looks along most to the one
+/// behind them: the parts of the view vector by length, then their opposites
+/// the other way round. Between equally long ones north and south win, then
+/// east and west, as measured at the diagonals.
+pub fn looking_directions(yaw: f32, pitch: f32) -> [Face; 6] {
     let (sin_yaw, cos_yaw) = quantized_sin_cos((-yaw).to_radians());
     let (sin_pitch, cos_pitch) = quantized_sin_cos(pitch.to_radians());
-    let parts = [
+    let mut parts = [
         (cos_yaw * cos_pitch, Face::South, Face::North),
         (sin_yaw * cos_pitch, Face::East, Face::West),
         (-sin_pitch, Face::Up, Face::Down),
     ];
-    let mut longest = parts[0];
-    for part in &parts[1..] {
-        if part.0.abs() > longest.0.abs() {
-            longest = *part;
+    parts.sort_by(|a, b| b.0.abs().total_cmp(&a.0.abs()));
+    let ahead = parts.map(
+        |(length, forwards, backwards)| {
+            if length > 0.0 { forwards } else { backwards }
+        },
+    );
+    let [first, second, third] = ahead;
+    [
+        first,
+        second,
+        third,
+        third.opposite(),
+        second.opposite(),
+        first.opposite(),
+    ]
+}
+
+/// The axis direction closest to where the player looks.
+pub fn nearest_looking_direction(yaw: f32, pitch: f32) -> Face {
+    looking_directions(yaw, pitch)[0]
+}
+
+/// Whether `block` is fixed to one of the blocks around it and takes another
+/// one when the clicked one does not hold it.
+pub(super) fn looks_for_support(block: &str, tags: &BlockTags) -> bool {
+    block.ends_with("torch")
+        || block.ends_with("lantern")
+        || block.ends_with("_sign") && !block.ends_with("_hanging_sign")
+        || block.ends_with("_banner")
+        || matches!(
+            block,
+            "minecraft:lever" | "minecraft:ladder" | "minecraft:tripwire_hook" | "minecraft:cocoa"
+        )
+        || tags.contains("minecraft:buttons", block)
+}
+
+/// The faces an attached block tries to hold on to, each named as if the
+/// player had clicked it: the clicked one, then in the order they look. When
+/// the clicked block itself is replaced, only the view counts. A block with a
+/// form for walls, such as a torch, tries all four walls once it comes to
+/// one, so the floor waits even for a player who looks down.
+pub(super) fn faces_to_try(
+    request: &PlacementRequest<'_>,
+    replacing_clicked: bool,
+    has_wall_form: bool,
+) -> Vec<Face> {
+    let clicked = (!replacing_clicked).then_some(request.face);
+    let looking = looking_directions(request.yaw, request.pitch).map(Face::opposite);
+    let mut faces = Vec::with_capacity(6);
+    for face in clicked.into_iter().chain(looking) {
+        if !faces.contains(&face) {
+            faces.push(face);
         }
     }
-    let (length, forwards, backwards) = longest;
-    if length > 0.0 { forwards } else { backwards }
+    if has_wall_form && let Some(first) = faces.iter().position(|face| face.is_horizontal()) {
+        // The sort is stable, so the walls keep their order.
+        faces[first..].sort_by_key(|face| !face.is_horizontal());
+    }
+    faces
 }
 
 /// 16-direction standing rotation (`0..=15`) from player yaw.
@@ -144,61 +196,31 @@ pub(super) fn is_support(state_key: Option<&str>, tags: &BlockTags) -> bool {
     state_key.is_some_and(|key| !is_replaceable(key, tags))
 }
 
-/// Whether `name` is dirt-like soil suitable for flowers, berries, and tall plants.
+/// Whether `name` is dirt-like soil suitable for small dripleaf under water.
 pub(super) fn is_soil(name: &str, tags: &BlockTags) -> bool {
     name == "minecraft:farmland"
         || tags.contains("minecraft:dirt", name)
         || matches!(name, "minecraft:grass_block" | "minecraft:dirt")
 }
 
-#[allow(clippy::too_many_arguments)]
+/// What a few blocks need when they are placed and `support::stays` does not
+/// judge: a side to hang on, and the ground of dripleaf, cave vines, bamboo
+/// and leaf litter.
 pub(super) fn has_required_support(
     block: &str,
     is_wall_variant: bool,
     face: Face,
-    target_pos: BlockPos,
     below_key: Option<&str>,
     above_key: Option<&str>,
     target_key: &str,
-    tables: &RegistryTables,
     tags: &BlockTags,
-    block_at: &impl Fn(BlockPos) -> Option<u32>,
 ) -> bool {
     let below_block = below_key.map(|k| parse_state_key(k).0);
     if is_wall_variant {
         return face.is_horizontal();
     }
     match block {
-        "minecraft:ladder" | "minecraft:tripwire_hook" => face.is_horizontal(),
-        "minecraft:cocoa" => {
-            if !face.is_horizontal() {
-                return false;
-            }
-            let behind = block_at(face.opposite().step(target_pos))
-                .and_then(|id| tables.state_name(id))
-                .map(|k| parse_state_key(k).0);
-            behind.is_some_and(|name| {
-                tags.contains("minecraft:jungle_logs", name) || name == "minecraft:jungle_log"
-            })
-        }
-        "minecraft:wheat"
-        | "minecraft:beetroots"
-        | "minecraft:melon_stem"
-        | "minecraft:pumpkin_stem"
-        | "minecraft:torchflower_crop"
-        | "minecraft:pitcher_crop"
-        | "minecraft:carrots"
-        | "minecraft:potatoes" => below_block == Some("minecraft:farmland"),
-        "minecraft:sweet_berry_bush"
-        | "minecraft:pink_petals"
-        | "minecraft:wildflowers"
-        | "minecraft:sunflower"
-        | "minecraft:lilac"
-        | "minecraft:rose_bush"
-        | "minecraft:peony"
-        | "minecraft:tall_grass"
-        | "minecraft:large_fern"
-        | "minecraft:pitcher_plant" => below_block.is_some_and(|name| is_soil(name, tags)),
+        "minecraft:ladder" | "minecraft:tripwire_hook" | "minecraft:cocoa" => face.is_horizontal(),
         "minecraft:small_dripleaf" => below_block.is_some_and(|name| {
             tags.contains("minecraft:small_dripleaf_placeable", name)
                 || matches!(name, "minecraft:clay" | "minecraft:moss_block")
@@ -219,10 +241,7 @@ pub(super) fn has_required_support(
                         | "minecraft:bamboo_sapling"
                 )
         }),
-        "minecraft:redstone_wire"
-        | "minecraft:repeater"
-        | "minecraft:comparator"
-        | "minecraft:leaf_litter" => is_support(below_key, tags),
+        "minecraft:leaf_litter" => is_support(below_key, tags),
         "minecraft:big_dripleaf" => below_block.is_some_and(|name| {
             tags.contains("minecraft:big_dripleaf_placeable", name)
                 || matches!(
@@ -230,7 +249,6 @@ pub(super) fn has_required_support(
                     "minecraft:clay" | "minecraft:moss_block" | "minecraft:grass_block"
                 )
         }),
-        _ if tags.contains("minecraft:doors", block) => is_support(below_key, tags),
         _ => true,
     }
 }
@@ -245,8 +263,6 @@ pub(super) fn apply_single_block_properties(
     props: &mut BTreeMap<String, String>,
     request: &PlacementRequest<'_>,
     target_key: &str,
-    below_key: Option<&str>,
-    above_key: Option<&str>,
     tables: &RegistryTables,
     tags: &BlockTags,
 ) -> Option<()> {
@@ -268,6 +284,11 @@ pub(super) fn apply_single_block_properties(
 
     if props.contains_key("axis") && accepts_property_value(tables, block, props, "axis", "y") {
         props.insert("axis".to_owned(), request.face.axis().to_owned());
+    }
+
+    // Leaves a player places never decay.
+    if props.contains_key("persistent") && tags.contains("minecraft:leaves", block) {
+        props.insert("persistent".to_owned(), "true".to_owned());
     }
 
     if is_slab(block, props, tables, tags) {
@@ -337,15 +358,7 @@ pub(super) fn apply_single_block_properties(
         let hanging = match request.face {
             Face::Down => true,
             Face::Up => false,
-            _ => {
-                if is_support(below_key, tags) {
-                    false
-                } else if is_support(above_key, tags) {
-                    true
-                } else {
-                    return None;
-                }
-            }
+            _ => return None,
         };
         props.insert(
             "hanging".to_owned(),

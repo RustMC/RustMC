@@ -1,4 +1,6 @@
 //! Whole chunks against the reference generator, on the operator's data.
+//!
+//! Why: the fast engine must make the same land as the plain one.
 
 use std::path::PathBuf;
 use std::time::Instant;

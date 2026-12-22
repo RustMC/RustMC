@@ -1,5 +1,7 @@
 //! Player inventory container and deterministic slot transactions.
 //!
+//! Why: items must never be lost or doubled, whatever a client clicks.
+//!
 //! Manages 41 slots:
 //! - 9 hotbar slots (`0..=8`)
 //! - 27 main inventory slots (`9..=35`)
@@ -31,9 +33,6 @@ pub enum CreativeSlotError {
 /// Number of hotbar slots (slots 0..=8).
 pub const HOTBAR_SLOT_COUNT: usize = 9;
 
-/// Number of main inventory slots (slots 9..=35).
-pub const MAIN_SLOT_COUNT: usize = 27;
-
 /// Total number of inventory slots (slots 0..=35).
 pub const TOTAL_SLOT_COUNT: usize = 36;
 
@@ -53,19 +52,8 @@ pub const ALL_SLOTS: std::ops::RangeInclusive<u8> = 0..=OFF_HAND_SLOT;
 /// Closed range of valid hotbar slot indices.
 pub const HOTBAR_SLOTS: std::ops::RangeInclusive<u8> = 0..=8;
 
-/// Closed range of valid main inventory slot indices.
-pub const MAIN_SLOTS: std::ops::RangeInclusive<u8> = 9..=35;
-
 /// Closed range of all valid inventory slot indices.
 pub const TOTAL_SLOTS: std::ops::RangeInclusive<u8> = 0..=35;
-
-/// Closed range of main inventory slot indices in the Java Edition player inventory window
-/// (`Java Edition protocol/Inventory`, revision 3201379, `== Player Inventory ==`: `9–35`).
-pub const WINDOW_MAIN_SLOTS: std::ops::RangeInclusive<i16> = 9..=35;
-
-/// Closed range of hotbar slot indices in the Java Edition player inventory window
-/// (`Java Edition protocol/Inventory`, revision 3201379, `== Player Inventory ==`: `36–44`).
-pub const WINDOW_HOTBAR_SLOTS: std::ops::RangeInclusive<i16> = 36..=44;
 
 /// Every slot number of the Java Edition player inventory window: crafting output
 /// `0`, 2×2 crafting input `1–4`, armor `5–8`, main `9–35`, hotbar `36–44`, offhand

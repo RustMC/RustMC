@@ -2,6 +2,9 @@
 //! vanilla saves and the writer used for RustMC's own chunk, player and level
 //! files. Only the tag kinds that appear in 26.3 storage are supported; the
 //! parser never allocates beyond the input size.
+//!
+//! Why: all of Minecraft's world files are NBT, and a broken file must give an
+//! error, not a crash.
 
 use std::collections::BTreeMap;
 
@@ -71,18 +74,52 @@ pub fn parse_root(bytes: &[u8]) -> Result<Tag, String> {
     Ok(Tag::Compound(cur.compound(1)?))
 }
 
+/// Entries of a list that room is made for before they are read.
+const MAX_LIST_RESERVE: usize = 1024;
+
+/// Why a tag in a packet cannot be read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NetworkNbtError {
+    /// The input ends before the tag does.
+    Truncated,
+    Malformed,
+}
+
+/// Reads a tag as packets carry it, its type followed by its content, and says
+/// how many bytes it took. `Ok(None)` is the end tag, which stands for nothing.
+pub fn parse_network(bytes: &[u8]) -> Result<(Option<Tag>, usize), NetworkNbtError> {
+    let mut reader = Reader::new(bytes);
+    let tag = match reader.u8() {
+        Ok(0) => Ok(None),
+        Ok(kind) => reader.payload(kind, 1).map(Some),
+        Err(error) => Err(error),
+    };
+    match tag {
+        Ok(tag) => Ok((tag, reader.pos)),
+        Err(_) if reader.ran_out => Err(NetworkNbtError::Truncated),
+        Err(_) => Err(NetworkNbtError::Malformed),
+    }
+}
+
 struct Reader<'a> {
     bytes: &'a [u8],
     pos: usize,
+    /// Something longer than the rest of the input was asked for.
+    ran_out: bool,
 }
 
 impl<'a> Reader<'a> {
     fn new(bytes: &'a [u8]) -> Self {
-        Self { bytes, pos: 0 }
+        Self {
+            bytes,
+            pos: 0,
+            ran_out: false,
+        }
     }
     fn take(&mut self, n: usize) -> Result<&'a [u8], String> {
         let end = self.pos.checked_add(n).ok_or("length overflow")?;
         if end > self.bytes.len() {
+            self.ran_out = true;
             return Err("unexpected end of NBT input".to_string());
         }
         let slice = &self.bytes[self.pos..end];
@@ -143,7 +180,8 @@ impl<'a> Reader<'a> {
                 if inner == 0 && len > 0 {
                     return Err("empty list element type with entries".to_string());
                 }
-                let mut items = Vec::with_capacity(len.min(1 << 16));
+                // The length may be a lie, also of lists in lists.
+                let mut items = Vec::with_capacity(len.min(MAX_LIST_RESERVE));
                 for _ in 0..len {
                     items.push(self.anonymous(inner, depth + 1)?);
                 }
@@ -271,6 +309,12 @@ pub fn write_root(compound: &Tag, out: &mut Vec<u8>) {
     write_payload(compound, out);
 }
 
+/// Appends a tag as packets carry it: its type, then its content.
+pub fn write_network(tag: &Tag, out: &mut Vec<u8>) {
+    out.push(tag_kind(tag));
+    write_payload(tag, out);
+}
+
 pub fn write_payload(tag: &Tag, out: &mut Vec<u8>) {
     match tag {
         Tag::Byte(v) => out.extend_from_slice(&v.to_be_bytes()),
@@ -287,22 +331,8 @@ pub fn write_payload(tag: &Tag, out: &mut Vec<u8>) {
             write_text(v, out);
         }
         Tag::List(items) => {
-            let kind = match items.first() {
-                Some(Tag::Byte(_)) => 1,
-                Some(Tag::Short(_)) => 2,
-                Some(Tag::Int(_)) => 3,
-                Some(Tag::Long(_)) => 4,
-                Some(Tag::Float(_)) => 5,
-                Some(Tag::Double(_)) => 6,
-                Some(Tag::ByteArray(_)) => 7,
-                Some(Tag::String(_)) => 8,
-                Some(Tag::Compound(_)) => 10,
-                Some(Tag::IntArray(_)) => 11,
-                Some(Tag::LongArray(_)) => 12,
-                Some(Tag::List(_)) => 9,
-                // An empty list still has its element type and length.
-                None => 0,
-            };
+            // An empty list still has its element type and length.
+            let kind = items.first().map_or(0, tag_kind);
             out.push(kind);
             out.extend_from_slice(&(items.len() as i32).to_be_bytes());
             for item in items {
@@ -482,5 +512,24 @@ mod tests {
         write_root(&compound(&[("v", nested(MAX_DEPTH - 1))]), &mut one_deeper);
         let error = parse_root(&one_deeper).unwrap_err();
         assert!(error.contains("nesting exceeds"), "{error}");
+    }
+
+    #[test]
+    fn network_tags_that_end_early_or_nest_too_deep_are_told_apart() {
+        let tag = Tag::List(vec![Tag::String("a".to_owned()); 3]);
+        let mut bytes = Vec::new();
+        write_network(&tag, &mut bytes);
+        let whole = bytes.len();
+        bytes.push(9);
+        assert_eq!(parse_network(&bytes), Ok((Some(tag), whole)));
+        assert_eq!(parse_network(&[0]), Ok((None, 1)));
+        for end in 0..whole {
+            let cut = parse_network(&bytes[..end]);
+            assert_eq!(cut, Err(NetworkNbtError::Truncated), "{end}");
+        }
+        // Lists in lists, each of which claims the greatest length.
+        let nested = [9, 0x7f, 0xff, 0xff, 0xff].repeat(10_000);
+        let nested = [&[9], &nested[..]].concat();
+        assert_eq!(parse_network(&nested), Err(NetworkNbtError::Malformed));
     }
 }

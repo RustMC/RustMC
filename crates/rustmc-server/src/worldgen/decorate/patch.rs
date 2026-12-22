@@ -3,8 +3,7 @@
 //! Why: lush caves and pale gardens are covered this way: moss or clay
 //! spreads over a floor or ceiling, and plants grow on what it covered.
 //! Done: `vegetation_patch`, its waterlogged variant and `root_system`, with
-//! plants grown in the hash order the game walks covered blocks in. Not done:
-//! nothing known.
+//! plants grown in the hash order the game walks covered blocks in.
 //!
 //! Sources: minecraft.wiki `Moss Block`, `Lush Caves`, `Rooted Dirt`,
 //! `Configured feature`.

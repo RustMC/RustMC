@@ -1,4 +1,6 @@
 //! Unit tests for `protocol::player_info`.
+//!
+//! Why: the fields depend on flags, which is easy to get wrong.
 
 use super::*;
 
@@ -14,12 +16,12 @@ fn sample_entry(id: u8, name: &str) -> PlayerInfoEntry {
             ProfileProperty::signed("textures", "sample_texture_payload", "sample_sig"),
             ProfileProperty::unsigned("custom_badge", "developer"),
         ],
-        chat_session: Some(ChatSessionData::new(
-            sample_uuid(0xAA),
-            1_700_000_000_000,
-            vec![0x01, 0x02, 0x03, 0x04],
-            vec![0x0A, 0x0B, 0x0C, 0x0D],
-        )),
+        chat_session: Some(ChatSessionData {
+            session_id: sample_uuid(0xAA),
+            expires_at: 1_700_000_000_000,
+            public_key: vec![0x01, 0x02, 0x03, 0x04],
+            key_signature: vec![0x0A, 0x0B, 0x0C, 0x0D],
+        }),
         game_mode: GameMode::Creative,
         listed: true,
         latency: 42,
@@ -105,8 +107,8 @@ fn test_roundtrip_all_actions_full_entry() {
     entry2.latency = 120;
 
     let packet = PlayerInfoUpdatePacket::new(PlayerInfoAction::ALL, vec![entry1, entry2]);
-    let encoded = packet.encode().expect("encode should succeed");
-    let decoded = PlayerInfoUpdatePacket::decode(&encoded).expect("decode should succeed");
+    let encoded = packet.encode_payload().expect("encode should succeed");
+    let decoded = PlayerInfoUpdatePacket::decode_payload(&encoded).expect("decode should succeed");
     assert_eq!(packet, decoded);
 }
 
@@ -122,8 +124,8 @@ fn test_roundtrip_individual_actions() {
         ..Default::default()
     };
     let packet = PlayerInfoUpdatePacket::single(PlayerInfoAction::AddPlayer as u8, entry);
-    let encoded = packet.encode().unwrap();
-    let decoded = PlayerInfoUpdatePacket::decode(&encoded).unwrap();
+    let encoded = packet.encode_payload().unwrap();
+    let decoded = PlayerInfoUpdatePacket::decode_payload(&encoded).unwrap();
     assert_eq!(decoded.actions, PlayerInfoAction::AddPlayer as u8);
     assert_eq!(decoded.entries.len(), 1);
     assert_eq!(decoded.entries[0].name, "Steve");
@@ -132,17 +134,17 @@ fn test_roundtrip_individual_actions() {
     // 2. InitializeChat only (with chat session)
     let entry = PlayerInfoEntry {
         uuid,
-        chat_session: Some(ChatSessionData::new(
-            sample_uuid(99),
-            987654321,
-            vec![1, 2, 3],
-            vec![4, 5, 6],
-        )),
+        chat_session: Some(ChatSessionData {
+            session_id: sample_uuid(99),
+            expires_at: 987654321,
+            public_key: vec![1, 2, 3],
+            key_signature: vec![4, 5, 6],
+        }),
         ..Default::default()
     };
     let packet = PlayerInfoUpdatePacket::single(PlayerInfoAction::InitializeChat as u8, entry);
-    let encoded = packet.encode().unwrap();
-    let decoded = PlayerInfoUpdatePacket::decode(&encoded).unwrap();
+    let encoded = packet.encode_payload().unwrap();
+    let decoded = PlayerInfoUpdatePacket::decode_payload(&encoded).unwrap();
     assert_eq!(decoded.actions, PlayerInfoAction::InitializeChat as u8);
     assert!(decoded.entries[0].chat_session.is_some());
 
@@ -153,8 +155,8 @@ fn test_roundtrip_individual_actions() {
         ..Default::default()
     };
     let packet = PlayerInfoUpdatePacket::single(PlayerInfoAction::InitializeChat as u8, entry);
-    let encoded = packet.encode().unwrap();
-    let decoded = PlayerInfoUpdatePacket::decode(&encoded).unwrap();
+    let encoded = packet.encode_payload().unwrap();
+    let decoded = PlayerInfoUpdatePacket::decode_payload(&encoded).unwrap();
     assert_eq!(decoded.actions, PlayerInfoAction::InitializeChat as u8);
     assert!(decoded.entries[0].chat_session.is_none());
 
@@ -171,8 +173,8 @@ fn test_roundtrip_individual_actions() {
             ..Default::default()
         };
         let packet = PlayerInfoUpdatePacket::single(PlayerInfoAction::UpdateGameMode as u8, entry);
-        let encoded = packet.encode().unwrap();
-        let decoded = PlayerInfoUpdatePacket::decode(&encoded).unwrap();
+        let encoded = packet.encode_payload().unwrap();
+        let decoded = PlayerInfoUpdatePacket::decode_payload(&encoded).unwrap();
         assert_eq!(decoded.entries[0].game_mode, mode);
     }
 
@@ -184,8 +186,8 @@ fn test_roundtrip_individual_actions() {
             ..Default::default()
         };
         let packet = PlayerInfoUpdatePacket::single(PlayerInfoAction::UpdateListed as u8, entry);
-        let encoded = packet.encode().unwrap();
-        let decoded = PlayerInfoUpdatePacket::decode(&encoded).unwrap();
+        let encoded = packet.encode_payload().unwrap();
+        let decoded = PlayerInfoUpdatePacket::decode_payload(&encoded).unwrap();
         assert_eq!(decoded.entries[0].listed, listed);
     }
 
@@ -197,8 +199,8 @@ fn test_roundtrip_individual_actions() {
             ..Default::default()
         };
         let packet = PlayerInfoUpdatePacket::single(PlayerInfoAction::UpdateLatency as u8, entry);
-        let encoded = packet.encode().unwrap();
-        let decoded = PlayerInfoUpdatePacket::decode(&encoded).unwrap();
+        let encoded = packet.encode_payload().unwrap();
+        let decoded = PlayerInfoUpdatePacket::decode_payload(&encoded).unwrap();
         assert_eq!(decoded.entries[0].latency, lat);
     }
 
@@ -209,8 +211,8 @@ fn test_roundtrip_individual_actions() {
         ..Default::default()
     };
     let packet = PlayerInfoUpdatePacket::single(PlayerInfoAction::UpdateDisplayName as u8, entry);
-    let encoded = packet.encode().unwrap();
-    let decoded = PlayerInfoUpdatePacket::decode(&encoded).unwrap();
+    let encoded = packet.encode_payload().unwrap();
+    let decoded = PlayerInfoUpdatePacket::decode_payload(&encoded).unwrap();
     assert_eq!(
         decoded.entries[0].display_name.as_deref(),
         Some("Custom Nick")
@@ -222,8 +224,8 @@ fn test_roundtrip_individual_actions() {
         ..Default::default()
     };
     let packet = PlayerInfoUpdatePacket::single(PlayerInfoAction::UpdateDisplayName as u8, entry);
-    let encoded = packet.encode().unwrap();
-    let decoded = PlayerInfoUpdatePacket::decode(&encoded).unwrap();
+    let encoded = packet.encode_payload().unwrap();
+    let decoded = PlayerInfoUpdatePacket::decode_payload(&encoded).unwrap();
     assert_eq!(decoded.entries[0].display_name, None);
 
     // 8. UpdateListOrder only
@@ -234,8 +236,8 @@ fn test_roundtrip_individual_actions() {
             ..Default::default()
         };
         let packet = PlayerInfoUpdatePacket::single(PlayerInfoAction::UpdateListOrder as u8, entry);
-        let encoded = packet.encode().unwrap();
-        let decoded = PlayerInfoUpdatePacket::decode(&encoded).unwrap();
+        let encoded = packet.encode_payload().unwrap();
+        let decoded = PlayerInfoUpdatePacket::decode_payload(&encoded).unwrap();
         assert_eq!(decoded.entries[0].list_order, order);
     }
 
@@ -247,8 +249,8 @@ fn test_roundtrip_individual_actions() {
             ..Default::default()
         };
         let packet = PlayerInfoUpdatePacket::single(PlayerInfoAction::UpdateHat as u8, entry);
-        let encoded = packet.encode().unwrap();
-        let decoded = PlayerInfoUpdatePacket::decode(&encoded).unwrap();
+        let encoded = packet.encode_payload().unwrap();
+        let decoded = PlayerInfoUpdatePacket::decode_payload(&encoded).unwrap();
         assert_eq!(decoded.entries[0].show_hat, hat);
     }
 }
@@ -258,8 +260,9 @@ fn test_all_256_bitmask_combinations_roundtrip() {
     for mask in 0u8..=0xFF {
         let entry = sample_entry(mask, "Tester");
         let packet = PlayerInfoUpdatePacket::new(mask, vec![entry]);
-        let encoded = packet.encode().expect("encoding must succeed");
-        let decoded = PlayerInfoUpdatePacket::decode(&encoded).expect("decoding must succeed");
+        let encoded = packet.encode_payload().expect("encoding must succeed");
+        let decoded =
+            PlayerInfoUpdatePacket::decode_payload(&encoded).expect("decoding must succeed");
         assert_eq!(decoded.actions, mask);
         assert_eq!(decoded.entries.len(), 1);
         assert_eq!(decoded.entries[0].uuid, sample_uuid(mask));
@@ -320,21 +323,8 @@ fn test_non_canonical_and_malformed_inputs() {
 
     // 4. Unexpected EOF on empty input
     assert_eq!(
-        PlayerInfoUpdatePacket::decode(&[]).unwrap_err(),
+        PlayerInfoUpdatePacket::decode_payload(&[]).unwrap_err(),
         ProtocolError::UnexpectedEof
-    );
-
-    // 5. Unexpected packet ID (0x3F instead of 0x47)
-    let mut wrong_packet = Vec::new();
-    write_varint(2, &mut wrong_packet); // Frame len = 2
-    write_varint(0x3F, &mut wrong_packet); // Wrong packet ID 0x3F
-    wrong_packet.push(0x00); // Empty actions
-    assert_eq!(
-        PlayerInfoUpdatePacket::decode(&wrong_packet).unwrap_err(),
-        ProtocolError::UnexpectedPacketId {
-            expected: 0x47,
-            received: 0x3F,
-        }
     );
 
     // 6. Action bitmask TryFrom rejects invalid single flags (0x00, 0x43)
@@ -355,10 +345,10 @@ fn test_non_canonical_and_malformed_inputs() {
 
     // 8. Trailing data after framed packet
     let valid_packet = PlayerInfoUpdatePacket::new(0, vec![]);
-    let mut framed_with_trailing = valid_packet.encode().unwrap();
+    let mut framed_with_trailing = valid_packet.encode_payload().unwrap();
     framed_with_trailing.push(0xFF);
     assert_eq!(
-        PlayerInfoUpdatePacket::decode(&framed_with_trailing).unwrap_err(),
+        PlayerInfoUpdatePacket::decode_payload(&framed_with_trailing).unwrap_err(),
         ProtocolError::TrailingData { remaining: 1 }
     );
 
@@ -370,135 +360,9 @@ fn test_non_canonical_and_malformed_inputs() {
     };
     let packet = PlayerInfoUpdatePacket::single(PlayerInfoAction::AddPlayer as u8, long_name_entry);
     assert!(matches!(
-        packet.encode().unwrap_err(),
+        packet.encode_payload().unwrap_err(),
         ProtocolError::StringTooLong { max: 16, .. }
     ));
-}
-
-#[test]
-fn test_tab_list_tracker_state_transitions() {
-    let mut tracker = TabListTracker::new();
-    assert_eq!(tracker.len(), 0);
-    assert!(tracker.is_empty());
-
-    let uuid1 = sample_uuid(1);
-    let uuid2 = sample_uuid(2);
-
-    // 1. Add player 1
-    let entry1 = sample_entry(1, "PlayerOne");
-    let add_packet1 = tracker.add_player(entry1);
-    assert_eq!(tracker.len(), 1);
-    assert!(!tracker.is_empty());
-    assert!(tracker.contains_player(&uuid1));
-    assert_eq!(add_packet1.entries.len(), 1);
-    assert_eq!(add_packet1.entries[0].name, "PlayerOne");
-    assert!(PlayerInfoAction::is_set(
-        add_packet1.actions,
-        PlayerInfoAction::AddPlayer
-    ));
-
-    // 2. Add player 2
-    let mut entry2 = sample_entry(2, "PlayerTwo");
-    entry2.chat_session = None;
-    let add_packet2 = tracker.add_player(entry2);
-    assert_eq!(tracker.len(), 2);
-    assert!(tracker.contains_player(&uuid2));
-    assert_eq!(add_packet2.entries[0].name, "PlayerTwo");
-    assert!(!PlayerInfoAction::is_set(
-        add_packet2.actions,
-        PlayerInfoAction::InitializeChat
-    ));
-
-    // 3. Update latency
-    let lat_packet = tracker
-        .update_latency(&uuid1, 95)
-        .expect("update latency should succeed");
-    assert_eq!(lat_packet.actions, PlayerInfoAction::UpdateLatency as u8);
-    assert_eq!(lat_packet.entries[0].uuid, uuid1);
-    assert_eq!(lat_packet.entries[0].latency, 95);
-    assert_eq!(tracker.get_player(&uuid1).unwrap().latency, 95);
-
-    // Latency update for unknown player fails gracefully
-    assert!(tracker.update_latency(&sample_uuid(99), 10).is_none());
-
-    // 4. Update game mode
-    let gm_packet = tracker
-        .update_game_mode(&uuid1, GameMode::Adventure)
-        .expect("update game mode should succeed");
-    assert_eq!(gm_packet.actions, PlayerInfoAction::UpdateGameMode as u8);
-    assert_eq!(gm_packet.entries[0].game_mode, GameMode::Adventure);
-    assert_eq!(
-        tracker.get_player(&uuid1).unwrap().game_mode,
-        GameMode::Adventure
-    );
-
-    // Game mode update for unknown player fails
-    assert!(
-        tracker
-            .update_game_mode(&sample_uuid(99), GameMode::Survival)
-            .is_none()
-    );
-
-    // 5. Update display name
-    let dn_packet = tracker
-        .update_display_name(&uuid1, Some("MasterOne".into()))
-        .expect("update display name should succeed");
-    assert_eq!(dn_packet.actions, PlayerInfoAction::UpdateDisplayName as u8);
-    assert_eq!(
-        dn_packet.entries[0].display_name.as_deref(),
-        Some("MasterOne")
-    );
-    assert_eq!(
-        tracker.get_player(&uuid1).unwrap().display_name.as_deref(),
-        Some("MasterOne")
-    );
-
-    // Clear display name to None
-    let dn_clear_packet = tracker
-        .update_display_name(&uuid1, None)
-        .expect("clearing display name should succeed");
-    assert_eq!(dn_clear_packet.entries[0].display_name, None);
-    assert_eq!(tracker.get_player(&uuid1).unwrap().display_name, None);
-
-    // 6. Update listed status
-    let listed_packet = tracker
-        .update_listed(&uuid2, false)
-        .expect("update listed should succeed");
-    assert_eq!(listed_packet.actions, PlayerInfoAction::UpdateListed as u8);
-    assert!(!listed_packet.entries[0].listed);
-    assert!(!tracker.get_player(&uuid2).unwrap().listed);
-
-    // 7. Full tab list packet
-    let full_sync = tracker.full_tab_list_packet();
-    assert_eq!(full_sync.actions, PlayerInfoAction::ALL);
-    assert_eq!(full_sync.entries.len(), 2);
-    // Deterministic order by UUID (uuid1 < uuid2)
-    assert_eq!(full_sync.entries[0].uuid, uuid1);
-    assert_eq!(full_sync.entries[1].uuid, uuid2);
-
-    // Full sync can be encoded and decoded cleanly
-    let encoded_sync = full_sync.encode().unwrap();
-    let decoded_sync = PlayerInfoUpdatePacket::decode(&encoded_sync).unwrap();
-    assert_eq!(full_sync, decoded_sync);
-
-    // 8. Remove player
-    let removed1 = tracker
-        .remove_player(&uuid1)
-        .expect("player 1 should be removed");
-    assert_eq!(removed1.uuid, uuid1);
-    assert_eq!(tracker.len(), 1);
-    assert!(!tracker.contains_player(&uuid1));
-
-    // Removing already-removed player returns None
-    assert!(tracker.remove_player(&uuid1).is_none());
-
-    // Remove player 2
-    let removed2 = tracker
-        .remove_player(&uuid2)
-        .expect("player 2 should be removed");
-    assert_eq!(removed2.uuid, uuid2);
-    assert_eq!(tracker.len(), 0);
-    assert!(tracker.is_empty());
 }
 
 #[test]
@@ -513,8 +377,8 @@ fn test_unframed_payload_codec_direct() {
 #[test]
 fn test_empty_entries_packet_roundtrip() {
     let packet = PlayerInfoUpdatePacket::new(PlayerInfoAction::ALL, vec![]);
-    let encoded = packet.encode().unwrap();
-    let decoded = PlayerInfoUpdatePacket::decode(&encoded).unwrap();
+    let encoded = packet.encode_payload().unwrap();
+    let decoded = PlayerInfoUpdatePacket::decode_payload(&encoded).unwrap();
     assert_eq!(packet, decoded);
     assert_eq!(decoded.entries.len(), 0);
 }
@@ -525,14 +389,14 @@ fn test_string_boundary_length_16_vs_17() {
     assert_eq!(name_16.len(), 16);
     let entry_ok = PlayerInfoEntry::new(sample_uuid(1), name_16);
     let packet_ok = PlayerInfoUpdatePacket::single(PlayerInfoAction::AddPlayer as u8, entry_ok);
-    assert!(packet_ok.encode().is_ok());
+    assert!(packet_ok.encode_payload().is_ok());
 
     let name_17 = "12345678901234567";
     assert_eq!(name_17.len(), 17);
     let entry_err = PlayerInfoEntry::new(sample_uuid(2), name_17);
     let packet_err = PlayerInfoUpdatePacket::single(PlayerInfoAction::AddPlayer as u8, entry_err);
     assert!(matches!(
-        packet_err.encode().unwrap_err(),
+        packet_err.encode_payload().unwrap_err(),
         ProtocolError::StringTooLong {
             length: 17,
             max: 16
@@ -553,50 +417,22 @@ fn test_invalid_utf8_in_string_rejected() {
 }
 
 #[test]
-fn test_tracker_getters_and_clear() {
-    let mut tracker = TabListTracker::new();
-    let e1 = sample_entry(10, "User10");
-    let e2 = sample_entry(20, "User20");
-    tracker.add_player(e1);
-    tracker.add_player(e2);
-
-    assert_eq!(tracker.len(), 2);
-    assert_eq!(tracker.get_player(&sample_uuid(10)).unwrap().name, "User10");
-    assert_eq!(tracker.get_player(&sample_uuid(20)).unwrap().name, "User20");
-
-    // Mutate player in-place
-    if let Some(p) = tracker.get_player_mut(&sample_uuid(10)) {
-        p.latency = 999;
-    }
-    assert_eq!(tracker.get_player(&sample_uuid(10)).unwrap().latency, 999);
-
-    // Iterate over players
-    let names: Vec<&str> = tracker.players().map(|p| p.name.as_str()).collect();
-    assert_eq!(names, vec!["User10", "User20"]);
-
-    // Clear
-    tracker.clear();
-    assert_eq!(tracker.len(), 0);
-    assert!(tracker.is_empty());
-}
-
-#[test]
 fn test_chat_session_key_and_signature_exact_preservation() {
     let pub_key = vec![0x30, 0x82, 0x01, 0x22, 0x30, 0x0D, 0x06, 0x09];
     let key_sig = vec![0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF, 0x00, 0x11];
-    let chat = ChatSessionData::new(
-        sample_uuid(0x55),
-        1_234_567_890_123,
-        pub_key.clone(),
-        key_sig.clone(),
-    );
+    let chat = ChatSessionData {
+        session_id: sample_uuid(0x55),
+        expires_at: 1_234_567_890_123,
+        public_key: pub_key.clone(),
+        key_signature: key_sig.clone(),
+    };
 
     let mut entry = PlayerInfoEntry::new(sample_uuid(1), "CryptoUser");
     entry.chat_session = Some(chat);
 
     let packet = PlayerInfoUpdatePacket::single(PlayerInfoAction::InitializeChat as u8, entry);
-    let encoded = packet.encode().unwrap();
-    let decoded = PlayerInfoUpdatePacket::decode(&encoded).unwrap();
+    let encoded = packet.encode_payload().unwrap();
+    let decoded = PlayerInfoUpdatePacket::decode_payload(&encoded).unwrap();
 
     let decoded_chat = decoded.entries[0].chat_session.as_ref().unwrap();
     assert_eq!(decoded_chat.session_id, sample_uuid(0x55));
@@ -607,9 +443,7 @@ fn test_chat_session_key_and_signature_exact_preservation() {
 
 #[test]
 fn test_independent_protocol_777_player_info_update_fixture() {
-    // Independently constructed framed fixture for Java 26.3 protocol 777 PlayerInfoUpdate:
-    // Frame length: 27 bytes (0x1B)
-    // Packet ID: VarInt 0x47 (clientbound PlayerInfoUpdate)
+    // Independently constructed body of a Java 26.3 protocol 777 PlayerInfoUpdate:
     // Actions bitmask: 0x20 (UpdateDisplayName)
     // Number of entries: VarInt 1 (0x01)
     // UUID: 16 bytes [0x07; 16]
@@ -619,9 +453,6 @@ fn test_independent_protocol_777_player_info_update_fixture() {
     //   length (u16 BE): 0x00, 0x04
     //   string: b"Nick"
     let mut fixture = Vec::new();
-    // Frame length = 1 (packet ID 0x47) + 1 (action 0x20) + 1 (count 1) + 16 (UUID) + 1 (has_dn) + 1 (tag 0x08) + 2 (len 4) + 4 (Nick) = 27 bytes
-    write_varint(27, &mut fixture);
-    write_varint(0x47, &mut fixture); // Packet ID 0x47
     fixture.push(0x20); // Action: UpdateDisplayName
     write_varint(1, &mut fixture); // 1 entry
     fixture.extend_from_slice(&[0x07; 16]); // UUID
@@ -630,8 +461,8 @@ fn test_independent_protocol_777_player_info_update_fixture() {
     fixture.extend_from_slice(&[0x00, 0x04]); // length 4
     fixture.extend_from_slice(b"Nick"); // string "Nick"
 
-    let packet = PlayerInfoUpdatePacket::decode(&fixture)
-        .expect("fixture decoding must succeed with packet ID 0x47");
+    let packet =
+        PlayerInfoUpdatePacket::decode_payload(&fixture).expect("fixture decoding must succeed");
     assert_eq!(packet.actions, 0x20);
     assert_eq!(packet.entries.len(), 1);
     assert_eq!(packet.entries[0].uuid, [0x07; 16]);
@@ -640,7 +471,7 @@ fn test_independent_protocol_777_player_info_update_fixture() {
 
 #[test]
 fn test_network_nbt_compound_display_name_decoding() {
-    // Independently constructed framed fixture with anonymous TAG_Compound display name:
+    // Independently constructed fixture with anonymous TAG_Compound display name:
     // Actions: 0x20
     // has_display_name: true
     // Anonymous TAG_Compound (0x0A):
@@ -660,17 +491,13 @@ fn test_network_nbt_compound_display_name_decoding() {
     compound.extend_from_slice(b"Hello");
     compound.push(0x00); // TAG_End
 
-    let payload_len = 1 + 1 + 16 + 1 + compound.len();
-    let total_frame_len = 1 + payload_len; // 1 byte for VarInt 0x47
-    write_varint(total_frame_len as i32, &mut fixture);
-    write_varint(0x47, &mut fixture);
     fixture.push(0x20);
     write_varint(1, &mut fixture);
     fixture.extend_from_slice(&[0x08; 16]);
     fixture.push(0x01);
     fixture.extend_from_slice(&compound);
 
-    let packet = PlayerInfoUpdatePacket::decode(&fixture)
+    let packet = PlayerInfoUpdatePacket::decode_payload(&fixture)
         .expect("compound display name fixture must decode successfully");
     assert_eq!(packet.entries[0].display_name.as_deref(), Some("Hello"));
 }
@@ -678,7 +505,6 @@ fn test_network_nbt_compound_display_name_decoding() {
 #[test]
 fn test_actions_0x40_and_0x80_wire_fixture() {
     // Test independently constructed wire bytes for UpdateListOrder (0x40) and UpdateHat (0x80)
-    let mut fixture = Vec::new();
     let mut payload = Vec::new();
     payload.push(0xC0); // 0x40 | 0x80
     write_varint(1, &mut payload); // 1 entry
@@ -686,12 +512,7 @@ fn test_actions_0x40_and_0x80_wire_fixture() {
     write_varint(42, &mut payload); // list_order = 42
     payload.push(0x01); // show_hat = true
 
-    let total_frame_len = 1 + payload.len();
-    write_varint(total_frame_len as i32, &mut fixture);
-    write_varint(0x47, &mut fixture);
-    fixture.extend_from_slice(&payload);
-
-    let packet = PlayerInfoUpdatePacket::decode(&fixture)
+    let packet = PlayerInfoUpdatePacket::decode_payload(&payload)
         .expect("0xC0 actions fixture must decode successfully");
     assert_eq!(packet.actions, 0xC0);
     assert_eq!(packet.entries[0].list_order, 42);
@@ -728,21 +549,21 @@ fn test_encode_field_size_limit_validations() {
     too_long(PlayerInfoUpdatePacket::single(add, entry), 17, 16);
 
     let mut entry = PlayerInfoEntry::new(uuid, "Steve");
-    entry.chat_session = Some(ChatSessionData::new(
-        sample_uuid(2),
-        12345,
-        vec![0x42; 513],
-        vec![1, 2, 3],
-    ));
+    entry.chat_session = Some(ChatSessionData {
+        session_id: sample_uuid(2),
+        expires_at: 12345,
+        public_key: vec![0x42; 513],
+        key_signature: vec![1, 2, 3],
+    });
     too_long(PlayerInfoUpdatePacket::single(chat, entry), 513, 512);
 
     let mut entry = PlayerInfoEntry::new(uuid, "Steve");
-    entry.chat_session = Some(ChatSessionData::new(
-        sample_uuid(2),
-        12345,
-        vec![1, 2, 3],
-        vec![0x42; 4097],
-    ));
+    entry.chat_session = Some(ChatSessionData {
+        session_id: sample_uuid(2),
+        expires_at: 12345,
+        public_key: vec![1, 2, 3],
+        key_signature: vec![0x42; 4097],
+    });
     too_long(PlayerInfoUpdatePacket::single(chat, entry), 4097, 4096);
 
     let mut entry = PlayerInfoEntry::new(uuid, "Steve");
@@ -779,6 +600,17 @@ fn test_decode_enforces_the_same_field_limits() {
 }
 
 /// Wraps an anonymous NBT component in a display-name-only packet payload.
+/// Reads a display name that is all there is in `component`.
+fn read_name(component: &[u8]) -> Result<PlayerDisplayName, ProtocolError> {
+    let packet = PlayerInfoUpdatePacket::decode_payload(&display_name_payload(component))?;
+    let name = packet
+        .entries
+        .into_iter()
+        .next()
+        .and_then(|entry| entry.display_name);
+    Ok(name.expect("a name"))
+}
+
 fn display_name_payload(component: &[u8]) -> Vec<u8> {
     let mut payload = vec![0x20, 0x01];
     payload.extend([0x07; 16]);
@@ -806,20 +638,14 @@ fn test_display_name_uses_modified_utf8() {
 
     // U+0000 is C0 80 and never a zero byte.
     let nul = [0x08, 0x00, 0x02, 0xC0, 0x80];
-    assert_eq!(
-        PlayerDisplayName::from_raw_nbt(&nul).unwrap(),
-        PlayerDisplayName::plain("\0")
-    );
+    assert_eq!(read_name(&nul).unwrap(), PlayerDisplayName::from("\0"));
     for invalid in [
         &[0x08, 0x00, 0x01, 0x00][..],                   // Raw NUL.
         &[0x08, 0x00, 0x04, 0xF0, 0x9F, 0x98, 0x80][..], // Standard 4-byte UTF-8.
         &[0x08, 0x00, 0x03, 0xED, 0xA0, 0xBD][..],       // Lone high surrogate.
         &[0x08, 0x00, 0x03, 0xED, 0xB8, 0x80][..],       // Lone low surrogate.
     ] {
-        assert_eq!(
-            PlayerDisplayName::from_raw_nbt(invalid),
-            Err(ProtocolError::InvalidUtf8)
-        );
+        assert_eq!(read_name(invalid), Err(ProtocolError::InvalidUtf8));
     }
 }
 
@@ -840,7 +666,6 @@ fn test_nested_component_is_preserved_byte_for_byte() {
     let decoded = PlayerInfoUpdatePacket::decode_payload(&payload).unwrap();
     let name = decoded.entries[0].display_name.as_ref().unwrap();
     assert_eq!(name.as_str(), "Nick");
-    assert_eq!(name.raw_nbt(), Some(&component[..]));
     assert_eq!(decoded.encode_payload().unwrap(), payload);
 
     // {"translate":"k"} has no literal text and still survives a round trip.
@@ -866,11 +691,11 @@ fn test_nested_component_is_preserved_byte_for_byte() {
         0x08, 0x00, 0x04, b't', b'e', b'x', b't', 0x00, 0x01, b'a',
         0x00,
     ];
-    let name = PlayerDisplayName::from_raw_nbt(&reversed).unwrap();
+    let name = read_name(&reversed).unwrap();
     assert_eq!(name.as_str(), "ab");
 
     assert_eq!(
-        PlayerDisplayName::from_raw_nbt(&[0x0A, 0x00]),
+        read_name(&[0x0A, 0x00]),
         Err(ProtocolError::UnsupportedComponent)
     );
 }
@@ -952,27 +777,4 @@ fn test_full_action_mask_wire_fixture() {
     assert_eq!(entry.list_order, 42);
     assert!(!entry.show_hat);
     assert_eq!(decoded.encode_payload().unwrap(), payload);
-}
-
-#[test]
-fn test_tracker_list_order_and_hat() {
-    let mut tracker = TabListTracker::new();
-    let uuid = sample_uuid(4);
-    let entry = sample_entry(4, "OrderHatTester");
-    tracker.add_player(entry);
-
-    // Update list order
-    let order_packet = tracker.update_list_order(&uuid, 77).unwrap();
-    assert_eq!(
-        order_packet.actions,
-        PlayerInfoAction::UpdateListOrder as u8
-    );
-    assert_eq!(order_packet.entries[0].list_order, 77);
-    assert_eq!(tracker.get_player(&uuid).unwrap().list_order, 77);
-
-    // Update hat
-    let hat_packet = tracker.update_hat(&uuid, false).unwrap();
-    assert_eq!(hat_packet.actions, PlayerInfoAction::UpdateHat as u8);
-    assert!(!hat_packet.entries[0].show_hat);
-    assert!(!tracker.get_player(&uuid).unwrap().show_hat);
 }

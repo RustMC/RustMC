@@ -5,7 +5,7 @@
 //! state ids here, so sampling never looks at a string.
 //! Done: the int, float and state providers the Overworld uses, references
 //! into the `block_state_provider` registry, and the [`Loader`] every parser
-//! shares. Not done: nothing known.
+//! shares.
 //!
 //! Sources: the official 26.3 data files; minecraft.wiki `Configured
 //! feature/int provider`, `Block state provider`.
@@ -78,6 +78,14 @@ impl<'a> Loader<'a> {
             .borrow_mut()
             .insert(key, Arc::clone(&document));
         Ok(document)
+    }
+
+    /// The Overworld's sea level: water fills up to the block below it.
+    pub fn sea_level(&self) -> Result<i32, String> {
+        int(
+            &*self.document("noise_settings", "minecraft:overworld")?,
+            "sea_level",
+        )
     }
 
     /// Supplies a document without a file, for tests and built-in data.

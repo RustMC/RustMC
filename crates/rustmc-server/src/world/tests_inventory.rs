@@ -1,4 +1,6 @@
 //! Unit tests for `world::inventory`: slot transactions and stacking.
+//!
+//! Why: a refused move must leave the inventory as it was.
 
 use super::inventory::*;
 use crate::item::{DEFAULT_MAX_STACK, ItemStack};

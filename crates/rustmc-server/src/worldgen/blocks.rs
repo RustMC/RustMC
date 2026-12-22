@@ -5,12 +5,15 @@
 //! array read, not a name comparison.
 //! Done: names, properties, defaults and property changes from the official
 //! `reports/blocks.json`; heightmap, fluid, replaceability and light classes;
-//! tag membership as bit sets. Not done: collision and occlusion shapes,
-//! which no official report contains; `opaque` is derived from the motion
-//! tag and a list of non-full blocks.
+//! tag membership as bit sets; block entity types.
+//! TODO: exact collision shapes, which no official report contains; `opaque` is
+//! derived from the motion tag and a list of non-full blocks.
 //!
 //! Sources: the official 26.3 block report and block tags; minecraft.wiki
 //! `Light` (emission and opacity), `Heightmap`, `Opacity`.
+
+mod entities;
+pub(crate) use entities::block_entity_type;
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -47,6 +50,8 @@ pub struct Block {
     /// Property name, its values in state order and the id step between two
     /// neighbouring values.
     properties: Vec<(String, Vec<String>, u16)>,
+    /// The network number of its block entity type, if it has one.
+    entity: Option<u32>,
 }
 
 /// A set of block states, such as the members of a tag.
@@ -82,6 +87,8 @@ pub struct BlockTable {
     flags: Vec<u16>,
     /// Light emitted (high nibble) and absorbed (low nibble) per state.
     light: Vec<u8>,
+    /// Directional 6-face light occlusion for partial blocks (slabs, stairs, etc.).
+    occlusion: Vec<crate::worldgen::light::occlusion::FaceOcclusion>,
     tags: BlockTags,
 }
 
@@ -90,6 +97,27 @@ impl BlockTable {
     pub fn load(report: &Path, tags: BlockTags) -> Result<Self, WorldgenError> {
         Self::from_report(&read_json(report)?, tags)
             .map_err(|error| WorldgenError::Invalid(format!("{}: {error}", report.display())))
+    }
+
+    /// Gives the blocks that have a block entity the network number of its
+    /// type.
+    pub fn number_block_entities(
+        &mut self,
+        id: impl Fn(&str) -> Option<u32>,
+    ) -> Result<(), String> {
+        for block in &mut self.blocks {
+            if let Some(kind) = entities::block_entity_type(&block.name) {
+                let kind = format!("minecraft:{kind}");
+                let id = id(&kind).ok_or_else(|| format!("no block entity type {kind}"))?;
+                block.entity = Some(id);
+            }
+        }
+        Ok(())
+    }
+
+    /// The network number of the block entity type of a state's block.
+    pub fn block_entity(&self, state: State) -> Option<u32> {
+        self.block(state).entity
     }
 
     /// Builds the table from a parsed block report.
@@ -109,6 +137,7 @@ impl BlockTable {
             owner: vec![0; count],
             flags: vec![0; count],
             light: vec![0; count],
+            occlusion: vec![crate::worldgen::light::occlusion::FaceOcclusion::NONE; count],
             tags,
         };
         for (name, block) in object {
@@ -178,6 +207,7 @@ impl BlockTable {
             default,
             first,
             properties,
+            entity: None,
         });
         self.by_name.insert(name.to_owned(), index);
         for offset in 0..states.len() {
@@ -187,8 +217,20 @@ impl BlockTable {
         for offset in 0..states.len() {
             let state = first + offset as State;
             let key = self.key(state);
-            self.flags[usize::from(state)] = self.classify(name, &key);
+            let flags = self.classify(name, &key);
+            self.flags[usize::from(state)] = flags;
             self.light[usize::from(state)] = self.light_class(name, state);
+            // Blocks absorbing all light need no face shapes.
+            self.occlusion[usize::from(state)] = if self.opacity(state) == 15 {
+                crate::worldgen::light::occlusion::FaceOcclusion::NONE
+            } else {
+                crate::worldgen::light::occlusion::FaceOcclusion::for_block_state(
+                    name,
+                    &key,
+                    &self.tags,
+                    |property| self.highest_number(state, property),
+                )?
+            };
         }
         Ok(())
     }
@@ -237,9 +279,32 @@ impl BlockTable {
         flags
     }
 
+    /// Snow at its highest `layers` value. Measured on official 26.3 it
+    /// absorbs all light like a full cube; only lighting treats it so (it is
+    /// not a solid opaque block for world generation).
+    fn is_full_snow(&self, name: &str, state: State) -> bool {
+        if name != "minecraft:snow" {
+            return false;
+        }
+        let highest = self.highest_number(state, "layers");
+        let layers = self
+            .property(state, "layers")
+            .and_then(|v| v.parse::<u8>().ok());
+        layers.is_some() && layers == highest
+    }
+
+    /// The highest value of a numeric property of `state`'s block.
+    fn highest_number(&self, state: State, property: &str) -> Option<u8> {
+        self.block(state)
+            .properties
+            .iter()
+            .find(|(key, _, _)| key == property)
+            .and_then(|(_, values, _)| values.iter().filter_map(|v| v.parse::<u8>().ok()).max())
+    }
+
     fn light_class(&self, name: &str, state: State) -> u8 {
         let flags = self.flags[usize::from(state)];
-        let absorbed = if flags & FLAG_OPAQUE != 0 {
+        let absorbed = if flags & FLAG_OPAQUE != 0 || self.is_full_snow(name, state) {
             15
         } else if flags & (FLAG_WATER | FLAG_LAVA | FLAG_LEAVES) != 0
             || matches!(
@@ -558,6 +623,12 @@ impl BlockTable {
     #[inline]
     pub fn emission(&self, state: State) -> u8 {
         self.light[usize::from(state)] >> 4
+    }
+
+    /// Directional face occlusion of `state` (`NONE` for full cubes and open blocks).
+    #[inline]
+    pub fn occlusion(&self, state: State) -> crate::worldgen::light::occlusion::FaceOcclusion {
+        self.occlusion[usize::from(state)]
     }
 }
 

@@ -14,9 +14,8 @@
 //! `wet_sponge` + `bucket` -> `water_bucket`, `lit` block state, autonomous
 //! ticking with no viewers, breaking drops, crash-safe journaling, and
 //! official 26.3 NBT persistence.
-//! Not done: awarding stored `RecipesUsed` experience when taking output
-//! (tracked for later), furnace recipe book tab auto-fill, ambient crackle
-//! sound.
+//! TODO: awarding stored `RecipesUsed` experience when taking output (tracked
+//! for later), furnace recipe book tab auto-fill, ambient crackle sound.
 //!
 //! Sources: minecraft.wiki `Java Edition protocol/Packets` (Open Screen, Set
 //! Container Data, Set Container Content, Set Container Slot); menu ids,
@@ -43,8 +42,8 @@ use crate::recipes::{FurnaceKind, Recipes, crafting_remainder};
 use crate::server::connection::{ConnectionId, Outgoing};
 use crate::server::items::ItemTable;
 use crate::server::world::view::chunk_of_block;
-use crate::storage::container_journal::ContainerEdit;
 use crate::storage::furnaces::{FURNACE_SLOTS, FurnaceData, read_furnace_entity};
+use crate::storage::journal::Edit;
 use crate::storage::world_files::StorageError;
 use crate::world::container::Layout;
 
@@ -231,7 +230,7 @@ fn current_smelt_target(
         .max_stack(&recipe.result_id)
         .unwrap_or_else(|| default_max_stack(&recipe.result_id));
     let fits = match &data.slots[OUTPUT_SLOT] {
-        None => true,
+        None => !data.is_reserved(OUTPUT_SLOT),
         Some(out) => {
             out.item() == recipe.result_id
                 && out.components().is_empty()
@@ -296,13 +295,10 @@ impl Game {
         }
     }
 
-    /// Replays recovered furnace edits from the shared container journal.
-    pub(super) fn replay_furnace_edit(
-        &mut self,
-        edit: &ContainerEdit,
-    ) -> Result<bool, StorageError> {
+    /// Replays a recovered furnace edit from the journal.
+    pub(super) fn replay_furnace_edit(&mut self, edit: &Edit) -> Result<bool, StorageError> {
         match edit {
-            ContainerEdit::Set { pos, tag } => {
+            Edit::Set { pos, tag } => {
                 let Some((_, data)) = read_furnace_entity(tag, |item| self.items.max_stack(item))
                 else {
                     return Ok(false);
@@ -312,14 +308,14 @@ impl Game {
                 self.store.mark_dirty(pos.0, pos.2);
                 Ok(true)
             }
-            ContainerEdit::Remove { pos } => {
+            Edit::Remove { pos } => {
                 self.try_ensure_chunk_furnaces(chunk_of_block(*pos))?;
                 if self.furnaces.blocks.remove(pos).is_some() {
                     self.store.mark_dirty(pos.0, pos.2);
                 }
                 Ok(false)
             }
-            ContainerEdit::Player { .. } => Ok(false),
+            Edit::Block(_) | Edit::Player { .. } | Edit::Entity { .. } => Ok(false),
         }
     }
 
@@ -436,11 +432,22 @@ impl Game {
         open: OpenFurnace,
     ) {
         let block_slots = self.read_furnace_slots(open.pos).to_vec();
+        let data = self.furnaces.blocks.get(&open.pos);
+        let reserved: Vec<usize> = (0..FURNACE_SLOTS)
+            .filter(|slot| data.is_some_and(|data| data.is_reserved(*slot)))
+            .collect();
         let Some(BlockWindowClick {
             before,
             after,
             thrown,
-        }) = self.click_block_window(id, &packet, Layout::Furnace, block_slots, Some(open.kind))
+        }) = self.click_block_window(
+            id,
+            &packet,
+            Layout::Furnace,
+            block_slots,
+            &reserved,
+            Some(open.kind),
+        )
         else {
             return;
         };
@@ -750,6 +757,24 @@ mod tests {
         let out = step_furnace(&mut data, Some(&recipes), &items);
         assert_eq!(out.lit_changed, Some(false));
         assert_eq!(data.lit_time_remaining, 0);
+    }
+
+    #[test]
+    fn nothing_smelts_into_a_slot_with_an_unreadable_stack() {
+        let recipes = test_recipes();
+        let items = ItemTable::default();
+        let mut data = FurnaceData::empty(FurnaceKind::Furnace);
+        data.slots[0] = Some(ItemStack::try_new("minecraft:cobblestone", 1, 64).unwrap());
+        data.slots[1] = Some(ItemStack::try_new("minecraft:coal", 1, 64).unwrap());
+        data.kept.push(crate::storage::players::KeptStack {
+            slot: OUTPUT_SLOT as u8,
+            tag: crate::storage::nbt::Tag::Compound(std::collections::BTreeMap::new()),
+        });
+        let before = data.clone();
+        for _ in 0..300 {
+            step_furnace(&mut data, Some(&recipes), &items);
+        }
+        assert_eq!(data, before);
     }
 
     #[test]

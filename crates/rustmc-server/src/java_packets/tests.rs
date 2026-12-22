@@ -1,5 +1,7 @@
 //! Checks every packet id in `java_packets` against the official 26.3 packet
 //! report from the operator-provisioned data root.
+//!
+//! Why: one wrong id breaks the game in a way that is hard to trace.
 
 use super::*;
 
@@ -471,6 +473,12 @@ fn every_packet_id_matches_the_official_report() {
         (
             "play",
             "clientbound",
+            "minecraft:level_event",
+            play::clientbound::LEVEL_EVENT,
+        ),
+        (
+            "play",
+            "clientbound",
             "minecraft:login",
             play::clientbound::LOGIN,
         ),
@@ -491,6 +499,36 @@ fn every_packet_id_matches_the_official_report() {
             "clientbound",
             "minecraft:set_chunk_cache_center",
             play::clientbound::SET_CHUNK_CACHE_CENTER,
+        ),
+        (
+            "play",
+            "clientbound",
+            "minecraft:set_experience",
+            play::clientbound::SET_EXPERIENCE,
+        ),
+        (
+            "play",
+            "clientbound",
+            "minecraft:change_difficulty",
+            play::clientbound::CHANGE_DIFFICULTY,
+        ),
+        (
+            "play",
+            "clientbound",
+            "minecraft:explode",
+            play::clientbound::EXPLODE,
+        ),
+        (
+            "play",
+            "clientbound",
+            "minecraft:set_entity_motion",
+            play::clientbound::SET_ENTITY_MOTION,
+        ),
+        (
+            "play",
+            "clientbound",
+            "minecraft:set_equipment",
+            play::clientbound::SET_EQUIPMENT,
         ),
         (
             "play",
@@ -599,6 +637,30 @@ fn every_packet_id_matches_the_official_report() {
             "clientbound",
             "minecraft:update_recipes",
             play::clientbound::UPDATE_RECIPES,
+        ),
+        (
+            "play",
+            "serverbound",
+            "minecraft:attack",
+            play::serverbound::ATTACK,
+        ),
+        (
+            "play",
+            "serverbound",
+            "minecraft:interact",
+            play::serverbound::INTERACT,
+        ),
+        (
+            "play",
+            "clientbound",
+            "minecraft:damage_event",
+            play::clientbound::DAMAGE_EVENT,
+        ),
+        (
+            "play",
+            "clientbound",
+            "minecraft:hurt_animation",
+            play::clientbound::HURT_ANIMATION,
         ),
     ];
     let mismatches: Vec<String> = ids

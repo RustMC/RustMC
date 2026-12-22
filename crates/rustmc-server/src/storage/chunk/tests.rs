@@ -1,15 +1,16 @@
 //! Unit tests for `storage::chunk`.
+//!
+//! Why: a mistake here damages a saved world.
 
 use super::*;
-use crate::server::world::terrain::{TerrainPalette, generate, tests::tables};
+use crate::server::world::flat::{Block, Flat, tables};
 use crate::storage::nbt::{parse_root, write_root};
-use crate::world::{Block, Generator};
 
 #[test]
 fn a_generated_column_with_edits_round_trips_through_nbt_bytes() {
     let tables = tables();
-    let palette = TerrainPalette::resolve(&tables).expect("palette");
-    let mut column = generate(Generator::new(9), &palette, -2, 5);
+    let flat = Flat::resolve(&tables).expect("flat ground");
+    let mut column = flat.column(-2, 5);
     column.set(3, 100, 4, Block::Obsidian as u32);
     column.set(15, -64, 15, Block::Sand as u32);
     let tag = encode(&column, &tables, 1234).expect("encode");
@@ -100,6 +101,80 @@ fn unknown_blocks_fail_instead_of_turning_into_air() {
         decode(&tag, &tables),
         Err(ChunkError::UnknownName("minecraft:not_a_block".to_owned()))
     );
+}
+
+#[test]
+fn block_and_fluid_ticks_round_trip_in_the_official_nbt_format() {
+    use crate::server::world::column::SavedTick;
+
+    let tables = tables();
+    let mut column = Column::filled(0, 0, tables.air_state(), 0);
+    let blocks = vec![
+        SavedTick {
+            target: "minecraft:sand".into(),
+            x: 6,
+            y: 10,
+            z: 6,
+            delay: 2,
+            priority: 0,
+        },
+        SavedTick {
+            target: "minecraft:dragon_egg".into(),
+            x: 14,
+            y: 10,
+            z: 14,
+            delay: 5,
+            priority: 0,
+        },
+    ];
+    let fluids = vec![
+        SavedTick {
+            target: "minecraft:water".into(),
+            x: 2,
+            y: 10,
+            z: 2,
+            delay: 5,
+            priority: 0,
+        },
+        SavedTick {
+            target: "minecraft:flowing_lava".into(),
+            x: 4,
+            y: 10,
+            z: 4,
+            delay: 29,
+            priority: 0,
+        },
+    ];
+    column.set_ticks(blocks.clone(), fluids.clone());
+    let tag = encode(&column, &tables, 7).expect("encode");
+    let raw_blocks = tag
+        .get("block_ticks")
+        .and_then(Tag::as_list)
+        .expect("block_ticks");
+    assert_eq!(raw_blocks.len(), 2);
+    assert_eq!(
+        raw_blocks[0].get("i").and_then(Tag::as_str),
+        Some("minecraft:sand")
+    );
+    assert_eq!(raw_blocks[0].get("t").and_then(Tag::as_i32), Some(2));
+    assert_eq!(raw_blocks[0].get("p").and_then(Tag::as_i32), Some(0));
+    assert_eq!(raw_blocks[0].get("x").and_then(Tag::as_i32), Some(6));
+    assert_eq!(raw_blocks[0].get("y").and_then(Tag::as_i32), Some(10));
+    assert_eq!(raw_blocks[0].get("z").and_then(Tag::as_i32), Some(6));
+    let raw_fluids = tag
+        .get("fluid_ticks")
+        .and_then(Tag::as_list)
+        .expect("fluid_ticks");
+    assert_eq!(raw_fluids.len(), 2);
+    assert_eq!(
+        raw_fluids[1].get("i").and_then(Tag::as_str),
+        Some("minecraft:flowing_lava")
+    );
+    assert_eq!(raw_fluids[1].get("t").and_then(Tag::as_i32), Some(29));
+
+    let decoded = decode(&tag, &tables).expect("decode");
+    assert_eq!(decoded.block_ticks(), blocks.as_slice());
+    assert_eq!(decoded.fluid_ticks(), fluids.as_slice());
 }
 
 #[test]

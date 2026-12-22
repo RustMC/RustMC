@@ -1,4 +1,6 @@
 //! Unit tests, part 2 of 5.
+//!
+//! Why: a feature must stay within the chunks it may write to.
 
 use super::*;
 

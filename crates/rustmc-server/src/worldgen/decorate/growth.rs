@@ -2,7 +2,7 @@
 //!
 //! Why: each is a small fixed procedure of its own.
 //! Done: `huge_brown_mushroom`, `huge_red_mushroom`, `bamboo`, `coral_tree`
-//! and `coral_claw`. Not done: nothing known.
+//! and `coral_claw`.
 //!
 //! Sources: minecraft.wiki `Huge Mushroom`, `Bamboo`, `Coral Reef`,
 //! `Configured feature`.

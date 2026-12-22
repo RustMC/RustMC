@@ -1,5 +1,7 @@
 //! Unit tests for `net::session_server`, including a local HTTP stand-in for
 //! the session server so no test reaches the internet.
+//!
+//! Why: an answer about another player must never let someone in.
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
@@ -69,7 +71,7 @@ fn has_joined_sends_the_documented_query_and_reads_the_profile() {
         "200 OK",
         r#"{"id":"b50ad385829d3141a2167e7d7539ba7f","name":"Notch","properties":[]}"#,
     );
-    let profile = HttpSessionServer::new(&base)
+    let profile = HttpSessionServer::new(&base, &base)
         .has_joined("Notch", "-7c9d5b0044c130109a5d7b5fb5c317c02b4e28c1")
         .expect("reachable")
         .expect("joined");
@@ -87,12 +89,47 @@ fn has_joined_sends_the_documented_query_and_reads_the_profile() {
 fn no_content_means_not_joined_and_errors_are_unavailable() {
     let (base, _request) = serve_once("204 No Content", "");
     assert_eq!(
-        HttpSessionServer::new(&base).has_joined("Notch", "00"),
+        HttpSessionServer::new(&base, &base).has_joined("Notch", "00"),
         Ok(None)
     );
     let (base, _request) = serve_once("500 Internal Server Error", "");
     assert!(matches!(
-        HttpSessionServer::new(&base).has_joined("Notch", "00"),
+        HttpSessionServer::new(&base, &base).has_joined("Notch", "00"),
         Err(VerifyError::Unavailable(_))
     ));
+}
+
+#[test]
+fn account_named_asks_for_the_name_and_reads_the_account() {
+    let (base, request) = serve_once(
+        "200 OK",
+        r#"{"id":"b50ad385829d3141a2167e7d7539ba7f","name":"Notch"}"#,
+    );
+    let account = HttpSessionServer::new("http://127.0.0.1:1", &format!("{base}/"))
+        .account_named("notch")
+        .expect("reachable")
+        .expect("exists");
+    assert_eq!(account.name, "Notch");
+    let line = request.recv().expect("request line");
+    assert!(
+        line.starts_with("GET /minecraft/profile/lookup/name/notch "),
+        "{line}"
+    );
+}
+
+#[test]
+fn unknown_names_are_none_and_failures_are_errors() {
+    let (base, _request) = serve_once("404 Not Found", r#"{"errorMessage":"none"}"#);
+    assert_eq!(
+        HttpSessionServer::new(&base, &base).account_named("Nobody"),
+        Ok(None)
+    );
+    let (base, _request) = serve_once("429 Too Many Requests", "");
+    assert!(matches!(
+        HttpSessionServer::new(&base, &base).account_named("Notch"),
+        Err(VerifyError::Unavailable(_))
+    ));
+    // Nothing listens there, so an answer proves that no request was made.
+    let nowhere = HttpSessionServer::new("http://127.0.0.1:1", "http://127.0.0.1:1");
+    assert_eq!(nowhere.account_named("../name?x"), Ok(None));
 }

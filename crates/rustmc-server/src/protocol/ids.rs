@@ -1,5 +1,8 @@
 //! Protocol numeric ID lookups for Java Edition 26.3 (protocol 777).
 //!
+//! Why: packets carry numbers for items and enchantments, and saved files carry
+//! names; the numbers belong to Mojang's data and are read from it.
+//!
 //! Static built-in registries (`minecraft:item`, `minecraft:data_component_type`,
 //! `minecraft:potion`, `minecraft:mob_effect`) are loaded from the official
 //! server's `reports/registries.json`.
@@ -22,7 +25,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-use crate::preview_data::RegistryManifest;
+use crate::registry_manifest::RegistryManifest;
 
 /// Maximum `reports/registries.json` payload size accepted when loading static IDs.
 pub const MAX_REGISTRIES_JSON_BYTES: usize = 16 * 1024 * 1024;
@@ -36,16 +39,19 @@ const REGISTRY_ATTRIBUTE: &str = "minecraft:attribute";
 const REGISTRY_SOUND_EVENT: &str = "minecraft:sound_event";
 const REGISTRY_MENU: &str = "minecraft:menu";
 const REGISTRY_BLOCK: &str = "minecraft:block";
+const REGISTRY_BLOCK_ENTITY_TYPE: &str = "minecraft:block_entity_type";
 /// Registries whose ids the recipe book sends.
 pub const RECIPE_DISPLAY: &str = "minecraft:recipe_display";
 pub const SLOT_DISPLAY: &str = "minecraft:slot_display";
 pub const RECIPE_BOOK_CATEGORY: &str = "minecraft:recipe_book_category";
 const RECIPE_BOOK_REGISTRIES: [&str; 3] = [RECIPE_DISPLAY, SLOT_DISPLAY, RECIPE_BOOK_CATEGORY];
+const REGISTRY_PARTICLE_TYPE: &str = "minecraft:particle_type";
 
 const REGISTRY_ENCHANTMENT: &str = "minecraft:enchantment";
 const REGISTRY_TRIM_PATTERN: &str = "minecraft:trim_pattern";
 const REGISTRY_TRIM_MATERIAL: &str = "minecraft:trim_material";
 const REGISTRY_INSTRUMENT: &str = "minecraft:instrument";
+const REGISTRY_DAMAGE_TYPE: &str = "minecraft:damage_type";
 
 /// Errors encountered while loading or validating `reports/registries.json`.
 #[derive(Debug)]
@@ -226,8 +232,10 @@ pub struct ProtocolIds {
     sound_events: RegistryLookup,
     menus: RegistryLookup,
     blocks: RegistryLookup,
+    block_entity_types: RegistryLookup,
     /// The registries the recipe book needs, by name.
     recipe_book: Vec<(&'static str, RegistryLookup)>,
+    particle_types: RegistryLookup,
 }
 
 impl ProtocolIds {
@@ -306,6 +314,10 @@ impl ProtocolIds {
             Some(value) => RegistryLookup::parse(file, REGISTRY_BLOCK, Some(value))?,
             None => RegistryLookup::default(),
         };
+        let block_entity_types = match root_obj.get(REGISTRY_BLOCK_ENTITY_TYPE) {
+            Some(value) => RegistryLookup::parse(file, REGISTRY_BLOCK_ENTITY_TYPE, Some(value))?,
+            None => RegistryLookup::default(),
+        };
 
         let mut recipe_book = Vec::new();
         for registry in RECIPE_BOOK_REGISTRIES {
@@ -316,6 +328,10 @@ impl ProtocolIds {
                 ));
             }
         }
+        let particle_types = match root_obj.get(REGISTRY_PARTICLE_TYPE) {
+            Some(value) => RegistryLookup::parse(file, REGISTRY_PARTICLE_TYPE, Some(value))?,
+            None => RegistryLookup::default(),
+        };
 
         Ok(Self {
             recipe_book,
@@ -328,6 +344,8 @@ impl ProtocolIds {
             sound_events,
             menus,
             blocks,
+            block_entity_types,
+            particle_types,
         })
     }
 
@@ -341,6 +359,12 @@ impl ProtocolIds {
     #[must_use]
     pub fn entity_type_id(&self, name: &str) -> Option<u32> {
         self.entity_types.id(name)
+    }
+
+    /// Returns the `minecraft:particle_type` protocol ID for `name`.
+    #[must_use]
+    pub fn particle_type_id(&self, name: &str) -> Option<u32> {
+        self.particle_types.id(name)
     }
 
     /// Returns the `minecraft:attribute` protocol ID for `name`.
@@ -368,6 +392,12 @@ impl ProtocolIds {
             .iter()
             .find(|(known, _)| *known == registry)
             .and_then(|(_, lookup)| lookup.id(name))
+    }
+
+    /// Returns the `minecraft:block_entity_type` protocol ID for `name`.
+    #[must_use]
+    pub fn block_entity_type_id(&self, name: &str) -> Option<u32> {
+        self.block_entity_types.id(name)
     }
 
     /// Returns the `minecraft:block` protocol ID for `name`.
@@ -508,11 +538,12 @@ pub struct DynamicRegistryIds {
     trim_patterns: DynamicLookup,
     trim_materials: DynamicLookup,
     instruments: DynamicLookup,
+    damage_types: DynamicLookup,
 }
 
 impl DynamicRegistryIds {
     /// Extracts synced network IDs for `minecraft:enchantment`,
-    /// `minecraft:trim_pattern`, `minecraft:trim_material`, and
+    /// `minecraft:trim_pattern`, `minecraft:trim_material`, `minecraft:damage_type` and
     /// `minecraft:instrument` from `manifest`.
     #[must_use]
     pub fn from_manifest(manifest: &RegistryManifest) -> Self {
@@ -521,7 +552,14 @@ impl DynamicRegistryIds {
             trim_patterns: DynamicLookup::from_manifest(manifest, REGISTRY_TRIM_PATTERN),
             trim_materials: DynamicLookup::from_manifest(manifest, REGISTRY_TRIM_MATERIAL),
             instruments: DynamicLookup::from_manifest(manifest, REGISTRY_INSTRUMENT),
+            damage_types: DynamicLookup::from_manifest(manifest, REGISTRY_DAMAGE_TYPE),
         }
+    }
+
+    /// Returns the synced `minecraft:damage_type` network ID for `name`.
+    #[must_use]
+    pub fn damage_type_id(&self, name: &str) -> Option<u32> {
+        self.damage_types.id(name)
     }
 
     /// Returns the synced `minecraft:enchantment` network ID for `name`.

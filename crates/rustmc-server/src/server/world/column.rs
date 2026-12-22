@@ -4,13 +4,18 @@
 //! rather than a fixed block enum. Sections that hold a single state (open
 //! air, solid rock) keep one value instead of 4,096.
 //! Done: reads, writes with section promotion, conversion to the chunk
-//! adapter's column for encoding. Not done: palette compression of mixed
-//! sections in memory (a full section costs 8 KiB).
+//! adapter's column for encoding; the text of its signs and
+//! what its saved block entities show.
+//! TODO: palette compression of mixed sections in memory (a full section costs
+//! 8 KiB).
 
 use crate::chunk_adapter::{
     CHUNK_BIOMES, CHUNK_SIDE, EncodeError, OVERWORLD_HEIGHT, OVERWORLD_MIN_Y, SECTION_CELLS,
     SECTION_HEIGHT, SECTIONS, VanillaChunk,
 };
+
+use crate::storage::shown::Shown;
+use crate::storage::signs::{Sign, Signs};
 
 /// Highest buildable Y (exclusive) in the overworld.
 pub const MAX_Y: i32 = OVERWORLD_MIN_Y + OVERWORLD_HEIGHT as i32;
@@ -28,13 +33,32 @@ enum Section {
     Mixed(Box<[u16]>),
 }
 
-/// One 16x384x16 column.
+/// One scheduled block or fluid tick stored in a chunk (`block_ticks` /
+/// `fluid_ticks`), matching the Java 26.3 Anvil NBT layout.
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SavedTick {
+    /// Block or fluid registry identifier (NBT field `i`).
+    pub target: String,
+    pub x: i32,
+    pub y: i32,
+    pub z: i32,
+    /// Relative ticks until execution from chunk `LastUpdate` (NBT field `t`).
+    pub delay: i32,
+    /// Vanilla tick priority, lower runs earlier (NBT field `p`, 0 = normal).
+    pub priority: i32,
+}
+
+/// One 16x384x16 column.
+#[derive(Debug, Clone, PartialEq)]
 pub struct Column {
     pub x: i32,
     pub z: i32,
     sections: Vec<Section>,
     biomes: Vec<u32>,
+    block_ticks: Vec<SavedTick>,
+    fluid_ticks: Vec<SavedTick>,
+    signs: Signs,
+    shown: Shown,
 }
 
 fn cell(x: usize, local_y: usize, z: usize) -> usize {
@@ -49,6 +73,10 @@ impl Column {
             z,
             sections: vec![Section::Uniform(state); SECTIONS],
             biomes: vec![biome; CHUNK_BIOMES],
+            block_ticks: Vec::new(),
+            fluid_ticks: Vec::new(),
+            signs: Signs::new(),
+            shown: Shown::default(),
         }
     }
 
@@ -193,6 +221,56 @@ impl Column {
             .filter(|s| matches!(s, Section::Mixed(_)))
             .count();
         mixed * SECTION_CELLS * size_of::<u16>() + self.biomes.len() * 4
+    }
+
+    /// Scheduled block ticks saved with this column.
+    pub fn block_ticks(&self) -> &[SavedTick] {
+        &self.block_ticks
+    }
+
+    /// Scheduled fluid ticks saved with this column.
+    pub fn fluid_ticks(&self) -> &[SavedTick] {
+        &self.fluid_ticks
+    }
+
+    /// Replaces the scheduled block and fluid ticks saved with this column.
+    pub fn set_ticks(&mut self, block_ticks: Vec<SavedTick>, fluid_ticks: Vec<SavedTick>) {
+        self.block_ticks = block_ticks;
+        self.fluid_ticks = fluid_ticks;
+    }
+
+    /// What is written on the signs in this column. A sign without an entry is
+    /// blank.
+    pub fn signs(&self) -> &Signs {
+        &self.signs
+    }
+
+    /// Replaces what is written on the signs in this column.
+    pub fn set_signs(&mut self, signs: Signs) {
+        self.signs = signs;
+    }
+
+    /// Replaces or removes what is known about the sign at `pos`.
+    pub fn set_sign(&mut self, pos: (i32, i32, i32), sign: Option<Sign>) {
+        match sign {
+            Some(sign) => self.signs.insert(pos, sign),
+            None => self.signs.remove(&pos),
+        };
+    }
+
+    /// The block entities of the saved column that show data.
+    pub fn shown(&self) -> &Shown {
+        &self.shown
+    }
+
+    /// Replaces them.
+    pub fn set_shown(&mut self, shown: Shown) {
+        self.shown = shown;
+    }
+
+    /// Forgets the one at `pos`, where another block now stands.
+    pub fn forget_shown(&mut self, pos: (i32, i32, i32)) {
+        self.shown.forget(pos);
     }
 
     /// The full column in the chunk adapter's layout, for encoding.

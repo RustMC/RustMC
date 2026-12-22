@@ -1,4 +1,6 @@
 //! Unit tests for `world::container`: what each click does.
+//!
+//! Why: every kind of click must keep the number of items the same.
 
 use super::container::*;
 use crate::item::ItemStack;
@@ -39,6 +41,7 @@ impl Test {
             facts: Facts {
                 worn: &worn,
                 creative: false,
+                reserved: &[],
                 furnace: None,
             },
             thrown: Vec::new(),
@@ -390,6 +393,7 @@ fn a_drag_begun_in_a_larger_window_does_not_end_in_a_smaller_one() {
         facts: Facts {
             worn: &worn,
             creative: false,
+            reserved: &[],
             furnace: None,
         },
         thrown: Vec::new(),
@@ -443,6 +447,7 @@ fn a_shift_click_into_a_furnace_goes_only_to_the_slot_the_item_belongs_in() {
             facts: Facts {
                 worn: &worn,
                 creative: false,
+                reserved: &[],
                 furnace: Some(FurnaceFacts {
                     is_fuel: &is_fuel,
                     can_smelt: &can_smelt,
@@ -484,4 +489,36 @@ fn a_shift_click_into_a_furnace_goes_only_to_the_slot_the_item_belongs_in() {
     );
     // Neither: from the hotbar into storage.
     assert_eq!(shift("dirt", None, None), [None, None, name("dirt"), None]);
+}
+
+#[test]
+fn nothing_goes_into_a_slot_with_an_unreadable_stack() {
+    const RESERVED: usize = 1;
+    let first_hotbar = 27 + 27;
+    let mut test = Test::new(Layout::Chest(27), &[]);
+    test.window.facts.reserved = &[RESERVED];
+    let held = |window: &Window<'_>| describe(&window.cursor).map(|(_, count)| count);
+
+    test.window.cursor = stack("dirt", 10);
+    test.click(RESERVED as i16, 0, 0);
+    assert_eq!(held(&test.window), Some(10), "left click");
+    test.click(RESERVED as i16, 1, 0);
+    assert_eq!(held(&test.window), Some(10), "right click");
+    // A drag over three slots fills the other two.
+    test.click(-999, 0, 5);
+    for slot in 0..3 {
+        test.click(slot, 1, 5);
+    }
+    test.click(-999, 2, 5);
+    assert_eq!(held(&test.window), None);
+    let counts =
+        [0, 1, 2].map(|slot: usize| describe(&test.window.slots[slot]).map(|(_, count)| count));
+    assert_eq!(counts, [Some(5), None, Some(5)], "drag");
+    // A number key, then a shift-click, which goes on to the next free slot.
+    test.window.slots[first_hotbar] = stack("stone", 3);
+    test.click(RESERVED as i16, 0, 2);
+    assert_eq!(test.window.slots[RESERVED], None, "number key");
+    test.click(first_hotbar as i16, 0, 1);
+    assert_eq!(test.window.slots[RESERVED], None, "shift-click");
+    assert_eq!(test.window.slots[3], stack("stone", 3));
 }

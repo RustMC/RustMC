@@ -1,4 +1,6 @@
 //! Unit tests for `storage::players`.
+//!
+//! Why: a player brought from the official server should lose nothing.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -94,6 +96,8 @@ fn a_player_comes_back_as_they_left() {
         .inventory
         .set_slot(OFF_HAND_SLOT, Some(shield))
         .expect("slot");
+    player.air = -7;
+    player.fire = 140;
     files.save_player(&UUID, &player).expect("save");
     let back = files
         .load_player(&UUID, sizes)
@@ -102,6 +106,7 @@ fn a_player_comes_back_as_they_left() {
     assert_eq!(back.inventory.held_slot(), 4);
     assert!(back.inventory.all_slots().eq(player.inventory.all_slots()));
     player.inventory = back.inventory.clone();
+    player.other = back.other.clone();
     assert_eq!(back, player);
 }
 
@@ -281,4 +286,43 @@ fn a_damaged_player_file_is_replaced_at_the_next_save() {
         .expect("load")
         .expect("saved");
     assert_eq!(back.position, player.position);
+}
+
+#[test]
+fn an_unreadable_stack_waits_when_the_inventory_is_full() {
+    let world = TempWorld::new();
+    let files = world.files();
+    let mut pairs = required();
+    let unknown = in_slot(3, "minecraft:unknown", 5);
+    let torn_shield = compound(&item("minecraft:unknown_shield", 1));
+    pairs.push(("Inventory", Tag::List(vec![unknown.clone()])));
+    pairs.push(("equipment", compound(&[("offhand", torn_shield)])));
+    write(&files, &pairs);
+    let load = || {
+        let loaded = files.load_player(&UUID, sizes).expect("load");
+        loaded.expect("saved")
+    };
+    let mut player = load();
+    let stone = ItemStack::try_new("minecraft:stone", 64, 64).expect("stone");
+    for slot in ALL_SLOTS {
+        let fits = slot <= *TOTAL_SLOTS.end() || slot == OFF_HAND_SLOT;
+        let stack = fits.then(|| stone.clone());
+        player.inventory.set_slot(slot, stack).expect("slot");
+    }
+    // Twice, so that waiting stacks are read and written back too.
+    for _ in 0..2 {
+        files.save_player(&UUID, &player).expect("save");
+        player = load();
+        assert_eq!(player.kept.len(), 2);
+    }
+    player.inventory.set_slot(3, None).expect("slot");
+    player.inventory.set_slot(20, None).expect("slot");
+    files.save_player(&UUID, &player).expect("save");
+    let saved = read_gzip_nbt(&files.player_path(&UUID))
+        .expect("read")
+        .expect("file");
+    let inventory = saved.get("Inventory").and_then(Tag::as_list).expect("list");
+    assert!(inventory.contains(&unknown));
+    assert!(inventory.contains(&in_slot(20, "minecraft:unknown_shield", 1)));
+    assert_eq!(saved.get(WITHOUT_ROOM), None);
 }

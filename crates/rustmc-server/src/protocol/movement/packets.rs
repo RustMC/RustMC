@@ -1,5 +1,8 @@
 //! Serverbound movement packet codecs (position, rotation, status,
 //! teleport confirmation).
+//!
+//! Why: reads each of the movement packets a client chooses between, depending
+//! on what changed.
 
 use super::*;
 
@@ -14,34 +17,6 @@ pub struct MovePlayerPos {
 }
 
 impl MovePlayerPos {
-    pub const PACKET_ID: u32 = PACKET_ID_MOVE_PLAYER_POS;
-
-    pub const fn new(x: f64, y: f64, z: f64, on_ground: bool) -> Self {
-        Self {
-            x,
-            y,
-            z,
-            on_ground,
-            horizontal_collision: false,
-        }
-    }
-
-    pub const fn with_collision(
-        x: f64,
-        y: f64,
-        z: f64,
-        on_ground: bool,
-        horizontal_collision: bool,
-    ) -> Self {
-        Self {
-            x,
-            y,
-            z,
-            on_ground,
-            horizontal_collision,
-        }
-    }
-
     /// Decodes the payload bytes for `MovePlayerPos` (25 bytes).
     pub fn decode(data: &[u8]) -> Result<Self, MovementError> {
         if data.len() != 25 {
@@ -67,21 +42,6 @@ impl MovePlayerPos {
             horizontal_collision,
         })
     }
-
-    /// Encodes the packet payload to bytes.
-    pub fn encode(&self) -> Vec<u8> {
-        let mut out = Vec::with_capacity(25);
-        out.extend_from_slice(&self.x.to_be_bytes());
-        out.extend_from_slice(&self.y.to_be_bytes());
-        out.extend_from_slice(&self.z.to_be_bytes());
-        out.push(encode_flags_byte(self.on_ground, self.horizontal_collision));
-        out
-    }
-
-    /// Encodes a framed packet (length VarInt + packet ID 0x1E + payload).
-    pub fn encode_framed(&self) -> Vec<u8> {
-        frame_packet(Self::PACKET_ID, &self.encode())
-    }
 }
 
 /// Serverbound `MovePlayerPosRot` packet (0x1F):
@@ -98,40 +58,6 @@ pub struct MovePlayerPosRot {
 }
 
 impl MovePlayerPosRot {
-    pub const PACKET_ID: u32 = PACKET_ID_MOVE_PLAYER_POS_ROT;
-
-    pub const fn new(x: f64, y: f64, z: f64, yaw: f32, pitch: f32, on_ground: bool) -> Self {
-        Self {
-            x,
-            y,
-            z,
-            yaw,
-            pitch,
-            on_ground,
-            horizontal_collision: false,
-        }
-    }
-
-    pub const fn with_collision(
-        x: f64,
-        y: f64,
-        z: f64,
-        yaw: f32,
-        pitch: f32,
-        on_ground: bool,
-        horizontal_collision: bool,
-    ) -> Self {
-        Self {
-            x,
-            y,
-            z,
-            yaw,
-            pitch,
-            on_ground,
-            horizontal_collision,
-        }
-    }
-
     /// Decodes the payload bytes for `MovePlayerPosRot` (33 bytes).
     pub fn decode(data: &[u8]) -> Result<Self, MovementError> {
         if data.len() != 33 {
@@ -166,23 +92,6 @@ impl MovePlayerPosRot {
             horizontal_collision,
         })
     }
-
-    /// Encodes the packet payload to bytes.
-    pub fn encode(&self) -> Vec<u8> {
-        let mut out = Vec::with_capacity(33);
-        out.extend_from_slice(&self.x.to_be_bytes());
-        out.extend_from_slice(&self.y.to_be_bytes());
-        out.extend_from_slice(&self.z.to_be_bytes());
-        out.extend_from_slice(&self.yaw.to_be_bytes());
-        out.extend_from_slice(&self.pitch.to_be_bytes());
-        out.push(encode_flags_byte(self.on_ground, self.horizontal_collision));
-        out
-    }
-
-    /// Encodes a framed packet (length VarInt + packet ID 0x1F + payload).
-    pub fn encode_framed(&self) -> Vec<u8> {
-        frame_packet(Self::PACKET_ID, &self.encode())
-    }
 }
 
 /// Serverbound `MovePlayerRot` packet (0x20): `yaw: f32, pitch: f32, on_ground: bool`.
@@ -195,31 +104,6 @@ pub struct MovePlayerRot {
 }
 
 impl MovePlayerRot {
-    pub const PACKET_ID: u32 = PACKET_ID_MOVE_PLAYER_ROT;
-
-    pub const fn new(yaw: f32, pitch: f32, on_ground: bool) -> Self {
-        Self {
-            yaw,
-            pitch,
-            on_ground,
-            horizontal_collision: false,
-        }
-    }
-
-    pub const fn with_collision(
-        yaw: f32,
-        pitch: f32,
-        on_ground: bool,
-        horizontal_collision: bool,
-    ) -> Self {
-        Self {
-            yaw,
-            pitch,
-            on_ground,
-            horizontal_collision,
-        }
-    }
-
     /// Decodes the payload bytes for `MovePlayerRot` (9 bytes).
     pub fn decode(data: &[u8]) -> Result<Self, MovementError> {
         if data.len() != 9 {
@@ -246,20 +130,6 @@ impl MovePlayerRot {
             horizontal_collision,
         })
     }
-
-    /// Encodes the packet payload to bytes.
-    pub fn encode(&self) -> Vec<u8> {
-        let mut out = Vec::with_capacity(9);
-        out.extend_from_slice(&self.yaw.to_be_bytes());
-        out.extend_from_slice(&self.pitch.to_be_bytes());
-        out.push(encode_flags_byte(self.on_ground, self.horizontal_collision));
-        out
-    }
-
-    /// Encodes a framed packet (length VarInt + packet ID 0x20 + payload).
-    pub fn encode_framed(&self) -> Vec<u8> {
-        frame_packet(Self::PACKET_ID, &self.encode())
-    }
 }
 
 /// Serverbound `MovePlayerStatus` packet (0x21): `on_ground: bool`.
@@ -270,22 +140,6 @@ pub struct MovePlayerStatus {
 }
 
 impl MovePlayerStatus {
-    pub const PACKET_ID: u32 = PACKET_ID_MOVE_PLAYER_STATUS;
-
-    pub const fn new(on_ground: bool) -> Self {
-        Self {
-            on_ground,
-            horizontal_collision: false,
-        }
-    }
-
-    pub const fn with_collision(on_ground: bool, horizontal_collision: bool) -> Self {
-        Self {
-            on_ground,
-            horizontal_collision,
-        }
-    }
-
     /// Decodes the payload bytes for `MovePlayerStatus` (1 byte).
     pub fn decode(data: &[u8]) -> Result<Self, MovementError> {
         if data.len() != 1 {
@@ -300,16 +154,6 @@ impl MovePlayerStatus {
             horizontal_collision,
         })
     }
-
-    /// Encodes the packet payload to bytes.
-    pub fn encode(&self) -> Vec<u8> {
-        vec![encode_flags_byte(self.on_ground, self.horizontal_collision)]
-    }
-
-    /// Encodes a framed packet (length VarInt + packet ID 0x21 + payload).
-    pub fn encode_framed(&self) -> Vec<u8> {
-        frame_packet(Self::PACKET_ID, &self.encode())
-    }
 }
 
 /// Serverbound `AcceptTeleportation` packet (0x00): `teleport_id: i32` (VarInt).
@@ -321,33 +165,6 @@ pub struct AcceptTeleportation {
 }
 
 impl AcceptTeleportation {
-    pub const PACKET_ID: u32 = PACKET_ID_ACCEPT_TELEPORTATION;
-
-    #[inline]
-    pub const fn new(teleport_id: i32) -> Self {
-        Self {
-            teleport_id,
-            target_pos: None,
-            target_rot: None,
-        }
-    }
-
-    #[inline]
-    pub const fn with_confirmation(
-        teleport_id: i32,
-        x: f64,
-        y: f64,
-        z: f64,
-        yaw: f32,
-        pitch: f32,
-    ) -> Self {
-        Self {
-            teleport_id,
-            target_pos: Some([x, y, z]),
-            target_rot: Some([yaw, pitch]),
-        }
-    }
-
     /// Decodes the payload bytes for `AcceptTeleportation`.
     ///
     /// Accepts either VarInt alone (teleport ID) or the complete 26.3 client confirmation
@@ -381,27 +198,6 @@ impl AcceptTeleportation {
             });
         }
         Err(MovementError::TrailingData)
-    }
-
-    /// Encodes the packet payload to bytes.
-    pub fn encode(&self) -> Vec<u8> {
-        let mut out = Vec::with_capacity(37);
-        write_varint(self.teleport_id as u32, &mut out);
-        if let Some([x, y, z]) = self.target_pos {
-            out.extend_from_slice(&x.to_be_bytes());
-            out.extend_from_slice(&y.to_be_bytes());
-            out.extend_from_slice(&z.to_be_bytes());
-            if let Some([yaw, pitch]) = self.target_rot {
-                out.extend_from_slice(&yaw.to_be_bytes());
-                out.extend_from_slice(&pitch.to_be_bytes());
-            }
-        }
-        out
-    }
-
-    /// Encodes a framed packet (length VarInt + packet ID 0x00 + payload).
-    pub fn encode_framed(&self) -> Vec<u8> {
-        frame_packet(Self::PACKET_ID, &self.encode())
     }
 }
 

@@ -1,5 +1,7 @@
 //! Unit tests for trees over a small block registry, and ignored ones that
 //! draw and time every tree of an official data pack.
+//!
+//! Why: a floating leaf or a tree cut in half is easy to see and easy to cause.
 
 use std::collections::HashSet;
 

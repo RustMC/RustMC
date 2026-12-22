@@ -8,8 +8,9 @@
 //! Done: status with MOTD and player counts, offline UUIDs, online-mode
 //! encryption and session-server verification, the compression switch, Login
 //! Success with the 26.3 session id, configuration, refusal of outdated
-//! clients and full servers. Not done: login plugin messages, cookies,
-//! transfers (refused as unknown packets).
+//! clients and full servers.
+//! TODO: login plugin messages, cookies, transfers (refused as unknown
+//! packets).
 //!
 //! Sources: minecraft.wiki `Java Edition protocol/Packets` (Handshaking,
 //! Status, Login, Configuration) and `Java Edition protocol/Encryption`; ids
@@ -33,7 +34,7 @@ use super::session_server::{SessionVerifier, VerifyError};
 use crate::discovery_java::{PROTOCOL, VERSION};
 use crate::java_packets::{configuration, handshake, intent, login, status};
 use crate::java_wire::{WireError, put_string, put_varint, read_string, read_varint};
-use crate::preview_data::RegistryManifest;
+use crate::registry_manifest::RegistryManifest;
 
 /// Longest server address a handshake may carry (`String(255)`).
 pub const MAX_HOST_BYTES: usize = 255;
@@ -46,6 +47,12 @@ const PING_PAYLOAD_BYTES: usize = 8;
 /// Bytes of the UUID that follows the name in Login Start.
 const UUID_BYTES: usize = 16;
 
+/// Policy check run once the player's identity is known (bans, whitelist).
+/// Returns a JSON text component for `login_disconnect` when login is refused.
+pub trait AccessCheck: Send + Sync {
+    fn check_login(&self, profile: &GameProfile) -> Option<String>;
+}
+
 /// Settings and shared services every login on this server uses.
 pub struct LoginContext {
     pub online_mode: bool,
@@ -57,14 +64,32 @@ pub struct LoginContext {
     pub manifest: Arc<RegistryManifest>,
     pub key: Arc<ServerKey>,
     pub verifier: Arc<dyn SessionVerifier>,
+    pub access: Arc<dyn AccessCheck>,
 }
 
-/// What the client told the server about itself during configuration.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+/// What the client told the server about itself during configuration or play.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClientSettings {
     pub locale: String,
     /// The client's render distance in chunks.
     pub view_distance: u8,
+    /// Displayed skin layers (cape, jacket, sleeves, trousers, hat bits).
+    pub skin_parts: u8,
+    /// Main arm: [`MAIN_HAND_LEFT`] or [`MAIN_HAND_RIGHT`].
+    pub main_hand: u8,
+}
+
+/// What a client that never sends `client_information` has: no skin layers
+/// and the right arm (official 26.3 sends such a player with neither entry).
+impl Default for ClientSettings {
+    fn default() -> Self {
+        Self {
+            locale: String::new(),
+            view_distance: 0,
+            skin_parts: 0,
+            main_hand: MAIN_HAND_RIGHT,
+        }
+    }
 }
 
 /// A player who finished configuration and may join the world.
@@ -192,12 +217,6 @@ impl Login {
         }
     }
 
-    /// Whether the connection is still in the status exchange, where the
-    /// caller may apply a shorter idle timeout.
-    pub fn is_status(&self) -> bool {
-        matches!(self.state, State::Status | State::Ping)
-    }
-
     /// Advances on one client packet.
     pub fn handle(&mut self, packet: Packet) -> Result<Vec<Action>, LoginError> {
         let state = std::mem::replace(&mut self.state, State::Finished);
@@ -247,14 +266,14 @@ impl Login {
                 }
             }
             (State::Configuration(profile, _), configuration::serverbound::CLIENT_INFORMATION) => (
-                State::Configuration(profile, client_settings(body)?),
+                State::Configuration(profile, parse_client_settings(body)?),
                 Vec::new(),
             ),
             (
                 State::ConfigurationData(profile, _),
                 configuration::serverbound::CLIENT_INFORMATION,
             ) => (
-                State::ConfigurationData(profile, client_settings(body)?),
+                State::ConfigurationData(profile, parse_client_settings(body)?),
                 Vec::new(),
             ),
             (
@@ -395,6 +414,10 @@ impl Login {
         profile: GameProfile,
         mut actions: Vec<Action>,
     ) -> Result<(State, Vec<Action>), LoginError> {
+        if let Some(reason_json) = self.context.access.check_login(&profile) {
+            actions.extend(disconnect_json(&reason_json));
+            return Ok((State::Finished, actions));
+        }
         if let Some(threshold) = self.context.compression_threshold {
             let mut body = Vec::new();
             put_varint(threshold as u32, &mut body);
@@ -417,16 +440,62 @@ impl Login {
     }
 }
 
-/// Reads Client Information's leading locale and view distance; the other
-/// fields (chat mode, skin parts, hand, filtering, listing, particles) are
-/// not used yet and are left unparsed.
-fn client_settings(body: &[u8]) -> Result<ClientSettings, LoginError> {
+/// `main_hand` value of the right arm; every other value reads as the left
+/// arm (entry 0), as the official 26.3 server does for 2 and -1.
+pub const MAIN_HAND_RIGHT: u8 = 1;
+/// `main_hand` value of the left arm.
+pub const MAIN_HAND_LEFT: u8 = 0;
+
+/// Decodes `client_information` exactly: locale, view distance, chat mode,
+/// chat colours, displayed skin parts, main hand, text filtering, server
+/// listing and particle status. A short or over-long body is malformed: the
+/// official server disconnects for both (docs/PROVENANCE.md). Skin parts are
+/// kept as sent (official 26.3 echoes `0xff` unchanged).
+pub fn parse_client_settings(body: &[u8]) -> Result<ClientSettings, LoginError> {
+    fn byte(input: &[u8]) -> Result<(u8, &[u8]), LoginError> {
+        let (&value, rest) = input.split_first().ok_or(LoginError::Malformed)?;
+        Ok((value, rest))
+    }
+    fn varint(input: &[u8]) -> Result<(u32, &[u8]), LoginError> {
+        let (value, used) = read_varint(input)?.ok_or(LoginError::Malformed)?;
+        Ok((value, &input[used..]))
+    }
     let (locale, rest) = read_string(body, super::identity::MAX_NAME_CHARS)?;
-    let &view_distance = rest.first().ok_or(LoginError::Malformed)?;
+    let (view_distance, rest) = byte(rest)?;
+    let (_chat_mode, rest) = varint(rest)?;
+    let (_chat_colors, rest) = byte(rest)?;
+    let (skin_parts, rest) = byte(rest)?;
+    let (main_hand, rest) = varint(rest)?;
+    let (_text_filtering, rest) = byte(rest)?;
+    let (_server_listing, rest) = byte(rest)?;
+    let (_particle_status, rest) = varint(rest)?;
+    if !rest.is_empty() {
+        return Err(LoginError::Malformed);
+    }
     Ok(ClientSettings {
         locale: locale.to_owned(),
         view_distance,
+        skin_parts,
+        main_hand: if main_hand == u32::from(MAIN_HAND_RIGHT) {
+            MAIN_HAND_RIGHT
+        } else {
+            MAIN_HAND_LEFT
+        },
     })
+}
+
+/// A login-phase disconnect carrying a raw JSON text component (such as
+/// vanilla's `translate` payloads for bans and whitelist).
+fn disconnect_json(component: &str) -> Vec<Action> {
+    let mut body = Vec::new();
+    put_string(component, &mut body);
+    vec![
+        Action::Send(Packet {
+            id: login::clientbound::LOGIN_DISCONNECT,
+            body,
+        }),
+        Action::Close,
+    ]
 }
 
 /// A login-phase disconnect (`login_state`) or configuration-phase one.

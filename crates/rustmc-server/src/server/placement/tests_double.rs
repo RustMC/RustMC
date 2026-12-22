@@ -1,5 +1,7 @@
 //! Unit tests for Part 2 two-part blocks: doors, beds, tall plants, partner
 //! removal on break, and single-drop loot selection.
+//!
+//! Why: half a door left behind, or two doors dropped, are easy mistakes.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -180,6 +182,33 @@ fn door_places_both_halves_computes_hinge_and_obeys_double_door_rule() {
         run_plan(req_south, &tables, &tags, &with_left_wall).unwrap()[0].1,
         "minecraft:oak_door[facing=south,half=lower,hinge=left,open=false,powered=false]"
     );
+
+    // A click on the side of a block beside the door counts from the door's
+    // own cell, so the hinge goes to that block.
+    for (beside, face, z, hinge) in [
+        (-1, Face::South, 1.0, "right"),
+        (1, Face::North, 0.0, "left"),
+    ] {
+        let grass = "minecraft:grass_block[snowy=false]";
+        let around = world(
+            &tables,
+            &[((0, 0, 0), "minecraft:stone"), ((0, 1, beside), grass)],
+        );
+        let click = PlacementRequest {
+            item: "minecraft:oak_door",
+            clicked_pos: (0, 1, beside),
+            face,
+            cursor: [0.5, 0.5, z],
+            yaw: 90.0,
+            pitch: 0.0,
+            sneaking: false,
+        };
+        let door = format!(
+            "minecraft:oak_door[facing=west,half=lower,hinge={hinge},open=false,powered=false]"
+        );
+        let edits = run_plan(click, &tables, &tags, &around);
+        assert_eq!(edits.expect("a door")[0], ((0, 1, 0), door.as_str()));
+    }
 
     // Adjacent lower door on left (+x for south) forces hinge=right (double door).
     let with_left_door = world(

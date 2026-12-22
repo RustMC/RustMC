@@ -1,5 +1,7 @@
 //! Unit tests for the crafting recipe loader and pure matcher, including
 //! measured official 26.3 values for every special recipe.
+//!
+//! Why: a recipe that matches wrongly makes items from nothing.
 
 use std::path::PathBuf;
 
@@ -616,7 +618,7 @@ fn special_recipes_match_measured_official_26_3_outputs() {
 /// writes a JSON evaluation dump to `RUSTMC_RECIPE_DUMP` for live comparison
 /// against the official 26.3 server.
 #[test]
-#[ignore]
+#[ignore = "needs RUSTMC_OFFICIAL_DATA, the directory holding data/ and reports/"]
 fn official_26_3_recipes_load_and_evaluate() {
     let root = PathBuf::from(std::env::var("RUSTMC_OFFICIAL_DATA").expect("RUSTMC_OFFICIAL_DATA"));
     let recipes = Recipes::load(&root.join("data")).expect("load official recipes");

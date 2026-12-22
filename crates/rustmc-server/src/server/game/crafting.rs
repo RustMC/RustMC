@@ -13,8 +13,8 @@
 //! packets (`update_recipes`, `recipe_book_settings`, `recipe_book_add`);
 //! `Game::craft_3x3` and `apply_crafting_click` reusable for a 3x3 crafting
 //! table window.
-//! Not done: progressive per-player recipe unlocking (all crafting recipes are
-//! sent unlocked in `recipe_book.rs`, which also handles `place_recipe`).
+//! TODO: progressive per-player recipe unlocking (all crafting recipes are sent
+//! unlocked in `recipe_book.rs`, which also handles `place_recipe`).
 //!
 //! Sources: minecraft.wiki `Java Edition protocol/Packets` (Update Recipes,
 //! Recipe Book Settings, Recipe Book Add, Click Container), and live click

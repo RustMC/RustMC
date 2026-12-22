@@ -7,39 +7,61 @@
 //! duplicate-login replacement, keep-alive with timeout kicks, teleport
 //! confirmation, chunk streaming around each player, persistence (see
 //! `persist`), clean disconnect and save on shutdown.
-//! Not done: movement validation and block play (D), chat and commands (E).
+//! The rules themselves (blocks, chat, commands, mobs, fluids and the rest) are
+//! in the submodules, each with its own list of what is missing.
 
 mod about;
+mod animals;
+mod appearance;
 mod blocks;
 mod chat;
 mod chests;
 mod clicks;
+mod combat;
 mod command_run;
 mod command_tree;
 mod commands;
 mod crafting;
 mod crafting_table;
+mod digging;
 mod drops;
+#[cfg(test)]
+pub(crate) use drops::CREATIVE_DROP_COST;
+mod eating;
+mod entity_files;
+mod explosion;
+mod falling;
+mod fluids;
 mod furnaces;
+mod harm;
 mod health;
+mod hunger;
 mod inventory;
 mod later;
+mod monsters;
 mod movement;
 mod players;
+mod reach;
 mod recipe_book;
+mod signs;
 mod stats;
+mod ticks;
 mod use_block;
 mod windows;
+mod xp;
 
+pub use chat::Sender;
+pub use hunger::Difficulty;
 pub use players::PLAYER_ENTITY_TYPE;
 mod persist;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
+use super::access::SharedAccess;
 use super::config::ServerConfig;
 use super::connection::{ConnectionHandle, ConnectionId, Event, Outgoing};
 use super::items::ItemTable;
@@ -47,27 +69,26 @@ use super::join::GameMode;
 use super::join::{Spawn, ability, join_packets};
 use super::log;
 use super::ops::Ops;
+use super::profiles::{Account, Profiles};
 use super::world::store::ChunkStore;
-#[cfg(test)]
-use super::world::terrain::surface_y;
 use super::world::view::{View, chunk_of};
 use super::world::workers::ColumnSource;
 use crate::discovery_java::keepalive::KeepAliveTracker;
 use crate::java_packets::play::{clientbound, serverbound};
-use crate::java_wire::{put_nbt_text, read_f32_be};
+use crate::java_wire::{put_nbt_text, put_nbt_translate, read_f32_be};
 use crate::loot::LootTables;
 use crate::net::crypto::random_bytes;
 use crate::net::framing::Packet;
 use crate::net::identity::{GameProfile, uuid_text};
 use crate::net::login::JoinRequest;
-use crate::preview_data::RegistryManifest;
 use crate::protocol::ids::{DynamicRegistryIds, ProtocolIds};
 use crate::protocol::movement::AcceptTeleportation;
 use crate::recipes::Recipes;
-use crate::storage::container_journal::ContainerJournal;
+use crate::registry_manifest::RegistryManifest;
 use crate::storage::journal::Journal;
 use crate::storage::players::{KeptStack, PlayerData};
 use crate::storage::world_files::LevelData;
+use crate::vanilla::feature::BlockTags;
 use crate::vanilla::random::RandomSource;
 use crate::world::inventory::PlayerInventory;
 
@@ -113,6 +134,18 @@ struct Player {
     flying: bool,
     /// Sneaking now, as the client last reported via `Player Input`.
     sneaking: bool,
+    /// Displayed skin layers, as the client last sent them.
+    skin_parts: u8,
+    /// Main arm (`0` left, `1` right), as the client last sent it.
+    main_hand: u8,
+    /// Pose others see; follows sneaking and flying one tick later.
+    pose: u8,
+    /// Entity data as last sent to this player and their viewers.
+    synced: appearance::PlayerEntityData,
+    /// Last broadcast visible equipment `[main, off, feet, legs, chest, head]`.
+    last_equipment: [Option<crate::item::ItemStack>; appearance::EQUIPMENT_SLOTS],
+    /// Sprinting now, as reported via `Player Command` (cleared at food <= 6).
+    sprinting: bool,
     inventory: PlayerInventory,
     held: clicks::Held,
     /// The last window state id sent.
@@ -125,6 +158,10 @@ struct Player {
     recipe_book: recipe_book::RecipeBookSettings,
     /// Saved stacks RustMC cannot read, written back unchanged.
     kept: Vec<KeptStack>,
+    /// The other tags of their file, for those RustMC does not model.
+    other_tags: Arc<std::collections::BTreeMap<String, crate::storage::nbt::Tag>>,
+    /// The items the journal or the player's file has.
+    recorded: persist::Recorded,
     view: View,
     entity_id: i32,
     on_ground: bool,
@@ -133,8 +170,16 @@ struct Player {
     /// Entity ids of the other players spawned on this client.
     seen: HashSet<i32>,
     health: health::Health,
+    hurt_ticks: u32,
+    /// The damage of the hit that `hurt_ticks` protects from.
+    last_hurt: f32,
+    xp: xp::PlayerXp,
     /// Creative-mode drop spam counter (decreases by 1 per tick).
     creative_drop_spam: u32,
+    /// Active Survival block-breaking state.
+    digging: Option<digging::ActiveDig>,
+    /// Active eating or drinking state.
+    consuming: Option<eating::ActiveConsume>,
 }
 
 /// The world-owning game loop.
@@ -145,7 +190,6 @@ pub struct Game {
     source: Arc<ColumnSource>,
     store: ChunkStore,
     journal: Journal,
-    container_journal: ContainerJournal,
     journal_work: persist::JournalWork,
     containers: chests::Containers,
     furnaces: furnaces::Furnaces,
@@ -153,6 +197,8 @@ pub struct Game {
     dynamic_ids: DynamicRegistryIds,
     player_entity_type: Option<u32>,
     ops: Ops,
+    access: SharedAccess,
+    profiles: Profiles,
     items: ItemTable,
     block_tags: crate::vanilla::feature::BlockTags,
     /// Set by `/stop`; the loop then shuts the server down.
@@ -161,11 +207,31 @@ pub struct Game {
     recent_ticks: about::RecentTicks,
     started: Instant,
     loot: Option<LootTables>,
+    fluid_rules: fluids::FluidRules,
     recipes: Option<Recipes>,
     drops: HashMap<i32, drops::Dropped>,
+    entity_work: entity_files::EntityWork,
+    sign_writers: signs::SignWriters,
+    animals: HashMap<i32, animals::Animal>,
+    falling: BTreeMap<i32, falling::FallingBlock>,
+    resting_heights: falling::heights::RestingHeights,
+    block_shapes: explosion::shapes::Shapes,
+    ticks: ticks::ScheduledTicks,
+    monsters: HashMap<i32, monsters::Monster>,
+    arrows: HashMap<i32, monsters::Arrow>,
+    xp_orbs: HashMap<i32, xp::XpOrb>,
     later: later::Later,
     item_entity_type: Option<u32>,
+    falling_block_entity_type: Option<u32>,
+    xp_orb_entity_type: Option<u32>,
+    animal_types: animals::AnimalTypeIds,
+    monster_types: monsters::MonsterTypeIds,
     random: RandomSource,
+    /// Set while neighbours are being reshaped.
+    reshaping: bool,
+    /// Changed blocks whose neighbours may have lost what held them, while
+    /// `drop_unsupported` works through them; `None` at other times.
+    support_checks: Option<VecDeque<(i32, i32, i32)>>,
     players: HashMap<ConnectionId, Player>,
     next_entity_id: i32,
     /// Where new and respawning players appear.
@@ -173,6 +239,7 @@ pub struct Game {
     seed: i64,
     tick: u64,
     day_time: u64,
+    difficulty: hunger::Difficulty,
 }
 
 /// The world a game loop starts with: where columns come from, the columns
@@ -181,40 +248,25 @@ pub struct World {
     pub source: Arc<ColumnSource>,
     pub store: ChunkStore,
     pub journal: Journal,
-    pub container_journal: ContainerJournal,
     pub level: LevelData,
 }
 
-/// Who may do what, and the item, loot and recipe facts play needs.
+/// Who may do what, and the item, block-tag, loot and recipe facts play needs.
 pub struct Rules {
     pub ops: Ops,
+    pub access: SharedAccess,
+    pub profiles: Profiles,
     pub items: ItemTable,
     pub loot: Option<LootTables>,
-    pub block_tags: crate::vanilla::feature::BlockTags,
+    pub block_tags: BlockTags,
     pub recipes: Option<Recipes>,
 }
 
 /// First guess of the spawn point, before the spawn chunk is loaded and
 /// the spawn is moved onto its ground (`persist::ground_in`): sea level.
-#[cfg(not(test))]
-fn first_spawn(_source: &ColumnSource) -> [f64; 3] {
+fn first_spawn(sea_level: i32) -> [f64; 3] {
     let [x, z] = SPAWN_XZ;
-    [x, f64::from(super::join::SEA_LEVEL), z]
-}
-
-/// The spawn point on the simple terrain (tests), whose height is a formula.
-#[cfg(test)]
-fn first_spawn(source: &ColumnSource) -> [f64; 3] {
-    let [x, z] = SPAWN_XZ;
-    [
-        x,
-        f64::from(surface_y(
-            source.generator,
-            x.floor() as i64,
-            z.floor() as i64,
-        )),
-        z,
-    ]
+    [x, f64::from(sea_level), z]
 }
 
 impl Game {
@@ -230,15 +282,19 @@ impl Game {
             source,
             store,
             journal,
-            container_journal,
             level,
         } = world;
-        let spawn = first_spawn(&source);
+        let spawn = first_spawn(store.sea_level());
         let dynamic_ids = DynamicRegistryIds::from_manifest(&manifest);
         let player_entity_type = ids.entity_type_id(players::PLAYER_ENTITY_TYPE);
-        Self {
+        let difficulty = config.difficulty;
+        let animal_types = animals::AnimalTypeIds::from_ids(&ids);
+        let monster_types = monsters::MonsterTypeIds::from_ids(&ids);
+        let mut game = Self {
             player_entity_type,
             ops: rules.ops,
+            access: rules.access,
+            profiles: rules.profiles,
             items: rules.items,
             block_tags: rules.block_tags,
             stop_requested: false,
@@ -246,11 +302,29 @@ impl Game {
             recent_ticks: about::RecentTicks::default(),
             started: Instant::now(),
             loot: rules.loot,
+            fluid_rules: fluids::FluidRules::default(),
             recipes: rules.recipes,
             drops: HashMap::new(),
+            entity_work: entity_files::EntityWork::default(),
+            sign_writers: signs::SignWriters::default(),
+            animals: HashMap::new(),
+            falling: BTreeMap::new(),
+            resting_heights: Default::default(),
+            block_shapes: Default::default(),
+            ticks: ticks::ScheduledTicks::default(),
+            monsters: HashMap::new(),
+            arrows: HashMap::new(),
+            xp_orbs: HashMap::new(),
             later: later::Later::default(),
             item_entity_type: ids.entity_type_id(drops::ITEM_ENTITY_TYPE),
+            falling_block_entity_type: ids.entity_type_id(falling::FALLING_BLOCK_ENTITY_TYPE),
+            xp_orb_entity_type: ids.entity_type_id(xp::XP_ORB_ENTITY_TYPE),
+            animal_types,
+            monster_types,
+            difficulty,
             random: RandomSource::from_world_seed(level.seed as u64),
+            reshaping: false,
+            support_checks: None,
             ids,
             dynamic_ids,
             config,
@@ -259,7 +333,6 @@ impl Game {
             source,
             store,
             journal,
-            container_journal,
             journal_work: persist::JournalWork::default(),
             containers: chests::Containers::default(),
             furnaces: furnaces::Furnaces::default(),
@@ -269,7 +342,9 @@ impl Game {
             seed: level.seed,
             tick: level.world_age,
             day_time: level.day_time,
-        }
+        };
+        game.adopt_old_animals();
+        game
     }
 
     /// Runs until `shutdown` is set, then disconnects every player.
@@ -309,6 +384,7 @@ impl Game {
         for player in self.players.values() {
             disconnect(&player.handle, reason::SHUTDOWN);
         }
+        self.persist_falling_on_shutdown();
         self.save_all();
         self.players.clear();
         self.online.store(0, Ordering::Relaxed);
@@ -319,18 +395,29 @@ impl Game {
         match event {
             Event::ChunkReady(ready) => {
                 let (cx, cz) = (ready.column.x, ready.column.z);
-                let saved = ready.saved;
-                self.store.insert(*ready);
-                // A chunk generated just now holds no furnace to read.
-                if saved {
-                    self.ensure_chunk_furnaces((cx, cz));
+                if ready.saved {
+                    self.add_saved_block_entities((cx, cz), &ready.block_entities);
                 } else {
+                    // A chunk generated just now holds nothing to read.
                     self.furnaces.loaded_chunks.insert((cx, cz));
+                    if !ready.damaged {
+                        self.containers.loaded_chunks.insert((cx, cz));
+                    }
                 }
+                if !self.store.is_loaded((cx, cz)) {
+                    self.add_saved_entities((cx, cz), &ready.entities);
+                    self.load_chunk_ticks(
+                        (cx, cz),
+                        ready.column.block_ticks(),
+                        ready.column.fluid_ticks(),
+                    );
+                }
+                self.store.insert(*ready);
             }
             Event::Joined { handle, join } => self.join(handle, *join),
             Event::Packet { id, packet } => self.packet(id, packet),
             Event::Console(line) => self.run_command(chat::Sender::Console, &line),
+            Event::ProfileLookedUp(answer) => self.profile_looked_up(*answer),
             Event::Left { id, reason } => {
                 if let Some(player) = self.take_leaving_player(id) {
                     log::event(
@@ -344,6 +431,18 @@ impl Game {
 
     fn join(&mut self, handle: ConnectionHandle, join: JoinRequest) {
         let profile = join.profile;
+        // Checked again here: a ban or whitelist change can land while the
+        // player is still configuring, after the check at login.
+        if let Some(refusal) = self.access.read(|access| access.check(&profile)) {
+            log::event("player_refused", &[("name", &profile.name)]);
+            disconnect_refused(&handle, &refusal);
+            return;
+        }
+        // Commands about this player then work after they have left, too.
+        self.profiles.remember(Account {
+            uuid: profile.uuid,
+            name: profile.name.clone(),
+        });
         let duplicates: Vec<ConnectionId> = self
             .players
             .iter()
@@ -378,6 +477,7 @@ impl Game {
             teleport_id,
             view_distance,
             max_players: self.config.max_players as u32,
+            sea_level: self.store.sea_level(),
             online_mode: self.config.online_mode,
             day_time: self.day_time,
             world_age: self.tick,
@@ -422,9 +522,20 @@ impl Game {
                 game_mode: data.game_mode,
                 flying: data.flying,
                 sneaking: false,
+                skin_parts: join.settings.skin_parts,
+                main_hand: join.settings.main_hand,
+                pose: appearance::POSE_STANDING,
+                synced: appearance::PlayerEntityData::DEFAULTS,
+                last_equipment: appearance::visible_equipment(&data.inventory),
+                sprinting: false,
                 health: health::Health::restored(&data, position[1]),
+                hurt_ticks: 0,
+                last_hurt: 0.0,
+                xp: xp::PlayerXp::from_data(&data),
+                recorded: persist::Recorded::of(&data.inventory),
                 inventory: data.inventory,
                 kept: data.kept,
+                other_tags: data.other,
                 held: clicks::Held::default(),
                 window_state: 0,
                 open_window: None,
@@ -436,13 +547,21 @@ impl Game {
                 moved: false,
                 seen: HashSet::new(),
                 creative_drop_spam: 0,
+                digging: None,
+                consuming: None,
             },
         );
         self.online.store(self.players.len(), Ordering::Relaxed);
         self.announce(id);
         self.send_permission_level(id);
+        self.send_own_entity_data(id);
+        if let Some(player) = self.players.get_mut(&id) {
+            player.synced = appearance::PlayerEntityData::of(player);
+        }
         self.send_inventory(id);
         self.send_health(id);
+        self.send_experience(id);
+        self.send_difficulty(id);
         self.send_recipe_book(id);
     }
 
@@ -452,7 +571,10 @@ impl Game {
             serverbound::SET_CREATIVE_MODE_SLOT => Some(self.creative_slot(id, body)),
             serverbound::SET_CARRIED_ITEM => Some(self.carried_item(id, body)),
             serverbound::PLAYER_ACTION => Some(self.player_action(id, body)),
+            serverbound::PLAYER_COMMAND => Some(self.player_command(id, body)),
             serverbound::PLAYER_INPUT => Some(self.player_input(id, body)),
+            serverbound::PUNCH => Some(self.punch(id, body)),
+            serverbound::CLIENT_INFORMATION => Some(self.client_information(id, body)),
             serverbound::USE_ITEM_ON => Some(self.use_item_on(id, body)),
             serverbound::MOVE_PLAYER_POS
             | serverbound::MOVE_PLAYER_POS_ROT
@@ -465,7 +587,10 @@ impl Game {
                 Some(self.recipe_book_change_settings(id, body))
             }
             serverbound::RECIPE_BOOK_SEEN_RECIPE => Some(self.recipe_book_seen_recipe(id, body)),
+            serverbound::SIGN_UPDATE => Some(self.sign_update(id, body)),
             serverbound::USE_ITEM => Some(self.use_item(id, body)),
+            serverbound::INTERACT => Some(self.interact_entity(id, body)),
+            serverbound::ATTACK => Some(self.attack_entity(id, body)),
             serverbound::CHAT => Some(self.chat(id, body)),
             serverbound::CLIENT_COMMAND => Some(self.client_command(id, body)),
             serverbound::CHAT_COMMAND | serverbound::CHAT_COMMAND_SIGNED => {
@@ -564,12 +689,25 @@ impl Game {
         for (id, text) in dropped {
             self.remove_player(id, text);
         }
+        // Changes go to those who already see a player before new viewers
+        // get the player whole.
+        self.sync_entity_data();
         self.track_players();
+        self.sync_equipment();
+        self.tick_digging();
+        self.tick_consuming();
+        self.tick_scheduled();
+        self.tick_falling();
+        self.tick_sign_writers();
         self.tick_drops();
+        self.tick_xp_orbs();
+        self.tick_animals();
+        self.tick_monsters();
         self.tick_later();
         self.tick_furnaces();
         self.tick_open_windows();
         self.tick_health();
+        self.tick_harm();
         if tick.is_multiple_of(self.config.autosave_interval_seconds * TICKS_PER_SECOND) {
             self.save_all();
         }
@@ -580,8 +718,19 @@ impl Game {
         }
         if tick.is_multiple_of(UNLOAD_INTERVAL_TICKS) {
             let players = &self.players;
-            self.store
-                .unload_unviewed(|position| players.values().any(|p| p.view.contains(position)));
+            let falling_chunks: HashSet<(i32, i32)> = self
+                .falling
+                .values()
+                .map(falling::FallingBlock::chunk)
+                .collect();
+            let unloaded = self.store.unload_unviewed(|position| {
+                falling_chunks.contains(&position)
+                    || self.entity_work.is_unsaved(position)
+                    || players.values().any(|p| p.view.contains(position))
+            });
+            self.unload_chunk_ticks(&unloaded);
+            let unloaded: HashSet<(i32, i32)> = unloaded.into_iter().collect();
+            self.forget_entities(|chunk| unloaded.contains(&chunk));
             self.prune_unloaded_containers();
             self.prune_unloaded_furnaces();
         }
@@ -594,10 +743,19 @@ impl Game {
         }
     }
 
+    /// Disconnects a player with a translated message, saving their state first.
+    fn remove_player_translated(&mut self, id: ConnectionId, key: &str) {
+        if let Some(player) = self.take_leaving_player(id) {
+            disconnect_translated(&player.handle, key);
+        }
+    }
+
     /// Takes a leaving player out of the game: returns what they held to
     /// their inventory, journals and then writes their file, and tells the
     /// others. Every way of leaving goes through here.
     fn take_leaving_player(&mut self, id: ConnectionId) -> Option<Player> {
+        self.cancel_dig(id);
+        self.cancel_consuming(id);
         if !self.close_open_window(id, false) {
             self.put_held_back(id);
         }
@@ -619,6 +777,34 @@ impl Game {
 pub fn disconnect(handle: &ConnectionHandle, text: &str) {
     let mut body = Vec::new();
     if put_nbt_text(text, &mut body).is_ok() {
+        let _ = handle.send(Outgoing::Packet(Packet {
+            id: clientbound::DISCONNECT,
+            body,
+        }));
+    }
+    handle.close();
+}
+
+/// Disconnects a player who may not join, with vanilla's ban or whitelist
+/// message; a ban reason too long for the packet falls back to the reason key.
+fn disconnect_refused(handle: &ConnectionHandle, refusal: &super::access::Refusal) {
+    match refusal.to_network_nbt() {
+        Ok(body) => {
+            let _ = handle.send(Outgoing::Packet(Packet {
+                id: clientbound::DISCONNECT,
+                body,
+            }));
+            handle.close();
+        }
+        Err(_) => disconnect_translated(handle, "multiplayer.disconnect.banned"),
+    }
+}
+
+/// Like [`disconnect`], with a translation key the client shows in its own
+/// language, as the official server does for bans and the whitelist.
+pub fn disconnect_translated(handle: &ConnectionHandle, key: &str) {
+    let mut body = Vec::new();
+    if put_nbt_translate(key, &mut body).is_ok() {
         let _ = handle.send(Outgoing::Packet(Packet {
             id: clientbound::DISCONNECT,
             body,

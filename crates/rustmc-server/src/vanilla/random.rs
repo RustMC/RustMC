@@ -1,5 +1,8 @@
 //! Bit-exact reimplementation of the vanilla worldgen random source.
 //!
+//! Why: the same seed gives the same world only when every random number is the
+//! same.
+//!
 //! Behavior was established by knowledge-only consultation under ADR-0014
 //! (as amended) and is pinned by parity vectors recorded in
 //! `docs/PROVENANCE.md`; the tests in this module assert raw bit patterns.

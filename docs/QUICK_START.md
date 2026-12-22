@@ -1,6 +1,6 @@
 # Start a RustMC server
 
-RustMC 0.2.1 is for **Minecraft Java Edition 26.3**. It is an early version: do
+RustMC 0.3.0 is for **Minecraft Java Edition 26.3**. It is an early version: do
 not use it for a world you care about. What works and what is missing is in
 [STAGE.md](STAGE.md).
 
@@ -40,6 +40,9 @@ save and quit.
 | `max-players` | `20` | |
 | `motd` | `A Minecraft Server` | The text in the server list |
 | `gamemode` | `survival` | For new players |
+| `difficulty` | `easy` | `peaceful`, `easy`, `normal` or `hard` |
+| `white-list` | `false` | Only players on the [whitelist](COMMANDS.md), and operators, may join |
+| `enforce-whitelist` | `false` | Turning the whitelist on also disconnects players who are not on it |
 | `view-distance` | `10` | In chunks, 2 to 32 |
 | `level-name` | `world` | The folder of the world |
 | `level-seed` | | A number or a word; empty is random. Only for a new world |

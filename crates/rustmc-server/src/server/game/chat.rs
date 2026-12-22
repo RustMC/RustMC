@@ -7,8 +7,8 @@
 //! illegal characters kicks; commands from Chat Command and Signed Chat
 //! Command; console lines run at the highest permission level; replies to
 //! the sender (or the console log); each command logged.
-//! Not done: signed chat (the join packet does not enforce secure chat, so
-//! messages are relayed unsigned), chat type registry formatting.
+//! TODO: signed chat (the join packet does not enforce secure chat, so messages
+//! are relayed unsigned), chat type registry formatting.
 //!
 //! Sources: minecraft.wiki `Java Edition protocol/Packets` (Chat Message,
 //! Chat Command, Signed Chat Command, System Chat Message, Entity Event),
@@ -19,6 +19,7 @@
 use std::sync::Arc;
 
 use super::Game;
+use super::command_run::UNKNOWN_PLAYER;
 use super::commands::{self, required_level};
 use crate::java_packets::play::clientbound;
 use crate::java_wire::read_varint;
@@ -30,6 +31,7 @@ use crate::protocol::chat::{
 use crate::server::connection::{ConnectionId, Outgoing};
 use crate::server::log;
 use crate::server::ops::MAX_LEVEL;
+use crate::server::profiles::{Answer, Request};
 
 /// Why chat ends a connection.
 pub const ILLEGAL_CHAT: &str = "Illegal characters in chat";
@@ -71,6 +73,10 @@ fn packet_of(message: &SystemChatMessagePacket) -> Option<Packet> {
 /// control characters.
 fn is_illegal(text: &str) -> bool {
     text.chars().any(|c| c == '§' || c < ' ' || c == '\u{7f}')
+}
+
+fn no_permission(name: &str) -> String {
+    format!("You do not have permission to use /{name}")
 }
 
 impl Game {
@@ -144,30 +150,86 @@ impl Game {
     /// sender.
     pub(super) fn run_command(&mut self, sender: Sender, line: &str) {
         let line = line.strip_prefix('/').unwrap_or(line).trim();
-        let name = line.split_whitespace().next().unwrap_or_default();
         log::event(
             "command",
             &[("sender", &self.name_of(sender)), ("command", &line)],
         );
+        self.dispatch(sender, line);
+    }
+
+    /// Runs a logged command line, unless it first has to be known who a
+    /// player name belongs to; then it runs again when the answer is there.
+    fn dispatch(&mut self, sender: Sender, line: &str) {
         let parsed = commands::parse(line);
-        // What was parsed decides, not the text: any difference between how
-        // the two are read would be a way around the check.
-        let name = match &parsed {
-            Ok(command) => command.name(),
-            Err(_) => name,
-        };
-        let allowed = required_level(name).is_none_or(|level| self.level_of(sender) >= level);
-        let reply = if !allowed {
-            format!("You do not have permission to use /{name}")
-        } else {
-            match parsed {
-                Ok(command) => match self.execute(sender, command) {
-                    Ok(text) | Err(text) => text,
-                },
-                Err(text) => text,
+        let level = self.level_of(sender);
+        let reply = match parsed {
+            Ok(command) => {
+                // The parsed command decides, not the text: any difference
+                // between how the two are read would be a way around the check.
+                let name = command.name();
+                // A command missing from the table is refused, never open.
+                if required_level(name).is_none_or(|needed| level < needed) {
+                    no_permission(name)
+                } else if let Some(name) = self.profile_to_look_up(&command) {
+                    let queued = self.profiles.look_up(Request {
+                        sender,
+                        line: line.to_owned(),
+                        name,
+                    });
+                    if queued {
+                        return;
+                    }
+                    "Too many players are being looked up; try again in a moment".to_owned()
+                } else {
+                    match self.execute(sender, command) {
+                        Ok(text) | Err(text) => text,
+                    }
+                }
+            }
+            Err(text) => {
+                // Nothing runs here; the check only keeps the usage of a
+                // command from those who may not use it.
+                let name = line.split_whitespace().next().unwrap_or_default();
+                match required_level(name) {
+                    Some(needed) if level < needed => no_permission(name),
+                    _ => text,
+                }
             }
         };
         self.reply(sender, &reply);
+    }
+
+    /// Runs the command that waited for this answer. Permission is checked
+    /// again, since the sender may have lost it or left in the meantime.
+    pub(super) fn profile_looked_up(&mut self, answer: Answer) {
+        let Answer { request, account } = answer;
+        if let Sender::Player(id) = request.sender
+            && !self.players.contains_key(&id)
+        {
+            // Nobody is left to tell, so the log says that it did not happen.
+            log::event(
+                "command_dropped",
+                &[("command", &request.line), ("reason", &"the sender left")],
+            );
+            return;
+        }
+        match account {
+            Ok(Some(account)) => {
+                self.profiles.remember(account);
+                self.dispatch(request.sender, &request.line);
+            }
+            Ok(None) => self.reply(request.sender, UNKNOWN_PLAYER),
+            Err(error) => {
+                log::event(
+                    "profile_lookup_failed",
+                    &[("name", &request.name), ("error", &error)],
+                );
+                self.reply(
+                    request.sender,
+                    "Could not look that player up at Mojang; nothing was changed",
+                );
+            }
+        }
     }
 
     /// Sends `text` to the sender: system chat for a player, the log for the
@@ -237,6 +299,6 @@ mod tests {
         let packet = system_message("hi").expect("packet");
         assert_eq!(packet.id, clientbound::SYSTEM_CHAT);
         let decoded = SystemChatMessagePacket::decode_payload(&packet.body).expect("decode");
-        assert!(!decoded.is_overlay());
+        assert!(!decoded.overlay);
     }
 }

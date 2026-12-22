@@ -10,8 +10,8 @@
 //! moved to an external `c.X.Z.mcc` file are read from it, and zlib, gzip
 //! and uncompressed chunks are read; a changed chunk over 255 sectors (about
 //! 1 MiB compressed) is written to its `.mcc` file first, and a stale `.mcc`
-//! file is removed once its chunk fits in the region again. Not done:
-//! LZ4-compressed chunks are reported as damaged.
+//! file is removed once its chunk fits in the region again.
+//! TODO: LZ4-compressed chunks are reported as damaged.
 //!
 //! Format: minecraft.wiki `Region file format` — an 8 KiB header of 1,024
 //! big-endian locations (3-byte sector offset, 1-byte sector count) and 1,024

@@ -1,14 +1,16 @@
 //! End-to-end tests of the 3x3 crafting table window and recipe book over real
 //! loopback connections.
+//!
+//! Why: items in the grid must come back whichever way the window closes.
 
 use super::*;
 use crate::discovery_java::actions::{
     PlayerAction, PlayerActionStatus, UseItemOn, encode_player_action, encode_use_item_on,
 };
-use crate::storage::journal::{BlockEdit, Journal};
+use crate::storage::journal::{BlockEdit, Edit, Journal};
 
 fn ct_registry_table() -> (String, u32) {
-    use crate::world::{Biome, Block};
+    use crate::server::world::flat::Block;
     let mut states = serde_json::Map::new();
     let mut next_id: u32 = 0;
     for b in Block::ALL {
@@ -22,11 +24,7 @@ fn ct_registry_table() -> (String, u32) {
         serde_json::json!(ct_id),
     );
     next_id += 1;
-    let biomes: serde_json::Map<String, serde_json::Value> = Biome::ALL
-        .iter()
-        .enumerate()
-        .map(|(id, b)| (b.identifier().to_owned(), serde_json::json!(id)))
-        .collect();
+    let biomes = crate::server::world::flat::biome_ids();
     let json = serde_json::json!({
         "version": crate::chunk_adapter::SUPPORTED_VERSION,
         "protocol": crate::chunk_adapter::SUPPORTED_PROTOCOL,
@@ -128,16 +126,17 @@ fn start_ct_server(dir: &std::path::Path, table_pos: (i32, i32, i32)) -> TestSer
     let world_dir = dir.join("world");
     std::fs::create_dir_all(&world_dir).expect("world dir");
     {
-        let (mut journal, _) =
-            Journal::open(&crate::storage::world_files::WorldFiles::new(&world_dir).journal_path())
-                .expect("journal");
+        let (mut journal, _) = Journal::open(
+            &crate::storage::world_files::WorldFiles::new(&world_dir).journal_directory(),
+        )
+        .expect("journal");
         journal
-            .append(BlockEdit {
+            .append(&Edit::Block(BlockEdit {
                 x: table_pos.0,
                 y: table_pos.1,
                 z: table_pos.2,
                 state: ct_id,
-            })
+            }))
             .expect("append ct");
         journal.sync().expect("sync");
     }
@@ -239,7 +238,7 @@ fn use_block(client: &mut Client, pos: (i32, i32, i32), seq: u32) {
 fn crafting_table_crafts_places_recipes_and_returns_items_on_close_distance_and_break() {
     let dir = temp_dir();
     std::fs::create_dir_all(&dir).expect("dir");
-    let base_y = crate::server::world::terrain::surface_y(crate::world::Generator::new(0), 0, 0);
+    let base_y = crate::server::world::flat::SURFACE_Y;
     let table_pos = (2, base_y, 0);
     let server = start_ct_server(&dir, table_pos);
     let mut client = join_playing(server.address, "Crafter");

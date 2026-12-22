@@ -1,11 +1,12 @@
 //! The configuration phase: known packs, registry data, enabled features and
 //! tags that every client receives between login and play.
 //!
-//! Why: the preview session and the playable server send the same
-//! configuration; one builder keeps them identical.
+//! Why: every client receives the same configuration; one builder keeps it in
+//! one place.
 //! Done: known-pack negotiation against the `minecraft:core` pack, registry
 //! entries by identifier (definitions come from the negotiated core pack),
-//! tags, finish. Not done: custom data packs (only the core pack is offered).
+//! tags, finish.
+//! TODO: custom data packs (only the core pack is offered).
 //!
 //! Source: the official 26.3 packet report for ids; field layouts as recorded
 //! in `docs/PROVENANCE.md` (known-pack and registry-data rows).
@@ -14,7 +15,7 @@ use super::framing::Packet;
 use crate::discovery_java::VERSION;
 use crate::java_packets::configuration::clientbound;
 use crate::java_wire::{WireError, put_string, put_varint, read_string, read_varint};
-use crate::preview_data::RegistryManifest;
+use crate::registry_manifest::RegistryManifest;
 
 /// Most known packs a client may list; the vanilla client lists one.
 pub const MAX_KNOWN_PACKS: u32 = 16;

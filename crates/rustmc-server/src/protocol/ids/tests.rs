@@ -1,4 +1,6 @@
 //! Unit tests for `protocol::ids`.
+//!
+//! Why: a damaged data file should be named, not guessed around.
 
 use super::*;
 
@@ -279,7 +281,7 @@ fn dynamic_registry_ids_preserve_manifest_order_and_handle_absent_registries() {
 
 /// `RUSTMC_VANILLA_DATA=<root> cargo test -p rustmc-server --lib -- --ignored vanilla_registries_pin_26_3_protocol_ids`
 #[test]
-#[ignore]
+#[ignore = "needs RUSTMC_VANILLA_DATA"]
 fn vanilla_registries_pin_26_3_protocol_ids() {
     let root = std::env::var("RUSTMC_VANILLA_DATA")
         .expect("set RUSTMC_VANILLA_DATA to the provisioned 26.3 data root");

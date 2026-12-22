@@ -3,16 +3,16 @@
 **Stage: early, but playable.** You can join, build, mine and talk with friends
 in a world that looks like vanilla. It is not a full survival game yet.
 
-Version 0.2.1 for Minecraft Java 26.3. Last updated 19 December 2026.
+Version 0.3.0 for Minecraft Java 26.3. Last updated 22 December 2026.
 
 | Step | | State |
 | ---: | --- | --- |
 | 1 | Join, build and play together | Done |
 | 2 | Vanilla-style terrain | Done, without structures |
 | 3 | Inventory, health and saving | Done |
-| 4 | Doors, chests, stairs, water and lava | **In progress**: doors, trapdoors, chests, barrels and placing blocks done |
-| 5 | Crafting, furnaces, tools and hunger | Started: crafting table, furnaces, smokers and blast furnaces |
-| 6 | Animals, then monsters and fighting | Planned |
+| 4 | Doors, chests, stairs, water and lava | **In progress**: water, lava, falling blocks, connected fences and walls, and blocks that fall without support done; redstone is missing |
+| 5 | Crafting, furnaces, tools and hunger | **In progress**: crafting, furnaces, tools, hunger and experience done; enchanting and brewing are missing |
+| 6 | Animals, then monsters and fighting | Started: four animals and four monsters, and fighting them |
 | 7 | Villages and other structures | Planned |
 | 8 | The Nether, then the End | Planned |
 
@@ -21,7 +21,7 @@ Version 0.2.1 for Minecraft Java 26.3. Last updated 19 December 2026.
 - [x] Shows up in the server list
 - [x] Join with the normal client, in offline mode
 - [ ] Join with a checked Minecraft account: built, but not tried with a real one
-- [ ] Whitelist and bans
+- [x] Whitelist and player bans (bans by IP address are missing)
 - [ ] Bedrock Edition
 
 ## World
@@ -39,28 +39,35 @@ Version 0.2.1 for Minecraft Java 26.3. Last updated 19 December 2026.
 - [x] Creative inventory
 - [x] Stairs, logs, slabs, doors and beds placed the way you face and click
 - [x] Doors, trapdoors, gates, levers and buttons
-- [ ] Fences, walls, panes and stair corners that connect
+- [x] Fences, walls, panes and stair corners that connect
+- [x] Torches, rails, signs, doors, carpets and flowers that fall when what holds them is gone (vines, cactus, sugar cane and bamboo still stay)
+- [x] Chests that join to double chests
 - [x] Chests, barrels, the crafting table and furnaces, saved in official chunks
-- [ ] Water and lava flowing, sand and gravel falling
+- [x] Water and lava flowing, sand and gravel falling
+- [x] Writing on signs, with dyes, glow ink and wax
 - [ ] Redstone, crops and growing trees
 
 ## Survival
 
 - [x] Health, fall damage, death and respawning
+- [x] Lava, fire, drowning, suffocation, magma blocks, cactus and campfires
 - [x] Mined blocks drop items, and you pick them up
 - [x] The whole inventory, armor slots, off hand and throwing items
-- [ ] Faster and slower tools
+- [x] Faster and slower tools that wear out
 - [x] Crafting in the 2x2 grid of the inventory and at a 3x3 crafting table, with the recipe book
-- [x] Furnaces, smokers and blast furnaces (smelting, fuel, progress, autonomous ticking and saving; experience later)
-- [ ] Hunger, experience, enchanting and beds
-- [ ] Animals, monsters, villagers and fighting
+- [x] Furnaces, smokers and blast furnaces that keep smelting while nobody looks
+- [x] Hunger, eating and experience
+- [x] Cows, pigs, sheep and chickens; zombies, skeletons, spiders and creepers, and fighting them
+- [ ] Enchanting, brewing, sleeping in beds and status effects
+- [ ] Villagers and every other animal and monster
 
 ## Playing together
 
 - [x] Chat
 - [x] [Commands](COMMANDS.md), suggested while you type
 - [x] See other players move
-- [ ] See them sneak, swing an arm or hold an item
+- [x] See them sneak, swing an arm, hold items and wear armor, with their skin layers
+- [ ] See them sprint, swim and glide
 
 ## Running a server
 

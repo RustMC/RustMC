@@ -1,5 +1,8 @@
 //! Resolution of block state provider, placed feature and selector
 //! references after the registry is loaded.
+//!
+//! Why: features name each other in any order, so names can be settled only
+//! after all are read.
 
 use super::*;
 

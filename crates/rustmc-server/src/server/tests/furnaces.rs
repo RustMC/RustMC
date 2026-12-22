@@ -2,15 +2,17 @@
 //! loopback connections: opening, clicking/shift-clicking, lit state,
 //! autonomous smelting while closed, persistence across restart, and break
 //! drops.
+//!
+//! Why: furnaces keep working while nobody looks and across a restart.
 
 use super::*;
 use crate::discovery_java::actions::{
     PlayerAction, PlayerActionStatus, UseItemOn, encode_player_action, encode_use_item_on,
 };
-use crate::storage::journal::{BlockEdit, Journal};
+use crate::storage::journal::{BlockEdit, Edit, Journal};
 
 fn furnace_registry_table() -> (String, std::collections::HashMap<String, u32>) {
-    use crate::world::{Biome, Block};
+    use crate::server::world::flat::Block;
     let mut states = serde_json::Map::new();
     let mut ids = std::collections::HashMap::new();
     let mut next_id: u32 = 0;
@@ -28,11 +30,7 @@ fn furnace_registry_table() -> (String, std::collections::HashMap<String, u32>) 
         ids.insert(name.to_owned(), next_id);
         next_id += 1;
     }
-    let biomes: serde_json::Map<String, serde_json::Value> = Biome::ALL
-        .iter()
-        .enumerate()
-        .map(|(id, b)| (b.identifier().to_owned(), serde_json::json!(id)))
-        .collect();
+    let biomes = crate::server::world::flat::biome_ids();
     let json = serde_json::json!({
         "version": crate::chunk_adapter::SUPPORTED_VERSION,
         "protocol": crate::chunk_adapter::SUPPORTED_PROTOCOL,
@@ -153,12 +151,13 @@ fn start_furnace_server(
     let world_dir = dir.join("world");
     std::fs::create_dir_all(&world_dir).expect("world dir");
     if !edits.is_empty() {
-        let (mut journal, _) =
-            Journal::open(&crate::storage::world_files::WorldFiles::new(&world_dir).journal_path())
-                .expect("journal");
+        let (mut journal, _) = Journal::open(
+            &crate::storage::world_files::WorldFiles::new(&world_dir).journal_directory(),
+        )
+        .expect("journal");
         for &(x, y, z, state) in edits {
             journal
-                .append(BlockEdit { x, y, z, state })
+                .append(&Edit::Block(BlockEdit { x, y, z, state }))
                 .expect("append");
         }
         journal.sync().expect("sync");
@@ -264,7 +263,7 @@ fn blast_furnace_smelts_autonomously_persists_and_drops_on_break() {
     std::fs::create_dir_all(&dir).expect("dir");
     let _cleanup = TempDir(dir.clone());
     let (_, ids) = furnace_registry_table();
-    let y = crate::server::world::terrain::surface_y(crate::world::Generator::new(0), 0, 0);
+    let y = crate::server::world::flat::SURFACE_Y;
     let pos = (2, y, 0);
     let edits = [(
         pos.0,

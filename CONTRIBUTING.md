@@ -38,7 +38,7 @@ cargo test --workspace --locked
 
    ```sh
    cargo fmt --all --check
-   cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+   cargo clippy --workspace --all-targets --locked -- -D warnings
    cargo test --workspace --locked
    ```
 
@@ -47,6 +47,15 @@ cargo test --workspace --locked
 
 Every change is reviewed before it is merged.
 
+## Using AI tools
+
+You may use AI tools, including agents that write code and open pull requests.
+
+- If an AI agent writes a pull request or its title, the title starts with 🤖,
+  for example `🤖 fix(chunks): send banner patterns`.
+- If AI only helped you, say so in the description.
+- The same rules apply to the work: you have read it, tested it and can explain it.
+
 ## Rules
 
 - **Do not copy code** from other Minecraft servers, and do not decompile
@@ -54,7 +63,15 @@ Every change is reviewed before it is merged.
   can observe in the game. [PROVENANCE.md](docs/PROVENANCE.md) records the sources.
 - **Do not add Minecraft's files**, such as textures, sounds, data or the server.
 - **Claims need evidence.** If you say something is faster or matches the
-  official game, show how you measured it.
+  official game, show how you measured it. A claim like "214 of 214 match" names
+  the command that checks it, the version it ran on and where the data is from.
+- **Say why the code is there.** Every source file starts with a `//!` comment:
+  what it does, `Why:` it exists, `Done:` what it covers and, for facts about
+  Minecraft, `Sources:`. What is planned or missing stands there as `TODO:`.
+- **Keep the pages true.** A change that players or operators notice updates the
+  [changelog](CHANGELOG.md), [Where RustMC is now](docs/STAGE.md) and, if it was
+  compared with the official server, [the parity page](docs/PARITY.md). New
+  measurements get a page in `docs/provenance`.
 - **You understand what you send** and have the right to share it.
 
 Your contribution is licensed under [Apache 2.0](LICENSE), like the rest of

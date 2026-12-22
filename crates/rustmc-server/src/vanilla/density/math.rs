@@ -1,5 +1,7 @@
 //! Arithmetic helpers with vanilla rounding and the bounded per-column
 //! memo of cache nodes, plus spline sampling.
+//!
+//! Why: a rounding that differs in the last bit moves blocks.
 
 use super::*;
 

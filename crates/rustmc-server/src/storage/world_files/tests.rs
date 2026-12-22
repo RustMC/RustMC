@@ -1,10 +1,11 @@
 //! Unit tests for `storage::world_files`.
+//!
+//! Why: saving and loading must give the same world back.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::*;
-use crate::server::world::terrain::{TerrainPalette, generate, tests::tables};
-use crate::world::{Block, Generator};
+use crate::server::world::flat::{Block, Flat, tables};
 
 struct TempWorld(PathBuf);
 
@@ -30,11 +31,11 @@ fn columns_save_by_region_and_load_back() {
     let world = TempWorld::new();
     let files = WorldFiles::new(&world.0);
     let tables = tables();
-    let palette = TerrainPalette::resolve(&tables).expect("palette");
-    let mut a = generate(Generator::new(3), &palette, 0, 0);
+    let flat = Flat::resolve(&tables).expect("flat ground");
+    let mut a = flat.column(0, 0);
     a.set(1, 80, 1, Block::Obsidian as u32);
-    let b = generate(Generator::new(3), &palette, 31, -1);
-    let c = generate(Generator::new(3), &palette, -33, 40);
+    let b = flat.column(31, -1);
+    let c = flat.column(-33, 40);
     let saved = files
         .save_columns([&a, &b, &c], &tables, 50, 7)
         .expect("save");
@@ -60,10 +61,10 @@ fn a_chunk_filed_under_another_slot_is_an_error() {
     let world = TempWorld::new();
     let files = WorldFiles::new(&world.0);
     let tables = tables();
-    let palette = TerrainPalette::resolve(&tables).expect("palette");
+    let flat = Flat::resolve(&tables).expect("flat ground");
     // Chunk (32, 0) sits in slot (0, 0) of r.1.0; renamed to r.0.0 it claims
     // to be chunk (0, 0).
-    let column = generate(Generator::new(3), &palette, 32, 0);
+    let column = flat.column(32, 0);
     files.save_columns([&column], &tables, 0, 0).expect("save");
     let regions = world.0.join("dimensions/minecraft/overworld/region");
     std::fs::rename(regions.join("r.1.0.mca"), regions.join("r.0.0.mca")).expect("rename");
@@ -78,8 +79,8 @@ fn rewriting_a_chunk_keeps_its_unmodelled_tags() {
     let world = TempWorld::new();
     let files = WorldFiles::new(&world.0);
     let tables = tables();
-    let palette = TerrainPalette::resolve(&tables).expect("palette");
-    let mut column = generate(Generator::new(3), &palette, 0, 0);
+    let flat = Flat::resolve(&tables).expect("flat ground");
+    let mut column = flat.column(0, 0);
     files.save_columns([&column], &tables, 0, 0).expect("save");
     // Add tags a vanilla chunk carries, as if the game had written them.
     let path = files.region_path(0, 0);

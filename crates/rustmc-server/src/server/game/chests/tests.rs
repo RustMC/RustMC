@@ -1,3 +1,7 @@
+//! Unit tests for `server::game::chests`.
+//!
+//! Why: the two halves of a double chest must always find each other.
+
 use super::*;
 use crate::vanilla::feature::BlockTags;
 
@@ -30,18 +34,6 @@ fn classifies_chests_barrels_and_sounds() {
         container_sound("minecraft:waxed_oxidized_copper_chest", true),
         "minecraft:block.copper_chest_oxidized.open"
     );
-}
-
-#[test]
-fn double_chest_partner_offsets_match_measured_26_3_directions() {
-    assert_eq!(ccw_offset("north"), Some((-1, 0)));
-    assert_eq!(ccw_offset("south"), Some((1, 0)));
-    assert_eq!(ccw_offset("east"), Some((0, -1)));
-    assert_eq!(ccw_offset("west"), Some((0, 1)));
-    assert_eq!(cw_offset("north"), Some((1, 0)));
-    assert_eq!(cw_offset("south"), Some((-1, 0)));
-    assert_eq!(cw_offset("east"), Some((0, 1)));
-    assert_eq!(cw_offset("west"), Some((0, -1)));
 }
 
 /// The tags the lid rule reads, as the official data has them for these blocks.

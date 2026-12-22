@@ -8,7 +8,6 @@
 //! Done: four stages with their 3x3 inputs, the order chunks were asked for,
 //! cancelling chunks nobody wants any more with the stages only they needed,
 //! and a limit on finished pieces kept for later neighbours.
-//! Not done: nothing known.
 
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, VecDeque};

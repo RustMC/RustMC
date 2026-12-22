@@ -5,7 +5,8 @@
 //! packet, terrain formulas run over whole columns at a time, and every chunk
 //! is decorated exactly once, so no work is repeated per neighbour or per
 //! block.
-//! Done: see the submodules. Not done: structures.
+//! Done: see the submodules.
+//! TODO: structures.
 //!
 //! The stages and what each needs:
 //!

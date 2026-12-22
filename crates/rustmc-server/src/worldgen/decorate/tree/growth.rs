@@ -4,8 +4,8 @@
 //! write through the same rules, and leaf distances need every leaf at once,
 //! so leaves are collected first and written a single time.
 //! Done: replaceability, logs written at once, leaves collected, sorted,
-//! given their distance to the nearest log and written. Not done: leaves of
-//! other trees that touch this one keep the distance they had.
+//! given their distance to the nearest log and written.
+//! TODO: leaves of other trees that touch this one keep the distance they had.
 //!
 //! Sources: the 26.3 block tags `replaceable_by_trees` and `logs`;
 //! minecraft.wiki `Leaves` (the distance rule).

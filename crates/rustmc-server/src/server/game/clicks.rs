@@ -7,7 +7,7 @@
 //! cursor when the window closes, the drop keys, the off-hand key, and putting
 //! armor on by using it; the part of a chest or furnace window click that is
 //! the same for both (running it and applying the player's side).
-//! Not done: equip sounds.
+//! TODO: equip sounds.
 //!
 //! Sources: minecraft.wiki `Java Edition protocol/Packets` (Click Container,
 //! Close Container, Use Item, Player Action) and `Java Edition protocol/Slot
@@ -172,6 +172,7 @@ impl Player {
             facts: Facts {
                 worn: &worn,
                 creative: self.game_mode == GameMode::Creative,
+                reserved: &[],
                 furnace: None,
             },
             thrown: Vec::new(),
@@ -365,6 +366,9 @@ impl Game {
         let held = player.inventory.held_slot();
         if player.inventory.swap_slots(held, OFF_HAND_SLOT).is_ok() {
             player.sync_changed_slots(&before, &self.ids, &self.dynamic_ids);
+            player.last_equipment.swap(0, 1);
+            let entity_id = player.entity_id;
+            self.broadcast_swap_hands(id, entity_id);
         }
     }
 
@@ -379,6 +383,8 @@ impl Game {
         if fields.0.len() != ROTATION_BYTES {
             return Err(reason::BAD_PACKET);
         }
+        let yaw = f32::from_be_bytes([fields.0[0], fields.0[1], fields.0[2], fields.0[3]]);
+        let pitch = f32::from_be_bytes([fields.0[4], fields.0[5], fields.0[6], fields.0[7]]);
         let Some(player) = self.players.get_mut(&id) else {
             return Ok(());
         };
@@ -390,10 +396,17 @@ impl Game {
             0 => player.inventory.held_slot(),
             _ => OFF_HAND_SLOT,
         };
+        if self.use_bucket(id, slot, yaw, pitch) {
+            return Ok(());
+        }
+        let Some(player) = self.players.get_mut(&id) else {
+            return Ok(());
+        };
         let Some(stack) = player.inventory.get_slot(slot).cloned() else {
             return Ok(());
         };
         let Some(worn) = self.items.worn(stack.item()).filter(|worn| worn.by_use) else {
+            let _ = self.try_start_consuming(id, hand as u8, slot, &stack);
             return Ok(());
         };
         let place = match worn.slot {
@@ -469,6 +482,7 @@ impl Game {
         packet: &ClickPacket,
         layout: Layout,
         mut block_slots: Vec<Option<ItemStack>>,
+        reserved: &[usize],
         furnace: Option<FurnaceKind>,
     ) -> Option<BlockWindowClick> {
         let player = self.players.get_mut(&id)?;
@@ -497,6 +511,7 @@ impl Game {
             facts: Facts {
                 worn: &worn,
                 creative: player.game_mode == GameMode::Creative,
+                reserved,
                 furnace: furnace.map(|_| FurnaceFacts {
                     is_fuel: &is_fuel,
                     can_smelt: &can_smelt,

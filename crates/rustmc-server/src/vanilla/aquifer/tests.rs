@@ -1,4 +1,6 @@
 //! Unit tests for `vanilla::aquifer`.
+//!
+//! Why: underground lakes have borders that are easy to get wrong.
 
 use super::*;
 

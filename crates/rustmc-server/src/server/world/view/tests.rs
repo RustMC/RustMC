@@ -1,14 +1,15 @@
 //! Unit tests for `server::world::view`.
+//!
+//! Why: a client that gets chunks in the wrong order or too fast sees holes.
 
 use std::sync::mpsc::sync_channel;
 use std::time::Duration;
 
 use super::*;
 use crate::server::connection::Event;
-use crate::server::world::terrain::TerrainPalette;
+use crate::server::world::flat::Flat;
 use crate::server::world::workers::{ChunkWorkers, ColumnSource};
 use crate::storage::world_files::WorldFiles;
-use crate::world::Generator;
 
 fn ids(out: &[Outgoing]) -> Vec<u32> {
     out.iter()
@@ -59,13 +60,12 @@ fn the_client_rate_sizes_later_batches_within_bounds() {
 
 #[test]
 fn batches_send_generated_chunks_nearest_first_one_batch_at_a_time() {
-    let tables = Arc::new(crate::server::world::terrain::tests::tables());
-    let palette = TerrainPalette::resolve(&tables).expect("palette");
+    let tables = Arc::new(crate::server::world::flat::tables());
+    let flat = Flat::resolve(&tables).expect("flat ground");
     let world = std::env::temp_dir().join(format!("rustmc-view-test-{}", std::process::id()));
     let source = Arc::new(ColumnSource {
         files: WorldFiles::new(&world),
-        generator: Generator::new(1),
-        palette,
+        flat,
         tables: Arc::clone(&tables),
     });
     let (results, inbox) = sync_channel(64);
@@ -93,5 +93,34 @@ fn batches_send_generated_chunks_nearest_first_one_batch_at_a_time() {
     assert!(
         view.next_batch(&mut store).is_none(),
         "every chunk already sent"
+    );
+}
+
+#[test]
+fn moving_view_keeps_square_shells_and_prefers_travel_direction() {
+    let east = ordered_view((0, 0), 3, (1, 0));
+    let west = ordered_view((0, 0), 3, (-1, 0));
+    assert_eq!(east.len(), 49);
+    assert_eq!(east[0], (0, 0));
+    assert_eq!(east[1], (1, -1));
+    assert_eq!(west[1], (-1, -1));
+    assert!(
+        east.windows(2).all(
+            |pair| pair[0].0.abs().max(pair[0].1.abs()) <= pair[1].0.abs().max(pair[1].1.abs())
+        )
+    );
+    assert_eq!(
+        east.iter()
+            .copied()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        49
+    );
+    assert_eq!(
+        west.iter()
+            .copied()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        49
     );
 }

@@ -1,4 +1,7 @@
 //! Small repository tools; never linked into the RustMC server.
+//!
+//! Why: tools for developers do not belong in the program that server owners
+//! run.
 
 pub mod oracle;
 pub use rustmc_server::server::launch::tables as prepare;
@@ -46,6 +49,9 @@ pub const REVIEWED: &[(&str, &str)] = &[
     ("indexmap", "Apache-2.0 OR MIT"),
     ("inout", "MIT OR Apache-2.0"),
     ("itoa", "MIT OR Apache-2.0"),
+    ("jiff", "Unlicense OR MIT"),
+    ("jiff-core", "Unlicense OR MIT"),
+    ("jiff-static", "Unlicense OR MIT"),
     ("libc", "MIT OR Apache-2.0"),
     ("log", "MIT OR Apache-2.0"),
     ("md-5", "MIT OR Apache-2.0"),
@@ -57,6 +63,8 @@ pub const REVIEWED: &[(&str, &str)] = &[
     ("percent-encoding", "MIT OR Apache-2.0"),
     ("pkcs1", "Apache-2.0 OR MIT"),
     ("pkcs8", "Apache-2.0 OR MIT"),
+    ("portable-atomic", "Apache-2.0 OR MIT"),
+    ("portable-atomic-util", "Apache-2.0 OR MIT"),
     ("proc-macro2", "MIT OR Apache-2.0"),
     ("quote", "MIT OR Apache-2.0"),
     ("r-efi", "MIT OR Apache-2.0 OR LGPL-2.1-or-later"),
@@ -93,7 +101,6 @@ pub const REVIEWED: &[(&str, &str)] = &[
     ("ureq", "MIT OR Apache-2.0"),
     ("ureq-proto", "MIT OR Apache-2.0"),
     ("utf8-zero", "MIT OR Apache-2.0"),
-    ("uuid", "Apache-2.0 OR MIT"),
     (
         "wasi",
         "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",

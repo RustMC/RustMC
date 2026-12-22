@@ -1,4 +1,6 @@
 //! Column noise against the bit-exact point implementation.
+//!
+//! Why: the fast version must not differ in a single bit.
 
 use super::*;
 use crate::vanilla::noise::{NoiseParameters, NormalNoise, create_blended_fbm};

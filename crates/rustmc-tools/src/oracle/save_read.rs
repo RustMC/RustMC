@@ -1,5 +1,7 @@
 //! Reading ground truth from save chunks: heightmaps, column profiles,
 //! biome cells, palettes and the sampling grid.
+//!
+//! Why: the truth to compare with is a world that the official game made.
 
 use super::*;
 

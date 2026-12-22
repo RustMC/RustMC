@@ -6,7 +6,7 @@
 //! Done: the ordering of the older `vanilla::feature` engine, over ids:
 //! biomes contribute chains, the chains are sorted topologically depth first,
 //! and biomes that contradict the rest are dropped one at a time, within a
-//! budget. Not done: nothing known.
+//! budget.
 //!
 //! Sources: docs/PROVENANCE.md (feature order); minecraft.wiki `Biome
 //! definition`.

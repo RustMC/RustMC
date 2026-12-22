@@ -1,10 +1,11 @@
 //! The playable multiplayer server: shared world, game loop and the
 //! connections that feed it.
 //!
-//! Why: the discovery listener and preview session serve isolated, read-only
-//! players; this module is the server players actually share.
-//! Done: see submodules. Not done: see `docs/STAGE.md`.
+//! Why: this is the server players share.
+//! Done: see submodules.
+//! TODO: see `docs/STAGE.md` for what the game still misses.
 
+pub mod access;
 pub mod config;
 pub mod connection;
 pub mod console;
@@ -16,6 +17,7 @@ pub mod listener;
 pub mod log;
 pub mod ops;
 pub mod placement;
+pub mod profiles;
 pub mod world;
 
 use std::fmt;
@@ -26,21 +28,14 @@ use std::sync::mpsc::sync_channel;
 use std::thread;
 
 use config::ServerConfig;
-#[cfg(test)]
-use config::TerrainKind;
 use game::Game;
 use world::store::ChunkStore;
-#[cfg(test)]
-use world::terrain::TerrainPalette;
 use world::workers::{ChunkWorkers, ColumnSource};
 
 use crate::chunk_adapter::RegistryTables;
 use crate::protocol::ids::ProtocolIds;
-use crate::storage::container_journal::ContainerJournal;
 use crate::storage::journal::Journal;
 use crate::storage::world_files::{LevelData, StorageError, WorldFiles};
-#[cfg(test)]
-use crate::world::Generator;
 
 use crate::net::crypto::ServerKey;
 use crate::net::login::LoginContext;
@@ -60,9 +55,16 @@ pub enum ServerError {
     Registry(String),
     /// The world directory could not be read or written.
     Storage(StorageError),
+    /// No block tags were found below this directory. Fluids, falling blocks
+    /// and light follow them, so the server does not start without.
+    BlockTags(std::path::PathBuf),
     /// The operator list could not be read.
     Ops(String),
+    /// The encryption key for online mode could not be made.
     Key(crate::net::crypto::CryptoError),
+    /// The game port could not be opened, usually because another program
+    /// (often another server) already uses it.
+    Listen(SocketAddr, std::io::Error),
     Bind(std::io::Error),
     Accept(std::io::Error),
 }
@@ -71,12 +73,18 @@ impl fmt::Display for ServerError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Ops(error) => write!(f, "operator list: {error}"),
+            Self::BlockTags(root) => write!(
+                f,
+                "no block tags in {}/data/minecraft/tags/block: the official data is incomplete",
+                root.display()
+            ),
             Self::Manifest(error) => write!(f, "registry manifest: {error}"),
             Self::Registry(error) => write!(f, "registry table: {error}"),
             Self::Storage(error) => write!(f, "world storage: {error}"),
             Self::Worldgen(error) => write!(f, "world generation data: {error}"),
             Self::Key(error) => write!(f, "server key: {error}"),
-            Self::Bind(error) => write!(f, "cannot listen: {error}"),
+            Self::Listen(address, error) => write!(f, "cannot listen on {address}: {error}"),
+            Self::Bind(error) => write!(f, "cannot start a server thread: {error}"),
             Self::Accept(error) => write!(f, "accept failed: {error}"),
         }
     }
@@ -93,7 +101,7 @@ pub fn run(
     on_bound: impl FnOnce(SocketAddr),
 ) -> Result<(), ServerError> {
     let manifest = Arc::new(
-        crate::preview_data::load(&config.registry_manifest).map_err(ServerError::Manifest)?,
+        crate::registry_manifest::load(&config.registry_manifest).map_err(ServerError::Manifest)?,
     );
     let table = std::fs::read_to_string(&config.registry_table)
         .map_err(|error| ServerError::Registry(error.to_string()))?;
@@ -101,9 +109,6 @@ pub fn run(
         RegistryTables::from_provisioned(&table)
             .map_err(|error| ServerError::Registry(error.to_string()))?,
     );
-    #[cfg(test)]
-    let palette = TerrainPalette::resolve(&tables)
-        .map_err(|error| ServerError::Registry(error.to_string()))?;
     let files = WorldFiles::new(&config.world_dir);
     // A saved world keeps its own seed; the configured one starts new worlds.
     let level = files
@@ -117,19 +122,14 @@ pub fn run(
     // Written before anyone joins, so player files never outlive the seed
     // their positions were saved in.
     files.save_level(&level).map_err(ServerError::Storage)?;
-    let (journal, replay) = Journal::open(&files.journal_path())
-        .map_err(|error| ServerError::Storage(StorageError::Io(files.journal_path(), error)))?;
-    let (container_journal, container_replay) =
-        ContainerJournal::open(&files.container_journal_path()).map_err(|error| {
-            ServerError::Storage(StorageError::Io(files.container_journal_path(), error))
-        })?;
+    let (journal, replay) = Journal::open(&files.journal_directory()).map_err(|error| {
+        ServerError::Storage(StorageError::Io(files.journal_directory(), error))
+    })?;
     let source = Arc::new(ColumnSource {
         files,
-        // The simple generator hashes the signed seed's bits.
         #[cfg(test)]
-        generator: Generator::new(level.seed as u64),
-        #[cfg(test)]
-        palette,
+        flat: world::flat::Flat::resolve(&tables)
+            .map_err(|error| ServerError::Registry(error.to_string()))?,
         tables: Arc::clone(&tables),
     });
     let ids = Arc::new(
@@ -202,14 +202,34 @@ pub fn run(
     }
     let ops =
         ops::Ops::load(&config.ops_file).map_err(|error| ServerError::Ops(error.to_string()))?;
+    let access = access::SharedAccess::new(access::AccessControl::load(
+        &config.whitelist_file,
+        &config.banned_players_file,
+        config.whitelist,
+        config.enforce_whitelist,
+        ops.uuids(),
+    ));
     let tags_root = config.loot_data.parent().unwrap_or(&config.worldgen_data);
     let block_tags = match crate::vanilla::feature::BlockTags::load(tags_root) {
         Ok(tags) if !tags.is_empty() => tags,
         _ => crate::vanilla::feature::BlockTags::load(&config.worldgen_data).unwrap_or_default(),
     };
+    #[cfg(test)]
+    let block_tags = if block_tags.is_empty() {
+        crate::vanilla::feature::BlockTags::for_tests()
+    } else {
+        block_tags
+    };
+    if block_tags.is_empty() {
+        return Err(ServerError::BlockTags(config.worldgen_data.clone()));
+    }
     let key = Arc::new(ServerKey::generate().map_err(ServerError::Key)?);
-    let verifier =
-        verifier.unwrap_or_else(|| Arc::new(HttpSessionServer::new(&config.session_server)));
+    let verifier = verifier.unwrap_or_else(|| {
+        Arc::new(HttpSessionServer::new(
+            &config.session_server,
+            &config.profile_server,
+        ))
+    });
     let online = Arc::new(AtomicUsize::new(0));
     let config = Arc::new(config);
     let context = Arc::new(LoginContext {
@@ -220,24 +240,25 @@ pub fn run(
         online_players: Arc::clone(&online),
         manifest: Arc::clone(&manifest),
         key,
-        verifier,
+        verifier: Arc::clone(&verifier),
+        access: Arc::new(access.clone()),
     });
     let (events, queue) = sync_channel(config.max_players * EVENTS_PER_PLAYER);
     let results = events.clone();
+    let profiles =
+        profiles::Profiles::spawn(verifier, events.clone()).map_err(ServerError::Bind)?;
     // Loaded before the port opens: nobody can connect to a server that then
     // fails to start, and an error leaves no thread behind that listens.
     #[cfg(test)]
-    let workers = match config.terrain {
-        TerrainKind::Simple => {
-            ChunkWorkers::spawn(config.generation_workers, Arc::clone(&source), results)
-                .map_err(ServerError::Bind)?
-        }
-        TerrainKind::Vanilla => spawn_vanilla_workers(&config, level.seed, &source, results)?,
-    };
+    let workers = ChunkWorkers::spawn(config.generation_workers, Arc::clone(&source), results)
+        .map_err(ServerError::Bind)?;
     #[cfg(not(test))]
-    let workers = spawn_vanilla_workers(&config, level.seed, &source, results)?;
-    let listener = TcpListener::bind(config.address).map_err(ServerError::Bind)?;
-    let address = listener.local_addr().map_err(ServerError::Bind)?;
+    let workers = spawn_vanilla_workers(&config, level.seed, &source, &ids, results)?;
+    let listener = TcpListener::bind(config.address)
+        .map_err(|error| ServerError::Listen(config.address, error))?;
+    let address = listener
+        .local_addr()
+        .map_err(|error| ServerError::Listen(config.address, error))?;
     log::event(
         "server_started",
         &[
@@ -267,11 +288,12 @@ pub fn run(
             source,
             store,
             journal,
-            container_journal,
             level,
         },
         game::Rules {
             ops,
+            access,
+            profiles,
             items,
             loot,
             block_tags,
@@ -279,7 +301,7 @@ pub fn run(
         },
         ids,
     );
-    game.recover(&replay, &container_replay, &queue)
+    game.recover(&replay, &queue)
         .map_err(ServerError::Storage)?;
     game.run(&queue, &shutdown);
     let result = accept
@@ -290,10 +312,12 @@ pub fn run(
 }
 
 /// Starts the vanilla chunk engine on the operator's official data.
+#[cfg(not(test))]
 fn spawn_vanilla_workers(
     config: &ServerConfig,
     seed: i64,
     source: &Arc<ColumnSource>,
+    ids: &ProtocolIds,
     results: std::sync::mpsc::SyncSender<connection::Event>,
 ) -> Result<ChunkWorkers, ServerError> {
     ChunkWorkers::spawn_vanilla(
@@ -301,6 +325,7 @@ fn spawn_vanilla_workers(
         &config.worldgen_data,
         seed,
         Arc::clone(source),
+        ids,
         results,
     )
     .map_err(ServerError::Worldgen)

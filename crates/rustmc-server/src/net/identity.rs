@@ -3,8 +3,7 @@
 //! Why: every player is keyed by UUID for persistence and visibility, and the
 //! client expects its profile in Login Success.
 //! Done: name validation, offline-mode UUIDs, profile encoding, dashed/plain
-//! UUID text. Not done: profile caching between sessions (online mode asks
-//! the session server on every login).
+//! UUID text. Accounts seen since the start are kept in `server/profiles.rs`.
 //!
 //! Source: minecraft.wiki `Java Edition protocol/Packets`, Login — "The
 //! vanilla server only uses UUID v3 for offline player UUIDs, deriving it from

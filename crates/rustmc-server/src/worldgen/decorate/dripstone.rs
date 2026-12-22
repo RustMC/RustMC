@@ -3,8 +3,8 @@
 //! Why: dripstone and sulfur caves are made of these three shapes, which all
 //! measure the gap between floor and ceiling first.
 //! Done: `speleothem`, `speleothem_cluster` and `large_dripstone` with the
-//! documented settings. Not done: `placement_options`, which no Overworld
-//! feature writes.
+//! documented settings.
+//! TODO: `placement_options`, which no Overworld feature writes.
 //!
 //! Sources: minecraft.wiki `Dripstone Cluster`, `Large Dripstone`, `Pointed
 //! Dripstone`, `Configured feature`.

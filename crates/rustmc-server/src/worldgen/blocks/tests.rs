@@ -1,4 +1,6 @@
 //! Unit tests for the block table.
+//!
+//! Why: all of generation works with the numbers this table gives.
 
 use super::*;
 
@@ -70,4 +72,28 @@ fn light_and_motion_classes_follow_the_block() {
     assert_eq!((table.opacity(0), table.opacity(1)), (0, 15));
     assert!(table.has_water(5) && !table.has_water(6), "waterlogged");
     assert!(!table.is_opaque(6), "fences let light through");
+}
+
+#[test]
+fn block_entities_go_by_the_block_and_not_by_a_similar_name() {
+    for (block, kind) in [
+        ("chest", Some("chest")),
+        ("waxed_oxidized_copper_chest", Some("chest")),
+        ("trapped_chest", Some("trapped_chest")),
+        ("oak_wall_sign", Some("sign")),
+        ("oak_wall_hanging_sign", Some("hanging_sign")),
+        ("white_wall_banner", Some("banner")),
+        ("player_wall_head", Some("skull")),
+        ("wither_skeleton_wall_skull", Some("skull")),
+        ("spawner", Some("mob_spawner")),
+        ("oak_shelf", Some("shelf")),
+        ("bookshelf", None),
+        ("piston_head", None),
+        ("piston", None),
+        ("red_bed", None),
+        ("stone", None),
+    ] {
+        let name = format!("minecraft:{block}");
+        assert_eq!(super::entities::block_entity_type(&name), kind, "{block}");
+    }
 }

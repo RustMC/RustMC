@@ -4,7 +4,8 @@
 //! 50 ms; load tests and operators need that measured on the server itself,
 //! not inferred from clients.
 //! Done: mean and worst tick time per interval with the player and loaded
-//! column counts. Not done: per-phase breakdown inside a tick.
+//! column counts.
+//! TODO: per-phase breakdown inside a tick.
 
 use std::time::Duration;
 

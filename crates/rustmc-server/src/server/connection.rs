@@ -7,7 +7,6 @@
 //! Done: the login hand-off, ordered framing switches, a read-rate limit,
 //! a login deadline, bounded outbound queues (a full queue disconnects the
 //! client instead of growing), clean close from either side.
-//! Not done: nothing known for Phase 1 A.
 
 use std::io::{self, Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpStream};
@@ -123,6 +122,8 @@ pub enum Event {
     },
     /// A line typed at the server console.
     Console(String),
+    /// Mojang answered who a player name belongs to.
+    ProfileLookedUp(Box<super::profiles::Answer>),
 }
 
 /// Starts the reader and writer threads for an accepted socket. `guard` is

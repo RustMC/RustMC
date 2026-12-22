@@ -2,7 +2,7 @@
 
 The playable server is the shared multiplayer world: login (offline or
 online mode), terrain streaming, saving, block play, other players, chat and
-commands. It is configured by a `[server]` table instead of `[listener]`.
+commands. With a TOML configuration it is configured by a `[server]` table.
 What it does and does not do yet is tracked in [STAGE.md](STAGE.md) and
 [PARITY.md](PARITY.md).
 
@@ -14,9 +14,9 @@ configuration instead.
 
 The server reads ids and item facts from files generated locally from the
 official Java 26.3 server, never from the repository. Follow the preparation
-steps in [DEVELOPMENT.md](DEVELOPMENT.md) (the preview section) to produce:
+steps in [DEVELOPMENT.md](DEVELOPMENT.md#preparing-the-official-data-by-hand) to produce:
 
-- the registry manifest (`preview-registries.toml`);
+- the registry manifest (`registries.toml`);
 - the chunk registry table (`chunk-registry-26.3.json`, from
   `prepare_chunk_registry`);
 - the data generator's reports directory, which holds `registries.json` and
@@ -26,14 +26,13 @@ steps in [DEVELOPMENT.md](DEVELOPMENT.md) (the preview section) to produce:
 
 ```toml
 schema_version = 1
-log_level = "info"
 
 [server]
 bind_address = "0.0.0.0"
 port = 25565
 online_mode = true
 max_players = 20
-registry_manifest = "/path/to/preview-registries.toml"
+registry_manifest = "/path/to/registries.toml"
 registry_table = "/path/to/chunk-registry-26.3.json"
 registries_report = "/path/to/reports/generated/reports/registries.json"
 world_dir = "world"
@@ -54,6 +53,7 @@ underscores (`online-mode` becomes `online_mode`).
 | `registry_table` | required | Block-state and biome id table prepared from the official reports. |
 | `registries_report` | required | The official `reports/registries.json` (item and entity ids). |
 | `item_components` | `minecraft/components/item` beside `registries_report` | The official per-item component reports; stack sizes come from here. |
+| `loot_data` | the `data` directory next to the reports | The official `data` directory with the loot tables; without them, broken blocks drop nothing. |
 | `bind_address` | `0.0.0.0` | Address to listen on. |
 | `port` | `25565` | TCP port; `0` picks a free one. |
 | `online_mode` | `true` | Verify players with the session server; `false` gives offline UUIDs. |
@@ -62,13 +62,19 @@ underscores (`online-mode` becomes `online_mode`).
 | `network_compression_threshold` | `256` | Packet size from which packets are compressed; a negative value disables compression. |
 | `view_distance` | `10` | Chunks around each player, 2 to 32; a client asking for less gets less. |
 | `game_mode` | `survival` | Game mode of new players: `survival`, `creative`, `adventure` or `spectator`. |
+| `difficulty` | `easy` | `peaceful`, `easy`, `normal` or `hard`. |
 | `worldgen_data` | the directory above `registries_report`'s | Where the generator finds `data/`, `reports/blocks.json` and the biome table. |
 | `seed` | `0` | Seed of a new world; a saved world keeps its own. |
 | `world_dir` | `world` | Directory of the saved world, in the 26.3 Anvil layout. |
 | `ops_file` | `ops.json` | Operator list in vanilla's `ops.json` format. |
+| `whitelist` | `false` | Only players in `whitelist_file`, and operators, may join. |
+| `enforce_whitelist` | `false` | Turning the whitelist on or reloading it disconnects players who are not on it. |
+| `whitelist_file` | `whitelist.json` | Whitelist in vanilla's format. |
+| `banned_players_file` | `banned-players.json` | Player bans in vanilla's format. |
 | `autosave_interval_seconds` | `300` | Seconds between saves, 10 to 3,600; edits in between are kept by the journal. |
 | `generation_workers` | cores minus one | Chunk generation threads, 1 to 64. |
 | `session_server` | Mojang's | Session server base URL for online mode. |
+| `profile_server` | Mojang's | Where online mode looks up the names of players who are away. |
 | `max_packet_bytes` | protocol maximum | Largest serverbound packet after decompression, from 1,024. |
 | `read_bytes_per_second` | `1048576` | Read rate allowed per connection, 4,096 to 16,777,216. |
 | `login_timeout_ms` | `30000` | Time from first byte to joining, 1,000 to 120,000. |

@@ -1,4 +1,6 @@
 //! Unit tests for `vanilla::noise`.
+//!
+//! Why: the noise must be right to the last bit.
 
 use super::*;
 

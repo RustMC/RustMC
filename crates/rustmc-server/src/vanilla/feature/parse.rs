@@ -1,5 +1,8 @@
 //! JSON parsers for block states, providers, predicates and configured
 //! features.
+//!
+//! Why: unknown data has to be noticed when it is loaded, not in the middle of
+//! a world.
 
 use super::*;
 

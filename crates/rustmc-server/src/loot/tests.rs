@@ -1,4 +1,7 @@
 //! Unit tests for block loot tables.
+//!
+//! Why: drops should follow the official tables, also with Silk Touch and
+//! Fortune.
 
 use std::collections::BTreeMap;
 
@@ -41,6 +44,8 @@ fn roll(
         block,
         state: &state,
         tool: tool.map(|(item, _)| (item, &levels)),
+        by_entity: true,
+        explosion: None,
         random: &mut random,
         neighbour: &|_| None,
     };
@@ -97,6 +102,61 @@ fn counts_stay_in_range_and_fortune_adds() {
 }
 
 #[test]
+fn an_explosion_leaves_one_drop_in_as_many_as_its_power() {
+    // Clay drops four balls, each of which lasts or not; a chest is one roll.
+    let clay = r#"{"pools":[{"rolls":1,"entries":[{"type":"minecraft:item","name":"minecraft:clay_ball","modifier":[{"type":"minecraft:set_count","count":4},{"type":"minecraft:explosion_decay"}]}]}]}"#;
+    let chest = r#"{"pools":[{"rolls":1,"condition":{"type":"minecraft:survives_explosion"},"entries":[{"type":"minecraft:item","name":"minecraft:chest"}]}]}"#;
+    let mut random = RandomSource::from_world_seed(7);
+    let mut mean = |block: &str, json: &str, explosion: Option<f32>| {
+        let tables = LootTables::from_json(block, json).expect("table");
+        let runs = 6000;
+        let mut total = 0;
+        for _ in 0..runs {
+            let mut context = Context {
+                block,
+                state: &BTreeMap::new(),
+                tool: None,
+                by_entity: true,
+                explosion,
+                random: &mut random,
+                neighbour: &|_| None,
+            };
+            let drops = tables.block(block).expect("block").roll(&mut context);
+            total += drops.iter().map(|(_, count)| count).sum::<u32>();
+        }
+        f64::from(total) / f64::from(runs)
+    };
+    assert_eq!(mean("minecraft:clay", clay, None), 4.0);
+    assert_eq!(mean("minecraft:chest", chest, None), 1.0);
+    // The official server: 1.31 balls and 0.28 chests in the recording.
+    assert!((mean("minecraft:clay", clay, Some(3.0)) - 4.0 / 3.0).abs() < 0.06);
+    assert!((mean("minecraft:chest", chest, Some(3.0)) - 1.0 / 3.0).abs() < 0.03);
+}
+
+/// Measured on the official server: a layer of snow that loses its ground
+/// drops nothing, one that a player breaks drops snowballs.
+#[test]
+fn snow_drops_only_when_somebody_breaks_it() {
+    let snow = r#"{"pools":[{"rolls":1,"condition":{"type":"minecraft:entity_properties","entity":"this","predicate":{}},"entries":[{"type":"minecraft:item","name":"minecraft:snowball"}]}]}"#;
+    let tables = LootTables::from_json("minecraft:snow", snow).expect("table");
+    for by_entity in [true, false] {
+        let drops = tables
+            .block("minecraft:snow")
+            .expect("snow")
+            .roll(&mut Context {
+                block: "minecraft:snow",
+                state: &BTreeMap::new(),
+                tool: None,
+                by_entity,
+                explosion: None,
+                random: &mut RandomSource::from_world_seed(1),
+                neighbour: &|_| None,
+            });
+        assert_eq!(!drops.is_empty(), by_entity);
+    }
+}
+
+#[test]
 fn unsupported_shapes_are_load_errors() {
     let weighted = r#"{"pools":[{"rolls":1,"entries":[{"type":"minecraft:item","name":"minecraft:a","weight":2}]}]}"#;
     assert!(LootTables::from_json("minecraft:a", weighted).is_err());
@@ -123,6 +183,8 @@ fn every_vanilla_block_table_loads() {
             block,
             state: &state,
             tool: None,
+            by_entity: true,
+            explosion: None,
             random: &mut random,
             neighbour: &|_| None,
         };

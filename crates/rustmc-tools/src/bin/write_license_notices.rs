@@ -4,8 +4,9 @@
 //! lines to go along with the binary.
 //! Done: reads the licence and notice files each library ships, for the
 //! dependencies `cargo metadata` resolves for one target. A library without
-//! such a file stops the release. Not done: the Rust standard library, whose
-//! licence (MIT OR Apache-2.0) is named in the header.
+//! such a file stops the release.
+//! TODO: the Rust standard library, whose licence (MIT OR Apache-2.0) is named
+//! in the header.
 //!
 //! Usage: write_license_notices TARGET OUTPUT
 

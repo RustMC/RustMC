@@ -1,5 +1,8 @@
 //! Text components: colors, JSON and NBT encodings, and the chat
 //! broadcast helper.
+//!
+//! Why: Minecraft sends text as a structure with colors, as JSON while logging
+//! in and as NBT afterwards.
 
 use super::*;
 
@@ -328,11 +331,6 @@ impl ChatComponent {
         }
     }
 
-    /// Create a plain text chat component (alias).
-    pub fn plain(text: impl Into<String>) -> Self {
-        Self::text(text)
-    }
-
     /// Create a colored text chat component.
     pub fn colored(text: impl Into<String>, color: ChatColor) -> Self {
         Self::text(text).with_color(color)
@@ -341,22 +339,6 @@ impl ChatComponent {
     /// Format a sender prefix and message, e.g. `<Player> hello`.
     pub fn player_message(sender: &str, message: &str) -> Self {
         Self::text(format!("<{sender}> {message}"))
-    }
-
-    /// Format a sender prefix and message with custom sender and message colors.
-    pub fn player_message_styled(
-        sender: &str,
-        sender_color: ChatColor,
-        message: &str,
-        message_color: Option<ChatColor>,
-    ) -> Self {
-        let mut msg_comp = Self::text(message);
-        if let Some(col) = message_color {
-            msg_comp = msg_comp.with_color(col);
-        }
-        Self::text(format!("<{sender}> "))
-            .with_color(sender_color)
-            .add_extra(msg_comp)
     }
 
     /// Set the color for this component.
@@ -368,30 +350,6 @@ impl ChatComponent {
     /// Set bold styling.
     pub fn with_bold(mut self, bold: bool) -> Self {
         self.bold = Some(bold);
-        self
-    }
-
-    /// Set italic styling.
-    pub fn with_italic(mut self, italic: bool) -> Self {
-        self.italic = Some(italic);
-        self
-    }
-
-    /// Set underlined styling.
-    pub fn with_underlined(mut self, underlined: bool) -> Self {
-        self.underlined = Some(underlined);
-        self
-    }
-
-    /// Set strikethrough styling.
-    pub fn with_strikethrough(mut self, strikethrough: bool) -> Self {
-        self.strikethrough = Some(strikethrough);
-        self
-    }
-
-    /// Set obfuscated styling.
-    pub fn with_obfuscated(mut self, obfuscated: bool) -> Self {
-        self.obfuscated = Some(obfuscated);
         self
     }
 
@@ -450,53 +408,6 @@ impl ChatComponent {
     pub fn to_json(&self) -> String {
         serde_json::to_string(&self.to_value())
             .unwrap_or_else(|_| format!("{{\"text\":\"{}\"}}", self.text))
-    }
-
-    /// Parse a JSON string conforming to Minecraft text component specification into a `ChatComponent`.
-    pub fn from_json(json: &str) -> Result<Self, String> {
-        let value: serde_json::Value = serde_json::from_str(json)
-            .map_err(|e| format!("Failed to parse chat component JSON: {e}"))?;
-        Self::from_value(&value)
-    }
-
-    /// Parse a `serde_json::Value` into a `ChatComponent`.
-    pub fn from_value(value: &serde_json::Value) -> Result<Self, String> {
-        match value {
-            serde_json::Value::String(s) => Ok(Self::text(s.clone())),
-            serde_json::Value::Object(map) => {
-                let text = map
-                    .get("text")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .to_string();
-                let color = map
-                    .get("color")
-                    .and_then(|v| v.as_str())
-                    .and_then(ChatColor::parse);
-                let bold = map.get("bold").and_then(|v| v.as_bool());
-                let italic = map.get("italic").and_then(|v| v.as_bool());
-                let underlined = map.get("underlined").and_then(|v| v.as_bool());
-                let strikethrough = map.get("strikethrough").and_then(|v| v.as_bool());
-                let obfuscated = map.get("obfuscated").and_then(|v| v.as_bool());
-                let mut extra = Vec::new();
-                if let Some(serde_json::Value::Array(arr)) = map.get("extra") {
-                    for item in arr {
-                        extra.push(Self::from_value(item)?);
-                    }
-                }
-                Ok(Self {
-                    text,
-                    color,
-                    bold,
-                    italic,
-                    underlined,
-                    strikethrough,
-                    obfuscated,
-                    extra,
-                })
-            }
-            _ => Err("Invalid chat component JSON type, expected object or string".into()),
-        }
     }
 
     /// Extract concatenated plain text stripped of JSON formatting.

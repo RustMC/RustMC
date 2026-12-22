@@ -2,7 +2,7 @@
 //!
 //! Why: entities that move as they appear, such as thrown items, would
 //! otherwise jump to their first position update on the client.
-//! Done: encoding and decoding. Not done: nothing known.
+//! Done: encoding and decoding.
 //!
 //! Layout: one zero byte for a vector at rest; otherwise 48 bits that hold a
 //! 2-bit scale, a flag for more scale bits, and three 15-bit parts of the

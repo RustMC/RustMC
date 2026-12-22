@@ -1,4 +1,6 @@
 //! Unit tests for `vanilla::biome`.
+//!
+//! Why: the quick search must find what a search through the whole table finds.
 
 use super::*;
 

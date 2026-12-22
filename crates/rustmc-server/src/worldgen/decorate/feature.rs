@@ -4,8 +4,8 @@
 //! type this runtime does not know become a visible `Unsupported` that draws
 //! nothing instead of a guess.
 //! Done: every type the Overworld biomes name except those listed next.
-//! Not done: `fossil` and `template`, which need the game's structure files;
-//! a sequence or overlay containing one is left out whole.
+//! TODO: `fossil` and `template`, which need the game's structure files; a
+//! sequence or overlay containing one is left out whole.
 //!
 //! Sources: the official 26.3 data files; minecraft.wiki `Configured
 //! feature`, `Java Edition 26.2` (sequence), `Java Edition 26.3` (overlay).

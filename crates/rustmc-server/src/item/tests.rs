@@ -1,4 +1,6 @@
 //! Unit tests for `item`.
+//!
+//! Why: an impossible stack must be refused wherever it comes from.
 
 use super::*;
 

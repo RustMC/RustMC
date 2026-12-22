@@ -1,4 +1,7 @@
 //! Unit tests for `net::login`: complete status, offline and online flows.
+//!
+//! Why: login is open to anyone on the internet and has to refuse whatever is
+//! out of order.
 
 use std::sync::Mutex;
 
@@ -19,6 +22,19 @@ impl SessionVerifier for FakeVerifier {
             .push((name.to_owned(), hash.to_owned()));
         Ok(self.answer.clone())
     }
+
+    fn account_named(&self, _name: &str) -> Result<Option<GameProfile>, VerifyError> {
+        unreachable!("a login does not look names up")
+    }
+}
+
+/// Lets everyone in, so these tests see the login flow itself.
+struct AllowAll;
+
+impl AccessCheck for AllowAll {
+    fn check_login(&self, _profile: &GameProfile) -> Option<String> {
+        None
+    }
 }
 
 fn context(online_mode: bool, verifier: Arc<FakeVerifier>, online: usize) -> Arc<LoginContext> {
@@ -34,6 +50,7 @@ fn context(online_mode: bool, verifier: Arc<FakeVerifier>, online: usize) -> Arc
         }),
         key: Arc::new(ServerKey::generate().expect("key")),
         verifier,
+        access: Arc::new(AllowAll),
     })
 }
 
@@ -87,7 +104,6 @@ fn status_reports_motd_players_and_version_then_pongs() {
     login
         .handle(handshake_packet(PROTOCOL as u32, intent::STATUS))
         .expect("handshake");
-    assert!(login.is_status());
     let actions = login
         .handle(packet(status::serverbound::STATUS_REQUEST, Vec::new()))
         .expect("status");
@@ -151,9 +167,11 @@ fn offline_login_compresses_then_configures_and_joins() {
             configuration::clientbound::CUSTOM_PAYLOAD
         ]
     );
+    // locale, view distance, chat mode, colours, skin parts, main hand,
+    // text filtering, server listing, particle status.
     let mut info = Vec::new();
     put_string("en_us", &mut info);
-    info.extend_from_slice(&[12, 0, 1]);
+    info.extend_from_slice(&[12, 0, 1, 0x7f, 1, 0, 1, 0]);
     login
         .handle(packet(configuration::serverbound::CLIENT_INFORMATION, info))
         .expect("client information");
@@ -319,4 +337,41 @@ fn packets_out_of_order_or_malformed_are_errors() {
         login.handle(packet(login::serverbound::HELLO, short)),
         Err(LoginError::Malformed)
     );
+}
+
+/// A `client_information` body with the given skin parts and main hand.
+fn client_information(skin_parts: u8, main_hand: u32) -> Vec<u8> {
+    let mut body = Vec::new();
+    put_string("en_us", &mut body);
+    body.extend_from_slice(&[6, 0, 1, skin_parts]);
+    put_varint(main_hand, &mut body);
+    body.extend_from_slice(&[0, 1, 0]);
+    body
+}
+
+#[test]
+fn client_information_decodes_like_the_official_server() {
+    let settings = parse_client_settings(&client_information(0x35, 0)).expect("settings");
+    assert_eq!(settings.locale, "en_us");
+    assert_eq!(settings.view_distance, 6);
+    assert_eq!(settings.skin_parts, 0x35);
+    assert_eq!(settings.main_hand, MAIN_HAND_LEFT);
+    // Official 26.3 keeps 0xff as sent, and reads hands 2 and -1 as left.
+    let all = parse_client_settings(&client_information(0xff, 1)).expect("0xff");
+    assert_eq!((all.skin_parts, all.main_hand), (0xff, MAIN_HAND_RIGHT));
+    for hand in [2, u32::MAX] {
+        let odd = parse_client_settings(&client_information(0x7f, hand)).expect("hand");
+        assert_eq!(odd.main_hand, MAIN_HAND_LEFT);
+    }
+    // It disconnects for a short body and for one byte too many.
+    let full = client_information(0x7f, 1);
+    for cut in 0..full.len() {
+        assert!(parse_client_settings(&full[..cut]).is_err(), "cut at {cut}");
+    }
+    let mut longer = full.clone();
+    longer.push(0);
+    assert!(parse_client_settings(&longer).is_err());
+    // Without the packet a player has no skin layers and the right arm.
+    let none = ClientSettings::default();
+    assert_eq!((none.skin_parts, none.main_hand), (0, MAIN_HAND_RIGHT));
 }

@@ -1,4 +1,6 @@
 //! Unit tests for `world::enchantment`.
+//!
+//! Why: unknown data must be refused with the name of its file.
 
 use super::*;
 

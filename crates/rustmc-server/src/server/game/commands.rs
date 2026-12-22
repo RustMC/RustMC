@@ -2,15 +2,15 @@
 //!
 //! Why: parsing is pure and testable on its own; running a command needs
 //! the world and players, which only the game loop owns.
-//! Done: `help`, `list`, `say`, `gamemode`, `tp`/`teleport`, `give`,
-//! `time`, `kick`, `op`, `deop`, `stop`, each with vanilla's permission level,
-//! and RustMC's own `version`.
-//! Not done: selector arguments such as `@a[distance=..5]`, the other
-//! vanilla commands.
+//! Done: the commands in [`COMMANDS`], each with vanilla's permission level;
+//! `version` is RustMC's own, as other server software has one.
+//! TODO: selector arguments such as `@a[distance=..5]`, the other vanilla
+//! commands, several players at once for `ban`, `op` and the whitelist.
 //!
 //! Sources: minecraft.wiki `Commands` and the page of each command (syntax
 //! and required permission level), `Permission level`.
 
+use super::hunger::Difficulty;
 use crate::commands::{
     Coordinates3, GameMode as ModeName, MAX_GIVE_COUNT, TICKS_PER_DAY, TIME_DAY, TIME_MIDNIGHT,
     TIME_NIGHT, TIME_NOON, TargetSelector, tokenize_command,
@@ -40,6 +40,17 @@ pub enum TimeAction {
     Query(TimeQuery),
 }
 
+/// A subcommand of `/whitelist`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WhitelistAction {
+    On,
+    Off,
+    List,
+    Reload,
+    Add(String),
+    Remove(String),
+}
+
 /// A parsed command.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
@@ -61,10 +72,22 @@ pub enum Command {
         count: u32,
     },
     Time(TimeAction),
+    Difficulty(Option<Difficulty>),
+    Summon {
+        entity: String,
+        position: Option<Coordinates3>,
+    },
     Kick {
         target: TargetSelector,
         reason: Option<String>,
     },
+    Ban {
+        player: String,
+        reason: Option<String>,
+    },
+    Pardon(String),
+    BanList,
+    Whitelist(WhitelistAction),
     Op(String),
     Deop(String),
     Stop,
@@ -82,7 +105,13 @@ impl Command {
             Self::Teleport { .. } => "tp",
             Self::Give { .. } => "give",
             Self::Time(_) => "time",
+            Self::Difficulty(_) => "difficulty",
+            Self::Summon { .. } => "summon",
             Self::Kick { .. } => "kick",
+            Self::Ban { .. } => "ban",
+            Self::Pardon(_) => "pardon",
+            Self::BanList => "banlist",
+            Self::Whitelist(_) => "whitelist",
             Self::Op(_) => "op",
             Self::Deop(_) => "deop",
             Self::Stop => "stop",
@@ -92,7 +121,7 @@ impl Command {
 
 /// Every command name with its required permission level and usage, in the
 /// order `help` lists them. Levels follow the vanilla command pages.
-pub const COMMANDS: [(&str, u8, &str); 12] = [
+pub const COMMANDS: [(&str, u8, &str); 18] = [
     ("help", 0, "/help"),
     ("version", 0, "/version"),
     ("list", 0, "/list"),
@@ -105,7 +134,17 @@ pub const COMMANDS: [(&str, u8, &str); 12] = [
         2,
         "/time set|add <time> | /time query daytime|gametime|day",
     ),
+    ("difficulty", 2, "/difficulty [<peaceful|easy|normal|hard>]"),
+    ("summon", 2, "/summon <entity> [<x> <y> <z>]"),
     ("kick", 3, "/kick <target> [<reason>]"),
+    ("ban", 3, "/ban <player> [<reason>]"),
+    ("pardon", 3, "/pardon <player>"),
+    ("banlist", 3, "/banlist [players]"),
+    (
+        "whitelist",
+        3,
+        "/whitelist on|off|list|reload | /whitelist add|remove <player>",
+    ),
     ("op", 3, "/op <player>"),
     ("deop", 3, "/deop <player>"),
     ("stop", 4, "/stop"),
@@ -183,10 +222,38 @@ pub fn parse(input: &str) -> Result<Command, String> {
             "day" => TimeQuery::Day,
             _ => return Err(usage()),
         })),
+        ("difficulty", []) => Command::Difficulty(None),
+        ("difficulty", [value]) => {
+            Command::Difficulty(Some(Difficulty::parse(value).ok_or_else(usage)?))
+        }
+        ("summon", [entity]) => Command::Summon {
+            entity: normalize_id(entity),
+            position: None,
+        },
+        ("summon", [entity, x, y, z]) => Command::Summon {
+            entity: normalize_id(entity),
+            position: Some(coordinates(x, y, z)?),
+        },
         ("kick", [target, reason @ ..]) => Command::Kick {
             target: selector(target)?,
             reason: (!reason.is_empty()).then(|| reason.join(" ")),
         },
+        ("ban", [player, reason @ ..]) => Command::Ban {
+            player: player_name(player)?,
+            reason: (!reason.is_empty()).then(|| reason.join(" ")),
+        },
+        ("pardon", [player]) => Command::Pardon(player_name(player)?),
+        ("banlist", []) | ("banlist", ["players"]) => Command::BanList,
+        ("whitelist", ["on"]) => Command::Whitelist(WhitelistAction::On),
+        ("whitelist", ["off"]) => Command::Whitelist(WhitelistAction::Off),
+        ("whitelist", ["list"]) => Command::Whitelist(WhitelistAction::List),
+        ("whitelist", ["reload"]) => Command::Whitelist(WhitelistAction::Reload),
+        ("whitelist", ["add", player]) => {
+            Command::Whitelist(WhitelistAction::Add(player_name(player)?))
+        }
+        ("whitelist", ["remove", player]) => {
+            Command::Whitelist(WhitelistAction::Remove(player_name(player)?))
+        }
         ("op", [player]) => Command::Op(player_name(player)?),
         ("deop", [player]) => Command::Deop(player_name(player)?),
         _ => return Err(usage()),
@@ -210,6 +277,14 @@ fn coordinates(x: &str, y: &str, z: &str) -> Result<Coordinates3, String> {
         return Err("Local coordinates (^) are not supported yet".to_owned());
     }
     Ok(coordinates)
+}
+
+fn normalize_id(name: &str) -> String {
+    if name.contains(':') {
+        name.to_owned()
+    } else {
+        format!("minecraft:{name}")
+    }
 }
 
 fn give(targets: TargetSelector, item: &str, count: Option<&&str>) -> Result<Command, String> {

@@ -4,8 +4,8 @@
 //! Why: "which version is this and is it keeping up" is the first question
 //! when something looks wrong, and bug reports need the exact commit.
 //! Done: seven lines, coloured for players and plain for the console.
-//! Not done: telling whether a newer release exists (the server makes no
-//! requests of its own for that).
+//! TODO: telling whether a newer release exists (the server makes no requests
+//! of its own for that).
 //!
 //! Sources: none from the game; `version` is RustMC's own command.
 

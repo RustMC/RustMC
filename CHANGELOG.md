@@ -1,5 +1,54 @@
 # Changelog
 
+## Unreleased
+
+## 0.3.0 for Minecraft Java 26.3 (22 December 2026)
+
+Survival: mobs and fighting, tools and hunger, water and lava, and blocks that connect, fall and drop as on the official server.
+
+Stop a server of version 0.2 with `stop` before updating it. Version 0.2 cannot open the journal of this one.
+
+- Torches, ladders, rails, signs, doors, carpets, lanterns, flowers, crops and other
+  attached blocks fall and drop when what holds them is gone, as on the official server,
+  and cannot be placed where they could not stay. When the clicked side cannot hold them,
+  they take another one. Vines, cactus, sugar cane, bamboo and a few other plants still
+  stay.
+- Snow that loses its ground or is washed away no longer drops snowballs.
+- Doors placed against the side of a block get the same hinge as on the official server.
+- Fences, walls, glass panes, bars, fence gates and stairs take the shape that their
+  neighbours give them, as on the official server. Leaves placed by players stay.
+- Monsters that players leave behind go away as on the official server: at once beyond 128 blocks, and by chance after 30 seconds with nobody within 32. One with `PersistenceRequired` stays.
+- Lava, fire, campfires, magma blocks and cactus hurt, players drown under water and suffocate inside blocks, with the timing of the official server. Armor helps where it does there, water puts out a burning player, and air and fire are saved.
+- Falling, the void and starving now show the hurt effect, and a second hit within half a second counts only by what it adds.
+- A saved chunk is read from its file once. What its chests and furnaces hold comes with it from the chunk workers, so the game no longer opens the file again during a tick.
+- Animals and monsters are kept in the entity files of the world, in the official format. The herds of a world from the official server appear, those of RustMC are there when it opens the world, and a crash no longer loses them. Tags RustMC does not use, such as names, are kept. Animals in `animals.json` move over at the first start, and that file becomes `animals.json.old`.
+- Animals and monsters rest while no player has their chunk in view.
+- Walls shield players from explosions, as much as the shape of their blocks does on the official server. Explosions now also hurt and push animals and monsters and destroy items and experience on the ground; nether stars withstand them. Zombies have their two points of armor.
+- Two chests placed next to each other become a double chest, and the half that stays is a chest of its own when the other breaks. Copper chests join too, whatever their age, and take the look of the younger one, as on the official server.
+- Creeper explosions break blocks by their blast resistance, measured for every block, and what they break drops as on the official server. What a chest or furnace holds falls out; before, it was gone. Doors, beds and tall plants lose both halves.
+- You can write on signs. Placing or using a sign opens the editor on the side you stand at, dyes, glow ink, ink sacs and honeycomb work, and the text is saved in the format of the official server and survives a crash.
+- Chunks list their chests, signs, heads, banners and other block entities as on the official server, so they are there for players who join later. Signs, and what banners, heads, spawners, campfires, pots and shelves of a saved world hold, are shown as on the official server. Those that players place in RustMC keep no pattern or food yet.
+- The server starts again after something was built in a chunk whose file is damaged. Before, one block there was enough to stop it.
+- Items on the ground stay there after a restart and after a crash, in the entity files of the official server. Before, they were gone. They do not grow older while nobody is near.
+- Items from another version or a modded server that RustMC cannot read are no longer lost. Nothing can be put into their slots, and a chest, barrel or furnace that holds one does not break; the player is told why.
+- After a crash, blocks, chests, furnaces and inventories are as they were at the end of the last tick, all together. Before, a placed block could stay while its item was back in the inventory, and a stack on the cursor or in a crafting grid was lost.
+- What waits in the journal of a server of version 0.2 is taken over at the first start. An older version cannot read the new journal, so stop the server normally before going back.
+- Documentation: the sources are split into one page per topic, and the README, guides and status pages describe the server as it is now.
+- Removed the last code of the early terrain that was not vanilla, with the old item and physics code nothing used. Tests stand on a small flat world.
+- Falling blocks come to rest on every block at the height of the official server, measured for all 35,723 block states. Before, flower pots, heads, lanterns, cactus and others were wrong.
+- The server does not start when the official block tags are missing, instead of guessing which blocks water washes away.
+- Other players sneak, swing their arm, hold their items, wear their armor and show their skin layers and main hand, with the packets of the official server.
+- Slabs, stairs, farmland, dirt paths and snow layers block light as on the official server.
+- Added the whitelist and player bans: `whitelist.json`, `banned-players.json`, `white-list` and `enforce-whitelist`, and the commands `whitelist`, `ban`, `pardon` and `banlist`, in the formats of the official server.
+- `ban`, `whitelist add` and `op` work in online mode for players who are not online: their account is looked up at Mojang without holding up the game. `op` used to accept only players who were online.
+- Changing one setting in `server.properties` keeps every other byte, and values may go on in the next line as in Java.
+- Removed the early read-only terrain preview: `--run` with a `[listener]` table (the loopback discovery listener and its Java preview session), the `prepare_preview_cache` tool and the packet cache. `--run` now always starts the server and needs a `[server]` table; an old `[listener]` table is refused with a clear message.
+- Renamed the tool `prepare_preview_registry` to `prepare_registry_manifest`, which is what it makes.
+- Removed `log_level` from `server.toml`: it was required but never had an effect. A file that still has it works and prints a notice.
+- An error before the port opens now exits with `4`, as documented, and a busy port is named in the message.
+- Removed world code that only the preview used, the `uuid` dependency and the `measure_startup` tool, which timed the preview.
+- Rewrote the architecture, compatibility and testing pages for the server as it is now.
+
 ## 0.2.1 for Minecraft Java 26.3 (19 December 2026)
 
 RustMC is server software like Paper and Folia: vanilla gameplay, faster. This release removes three things that were only made for local testing.
@@ -12,7 +61,6 @@ RustMC is server software like Paper and Folia: vanilla gameplay, faster. This r
 ## 0.2.0 for Minecraft Java 26.3 (18 December 2026)
 
 Blocks you can use: crafting, chests and furnaces, and blocks placed the way you face.
-
 
 - Blocks are placed the way you face and click: logs, stairs, slabs, trapdoors, buttons, signs, torches on walls and the rest. Doors, beds and tall plants get both halves, and breaking one removes the other. Grass and similar plants are replaced.
 - Doors, trapdoors and fence gates open and close, levers switch, and buttons press and release, with the sounds of the official server. Sneaking with something in the hand places it instead.

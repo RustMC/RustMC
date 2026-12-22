@@ -4,23 +4,20 @@
 //!
 //! Why: the client shows the world only after this exact sequence; one typed
 //! builder keeps every field named instead of scattered byte literals.
-//! Done: survival and creative joins in the overworld. Not done: other
-//! dimensions, death locations, hardcore.
+//! Done: survival and creative joins in the overworld.
+//! TODO: other dimensions, death locations, hardcore.
 //!
-//! Field order follows the Login (play) layout the preview session has sent
-//! to real 26.3 clients (`docs/PROVENANCE.md`), with names from minecraft.wiki
+//! Field order follows the Login (play) layout sent to real 26.3 clients (`docs/PROVENANCE.md`), with names from minecraft.wiki
 //! `Java Edition protocol/Packets` (Login (play), Player Abilities, Set Center
 //! Chunk, Game Event, Synchronize Player Position).
 
 use super::super::net::framing::Packet;
 use crate::java_packets::play::clientbound;
 use crate::java_wire::put_varint;
-use crate::preview_data::RegistryManifest;
+use crate::registry_manifest::RegistryManifest;
 
 /// The only dimension the playable server runs.
 pub const OVERWORLD: &str = "minecraft:overworld";
-/// Overworld sea level (`sea_level` of `minecraft:overworld` noise settings).
-pub const SEA_LEVEL: u32 = 63;
 /// Game Event id "Start waiting for chunks", required after every Login (play) and Respawn.
 pub const GAME_EVENT_START_WAITING_FOR_CHUNKS: u8 = 13;
 /// Default flying speed in Player Abilities ("0.05 by default").
@@ -82,6 +79,8 @@ pub struct Spawn {
     pub teleport_id: u32,
     pub view_distance: u8,
     pub max_players: u32,
+    /// The sea level of the world, from its noise settings.
+    pub sea_level: i32,
     /// Whether the server verified this player with the session server.
     pub online_mode: bool,
     /// Ticks into the day for Set Time.
@@ -140,7 +139,7 @@ pub fn login(spawn: &Spawn, manifest: &RegistryManifest) -> Result<Packet, JoinE
     body.push(0); // reduced debug info
     body.push(1); // enable respawn screen
     body.push(0); // do limited crafting
-    spawn_info(spawn.game_mode, manifest, &mut body)?;
+    spawn_info(spawn.game_mode, spawn.sea_level, manifest, &mut body)?;
     body.push(u8::from(spawn.online_mode));
     body.push(0); // enforces secure chat: chat is not signed yet
     Ok(Packet {
@@ -154,6 +153,7 @@ pub fn login(spawn: &Spawn, manifest: &RegistryManifest) -> Result<Packet, JoinE
 /// flags, death location, portal cooldown and sea level.
 fn spawn_info(
     game_mode: GameMode,
+    sea_level: i32,
     manifest: &RegistryManifest,
     body: &mut Vec<u8>,
 ) -> Result<(), JoinError> {
@@ -169,15 +169,19 @@ fn spawn_info(
     body.push(0); // is flat
     body.push(0); // has death location
     put_varint(0, body); // portal cooldown
-    put_varint(SEA_LEVEL, body);
+    put_varint(sea_level as u32, body);
     Ok(())
 }
 
 /// Respawn into the overworld after death, keeping no data (vanilla's
 /// choice for respawns after death).
-pub fn respawn(game_mode: GameMode, manifest: &RegistryManifest) -> Result<Packet, JoinError> {
+pub fn respawn(
+    game_mode: GameMode,
+    sea_level: i32,
+    manifest: &RegistryManifest,
+) -> Result<Packet, JoinError> {
     let mut body = Vec::new();
-    spawn_info(game_mode, manifest, &mut body)?;
+    spawn_info(game_mode, sea_level, manifest, &mut body)?;
     body.push(0); // data kept: nothing
     Ok(Packet {
         id: clientbound::RESPAWN,

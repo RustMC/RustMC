@@ -9,8 +9,8 @@
 //! outside the inventory, rate-limited as on the official server); pickup by
 //! Survival, Adventure and Creative players after a short delay into the first
 //! slots with room, with the Collect Item animation; despawn after five minutes.
-//! Not done: merging nearby stacks, block shapes other than the full cube,
-//! slippery ground, floating in water, hoppers.
+//! TODO: merging nearby stacks, block shapes other than the full cube, slippery
+//! ground, floating in water, hoppers.
 //!
 //! Sources: minecraft.wiki `Item (entity)` (gravity 0.04 blocks per tick
 //! squared, drag 0.98, pickup delay 10 ticks for block drops, despawn after
@@ -22,10 +22,11 @@
 //! creative drop throttle were measured on the official 26.3 server
 //! (docs/PROVENANCE.md).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use super::Game;
+use super::entity_files::{ChunkPos, Kept};
 use crate::chunk_adapter::StateKind;
 use crate::item::ItemStack;
 use crate::java_packets::play::clientbound;
@@ -41,6 +42,11 @@ use crate::protocol::slot::encode_slot;
 use crate::server::connection::{ConnectionId, Outgoing};
 use crate::server::join::GameMode;
 use crate::server::world::view::chunk_of;
+use crate::storage::entities::GroundItem;
+use crate::storage::nbt::Tag;
+
+/// A tool's item name and enchantment levels.
+pub(super) type Tool = (String, BTreeMap<String, u8>);
 
 /// The registry name of the item entity type.
 pub const ITEM_ENTITY_TYPE: &str = "minecraft:item";
@@ -66,19 +72,25 @@ const THROW_LIFT_SPREAD: f64 = 0.1;
 const THROW_SPREAD: f64 = 0.02;
 const THROW_BELOW_EYES: f64 = 0.3;
 /// Ticks before a block drop can be picked up.
-pub const PICKUP_DELAY_TICKS: u32 = 10;
+pub const PICKUP_DELAY_TICKS: i16 = 10;
 /// Ticks before a thrown item can be picked up.
-pub const THROWN_PICKUP_DELAY_TICKS: u32 = 40;
+pub const THROWN_PICKUP_DELAY_TICKS: i16 = 40;
+/// The delay of an item that can never be picked up; it does not run down.
+const NEVER_PICKED_UP: i16 = i16::MAX;
 /// Ticks between position updates of a moving item; clients move it
 /// themselves in between.
-const UPDATE_INTERVAL_TICKS: u64 = 20;
+const UPDATE_INTERVAL_TICKS: i16 = 20;
 /// Ticks before an item despawns.
-pub const DESPAWN_TICKS: u64 = 6_000;
+pub const DESPAWN_TICKS: i16 = 6_000;
+/// The age of an item that never despawns; it does not grow older.
+const NEVER_DESPAWNS: i16 = i16::MIN;
 /// How far the pickup box reaches past the player's hitbox.
 pub const PICKUP_REACH_HORIZONTAL: f64 = 1.0;
 pub const PICKUP_REACH_VERTICAL: f64 = 0.5;
 /// Half the width (and the height) of an item entity's box.
 pub const ITEM_HALF_SIZE: f64 = 0.125;
+/// Height of an item's eyes, where explosions push it.
+pub const ITEM_EYE_HEIGHT: f64 = 0.2125;
 /// Item Entity metadata index holding the stack.
 pub const METADATA_ITEM: u8 = 8;
 /// Entity metadata type ID for a `Slot` (minecraft.wiki `Entity metadata`, 26.3).
@@ -106,36 +118,54 @@ pub(super) fn allow_creative_drop(counter: &mut u32) -> bool {
 /// One item entity.
 pub struct Dropped {
     pub entity_id: i32,
-    uuid: [u8; 16],
-    pub stack: ItemStack,
-    pub position: [f64; 3],
-    velocity: [f64; 3],
+    pub item: GroundItem,
+    /// On the ground and not sliding.
     resting: bool,
-    age: u64,
-    pickup_delay: u32,
     moved: bool,
+    /// The chunk whose entity file has it.
+    saved_in: Option<ChunkPos>,
+}
+
+impl Kept for Dropped {
+    fn uuid(&self) -> [u8; 16] {
+        self.item.uuid
+    }
+
+    fn position(&self) -> [f64; 3] {
+        self.item.position
+    }
+
+    fn saved_in(&mut self) -> &mut Option<ChunkPos> {
+        &mut self.saved_in
+    }
+
+    fn tag(&self) -> Option<Tag> {
+        let mut item = self.item.clone();
+        item.on_ground = self.resting;
+        Some(item.tag())
+    }
 }
 
 impl Dropped {
     /// Moves the item for one tick: gravity, then each axis until a solid
     /// block is in the way, then drag and friction.
     fn advance(&mut self, solid: impl Fn(f64, f64, f64) -> bool) {
-        let [x, y, z] = self.position;
+        let [x, y, z] = self.item.position;
         // The ground may have been dug away.
         let supported = solid(x, y - f64::EPSILON.sqrt(), z);
         if self.resting && supported {
             return;
         }
         self.resting = false;
-        self.velocity[1] -= GRAVITY;
-        let [vx, vy, vz] = self.velocity;
+        self.item.velocity[1] -= GRAVITY;
+        let [vx, vy, vz] = self.item.velocity;
         let mut on_ground = false;
         let mut next = [x, y + vy, z];
         if solid(x, next[1], z) {
             // Falling, it lands on top of the block; rising, it stays below.
             next[1] = if vy <= 0.0 { next[1].floor() + 1.0 } else { y };
             on_ground = vy <= 0.0;
-            self.velocity[1] = 0.0;
+            self.item.velocity[1] = 0.0;
         }
         for (axis, step) in [(0, vx), (2, vz)] {
             let mut tried = next;
@@ -147,23 +177,23 @@ impl Dropped {
                 [next[0], edge]
             };
             if solid(ahead_x, next[1], ahead_z) {
-                self.velocity[axis] = 0.0;
+                self.item.velocity[axis] = 0.0;
             } else {
                 next = tried;
             }
         }
-        self.position = next;
+        self.item.position = next;
         let sideways = if on_ground {
             DRAG * GROUND_FRICTION
         } else {
             DRAG
         };
-        self.velocity[0] *= sideways;
-        self.velocity[1] *= DRAG;
-        self.velocity[2] *= sideways;
+        self.item.velocity[0] *= sideways;
+        self.item.velocity[1] *= DRAG;
+        self.item.velocity[2] *= sideways;
         self.resting = on_ground
-            && self.velocity[0].abs() < RESTING_SPEED
-            && self.velocity[2].abs() < RESTING_SPEED;
+            && self.item.velocity[0].abs() < RESTING_SPEED
+            && self.item.velocity[2].abs() < RESTING_SPEED;
     }
 }
 
@@ -182,6 +212,20 @@ fn parse_state(key: &str) -> (String, BTreeMap<String, String>) {
 }
 
 impl Game {
+    /// Puts an item from a file or the journal into the world.
+    pub(super) fn add_saved_item(&mut self, item: GroundItem, saved_in: Option<ChunkPos>) {
+        let still = |axis: usize| item.velocity[axis].abs() < RESTING_SPEED;
+        let entity_id = self.take_entity_id();
+        let item = Dropped {
+            entity_id,
+            resting: item.on_ground && still(0) && still(2),
+            item,
+            moved: false,
+            saved_in,
+        };
+        self.drops.insert(entity_id, item);
+    }
+
     /// Rolls the loot of a block a player broke and drops it.
     pub(super) fn drop_block_loot(
         &mut self,
@@ -189,16 +233,6 @@ impl Game {
         pos: (i32, i32, i32),
         state: u32,
     ) {
-        let Some(loot) = &self.loot else {
-            return;
-        };
-        let Some(key) = self.source.tables.state_name(state) else {
-            return;
-        };
-        let (block, properties) = parse_state(key);
-        let Some(table) = loot.block(&block) else {
-            return;
-        };
         let tool = self
             .players
             .get(&breaker)
@@ -209,31 +243,65 @@ impl Game {
                     stack.components().enchantments().clone(),
                 )
             });
-        let tables = Arc::clone(&self.source.tables);
-        let store = &self.store;
+        for (item, count) in self.block_loot(pos, state, tool.as_ref(), None, true) {
+            self.spawn_loot(&item, count, pos);
+        }
+    }
+
+    /// Rolls the loot of a block that nobody broke, as it was washed away or
+    /// lost what held it, and drops it. Snow, for one, drops nothing then.
+    pub(super) fn drop_loot_of_fallen_block(&mut self, pos: (i32, i32, i32), state: u32) {
+        for (item, count) in self.block_loot(pos, state, None, None, false) {
+            self.spawn_loot(&item, count, pos);
+        }
+    }
+
+    /// Rolls what the block at `pos` drops, broken with `tool` or by an
+    /// explosion of the power `explosion`. `by_entity` tells whether anybody
+    /// broke it at all.
+    pub(super) fn block_loot(
+        &mut self,
+        pos: (i32, i32, i32),
+        state: u32,
+        tool: Option<&Tool>,
+        explosion: Option<f32>,
+        by_entity: bool,
+    ) -> Vec<(String, u32)> {
+        let (Some(loot), Some(key)) = (&self.loot, self.source.tables.state_name(state)) else {
+            return Vec::new();
+        };
+        let (block, properties) = parse_state(key);
+        let Some(table) = loot.block(&block) else {
+            return Vec::new();
+        };
+        let (store, tables) = (&self.store, &self.source.tables);
         let neighbour = |(dx, dy, dz): (i32, i32, i32)| {
             let state = store.block(pos.0 + dx, pos.1 + dy, pos.2 + dz)?;
             tables.state_name(state).map(parse_state)
         };
-        let mut context = Context {
+        table.roll(&mut Context {
             block: &block,
             state: &properties,
-            tool: tool.as_ref().map(|(item, levels)| (item.as_str(), levels)),
+            tool: tool.map(|(item, levels)| (item.as_str(), levels)),
+            by_entity,
+            explosion,
             random: &mut self.random,
             neighbour: &neighbour,
+        })
+    }
+
+    /// Drops `count` of `item` from the middle of a block, in as many stacks as
+    /// it takes.
+    pub(super) fn spawn_loot(&mut self, item: &str, count: u32, pos: (i32, i32, i32)) {
+        let Some(max) = self.items.max_stack(item) else {
+            return;
         };
-        let drops = table.roll(&mut context);
-        for (item, count) in drops {
-            let Some(max) = self.items.max_stack(&item) else {
-                continue;
-            };
-            let mut left = count;
-            while left > 0 {
-                let size = left.min(u32::from(max)) as u16;
-                left -= u32::from(size);
-                if let Ok(stack) = ItemStack::try_new(&item, size, max) {
-                    self.spawn_item(stack, pos);
-                }
+        let mut left = count;
+        while left > 0 {
+            let size = left.min(u32::from(max)) as u16;
+            left -= u32::from(size);
+            if let Ok(stack) = ItemStack::try_new(item, size, max) {
+                self.spawn_item(stack, pos);
             }
         }
     }
@@ -247,6 +315,18 @@ impl Game {
             f64::from(z) + 0.5 + spread(POP_SPREAD),
         ];
         let velocity = [spread(POP_SIDEWAYS), POP_SPEED, spread(POP_SIDEWAYS)];
+        self.add_item(stack, position, velocity, PICKUP_DELAY_TICKS);
+    }
+
+    /// Spawns a dropped item at `position` (such as mob death loot) with a small
+    /// random upward pop velocity.
+    pub(super) fn spawn_entity_drop(&mut self, stack: ItemStack, position: [f64; 3]) {
+        let mut random = || self.random.next_double();
+        let velocity = [
+            (random() - 0.5) * 2.0 * POP_SIDEWAYS,
+            POP_SPEED,
+            (random() - 0.5) * 2.0 * POP_SIDEWAYS,
+        ];
         self.add_item(stack, position, velocity, PICKUP_DELAY_TICKS);
     }
 
@@ -272,6 +352,7 @@ impl Game {
             f64::from(player.pitch).to_radians(),
         );
         let [x, y, z] = player.position;
+        let eye_height = super::reach::eye_height(player.sneaking);
         let mut random = || self.random.next_double();
         let angle = random() * std::f64::consts::TAU;
         let spread = random() * THROW_SPREAD;
@@ -280,19 +361,18 @@ impl Game {
             -pitch.sin() * THROW_SPEED + THROW_LIFT + (random() - random()) * THROW_LIFT_SPREAD,
             yaw.cos() * pitch.cos() * THROW_SPEED + angle.sin() * spread,
         ];
-        let position = [x, y + super::blocks::EYE_HEIGHT - THROW_BELOW_EYES, z];
+        let position = [x, y + eye_height - THROW_BELOW_EYES, z];
         self.add_item(stack, position, velocity, THROWN_PICKUP_DELAY_TICKS);
     }
 
-    fn add_item(
+    pub(super) fn add_item(
         &mut self,
         stack: ItemStack,
         position: [f64; 3],
         velocity: [f64; 3],
-        pickup_delay: u32,
+        pickup_delay: i16,
     ) {
-        let entity_id = self.next_entity_id;
-        self.next_entity_id = self.next_entity_id.wrapping_add(1).max(1);
+        let entity_id = self.take_entity_id();
         let mut uuid = [0u8; 16];
         if random_bytes(&mut uuid).is_err() {
             return;
@@ -301,29 +381,49 @@ impl Game {
             entity_id,
             Dropped {
                 entity_id,
-                uuid,
-                stack,
-                position,
-                velocity,
+                item: GroundItem::new(uuid, stack, position, velocity, pickup_delay),
                 resting: false,
-                age: 0,
-                pickup_delay,
                 moved: true,
+                saved_in: None,
             },
         );
+        let chunk = chunk_of(position[0], position[2]);
+        self.entity_work.note(entity_id, chunk);
     }
 
-    /// One tick of every item: falling, pickup, despawn and what viewers see.
+    pub(super) fn take_entity_id(&mut self) -> i32 {
+        let entity_id = self.next_entity_id;
+        self.next_entity_id = self.next_entity_id.wrapping_add(1).max(1);
+        entity_id
+    }
+
+    /// One tick of every item in a chunk that someone has loaded: falling,
+    /// pickup, despawn and what viewers see. The others wait, as on the
+    /// official server.
     pub(super) fn tick_drops(&mut self) {
         for player in self.players.values_mut() {
             player.creative_drop_spam = player.creative_drop_spam.saturating_sub(1);
         }
         let tables = Arc::clone(&self.source.tables);
         let mut gone = Vec::new();
+        let mut watched = HashMap::new();
+        let players = &self.players;
         for item in self.drops.values_mut() {
-            item.age += 1;
-            item.pickup_delay = item.pickup_delay.saturating_sub(1);
-            if item.age >= DESPAWN_TICKS {
+            let chunk = item.chunk();
+            let watched = *watched
+                .entry(chunk)
+                .or_insert_with(|| players.values().any(|player| player.view.contains(chunk)));
+            if !watched {
+                continue;
+            }
+            self.entity_work.note_age(chunk);
+            if item.item.age != NEVER_DESPAWNS {
+                item.item.age = item.item.age.saturating_add(1);
+            }
+            if item.item.pickup_delay != NEVER_PICKED_UP {
+                item.item.pickup_delay = (item.item.pickup_delay - 1).max(0);
+            }
+            if item.item.age >= DESPAWN_TICKS {
                 gone.push((item.entity_id, None));
                 continue;
             }
@@ -339,18 +439,21 @@ impl Game {
             };
             let was_resting = item.resting;
             item.advance(solid);
+            if item.resting != was_resting || item.chunk() != chunk {
+                self.entity_work.note(item.entity_id, item.chunk());
+            }
             item.moved = item.resting != was_resting
-                || (!item.resting && item.age.is_multiple_of(UPDATE_INTERVAL_TICKS));
+                || (!item.resting && item.item.age % UPDATE_INTERVAL_TICKS == 0);
         }
         for (entity_id, item) in &self.drops {
-            if item.pickup_delay > 0 {
+            if item.item.pickup_delay > 0 {
                 continue;
             }
             // Everyone in reach, in case the first has no room.
             for (id, player) in &self.players {
                 if player.game_mode != GameMode::Spectator
                     && !player.health.dead
-                    && in_pickup_box(player.position, item.position)
+                    && in_pickup_box(player.position, item.item.position)
                 {
                     gone.push((*entity_id, Some(*id)));
                 }
@@ -373,8 +476,8 @@ impl Game {
             return;
         };
         let before = player.slots();
-        let count = item.stack.count();
-        let Ok(left) = player.inventory.grant_item(item.stack.clone()) else {
+        let count = item.item.stack.count();
+        let Ok(left) = player.inventory.grant_item(item.item.stack.clone()) else {
             return;
         };
         player.sync_changed_slots(&before, &self.ids, &self.dynamic_ids);
@@ -396,12 +499,18 @@ impl Game {
         if left == 0 {
             self.remove_drop(entity_id);
         } else if let Some(item) = self.drops.get_mut(&entity_id)
-            && let Ok((rest, _)) = item.stack.clone().split(left)
+            && let Ok((rest, _)) = item.item.stack.clone().split(left)
         {
-            item.stack = rest;
-            if let Some(meta) =
-                item_metadata_packet(item.entity_id, &item.stack, &self.ids, &self.dynamic_ids)
-            {
+            if taken > 0 {
+                self.entity_work.note(entity_id, item.chunk());
+            }
+            item.item.stack = rest;
+            if let Some(meta) = item_metadata_packet(
+                item.entity_id,
+                &item.item.stack,
+                &self.ids,
+                &self.dynamic_ids,
+            ) {
                 let meta = Arc::new(meta);
                 for viewer in self.players.values() {
                     if viewer.seen.contains(&entity_id) {
@@ -412,10 +521,27 @@ impl Game {
         }
     }
 
-    fn remove_drop(&mut self, entity_id: i32) {
-        if self.drops.remove(&entity_id).is_none() {
+    /// Hurts and pushes an item in an explosion, which may destroy it.
+    pub(super) fn blast_item(&mut self, entity_id: i32, damage: f32, push: [f64; 3]) {
+        let Some(item) = self.drops.get_mut(&entity_id) else {
+            return;
+        };
+        if !item.item.hurt(damage) {
+            self.remove_drop(entity_id);
             return;
         }
+        for (speed, push) in item.item.velocity.iter_mut().zip(push) {
+            *speed += push;
+        }
+        item.resting = false;
+        self.entity_work.note(entity_id, item.chunk());
+    }
+
+    fn remove_drop(&mut self, entity_id: i32) {
+        let Some(mut removed) = self.drops.remove(&entity_id) else {
+            return;
+        };
+        self.entity_work.note_gone(entity_id, &mut removed);
         let mut body = Vec::new();
         RemoveEntitiesPacket::single(entity_id).encode_payload(&mut body);
         let removed = Arc::new(Packet {
@@ -435,7 +561,7 @@ impl Game {
             return;
         };
         for item in self.drops.values_mut() {
-            let chunk = chunk_of(item.position[0], item.position[2]);
+            let chunk = item.chunk();
             let spawn = spawn_packets(item, entity_type, &self.ids, &self.dynamic_ids);
             let movement = item.moved.then(|| Arc::new(position_packet(item)));
             item.moved = false;
@@ -502,19 +628,19 @@ fn spawn_packets(
 ) -> Option<[Packet; 2]> {
     let spawn = SpawnEntityPacket::new(EntitySpawnFields {
         entity_id: item.entity_id,
-        uuid: item.uuid,
+        uuid: item.item.uuid,
         entity_type,
-        position: item.position,
+        position: item.item.position,
         pitch: 0,
         yaw: 0,
         head_yaw: 0,
         data: 0,
     })
     .ok()?
-    .with_velocity(item.velocity);
+    .with_velocity(item.item.velocity);
     let mut spawn_body = Vec::new();
     spawn.encode_payload(&mut spawn_body);
-    let metadata = item_metadata_packet(item.entity_id, &item.stack, ids, dynamic)?;
+    let metadata = item_metadata_packet(item.entity_id, &item.item.stack, ids, dynamic)?;
     Some([
         Packet {
             id: clientbound::ADD_ENTITY,
@@ -529,7 +655,7 @@ fn position_packet(item: &Dropped) -> Packet {
     let mut body = Vec::new();
     put_varint(item.entity_id as u32, &mut body);
     put_varint(0, &mut body); // linear path
-    for axis in item.position {
+    for axis in item.item.position {
         body.extend(axis.to_be_bytes());
     }
     body.extend(0f32.to_be_bytes());
@@ -596,7 +722,7 @@ mod tests {
              \"minecraft:enchantment\" = [{}]\n",
             names.join(", ")
         );
-        let manifest = crate::preview_data::parse(&manifest_toml).unwrap();
+        let manifest = crate::registry_manifest::parse(&manifest_toml).unwrap();
         let dynamic = DynamicRegistryIds::from_manifest(&manifest);
 
         let components = ItemComponents::new()

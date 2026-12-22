@@ -1,5 +1,7 @@
 //! JSON parsers for rule tests, placed features, placement modifiers and
 //! biome feature steps.
+//!
+//! Why: says where features go, which the data keeps apart from what they are.
 
 use super::*;
 

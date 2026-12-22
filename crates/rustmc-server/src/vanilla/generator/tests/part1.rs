@@ -1,4 +1,6 @@
 //! Unit tests, part 1 of 3.
+//!
+//! Why: the height of the ground decides where players spawn and plants grow.
 
 use super::*;
 

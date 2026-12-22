@@ -7,7 +7,7 @@
 //! number keys and off-hand key, creative copy, drop keys, dragging, double
 //! click), armor slots that hold one wearable item, take-only output slots,
 //! and the curse of binding. Layouts: the player inventory and chests.
-//! Not done: computing outputs (crafting fills its slot from outside).
+//! TODO: computing outputs (crafting fills its slot from outside).
 //!
 //! Sources: minecraft.wiki `Java Edition protocol/Packets` (Click Container),
 //! `Java Edition protocol/Inventory` (slot numbers), `Inventory` (controls).
@@ -104,11 +104,6 @@ impl Layout {
         }
     }
 
-    /// Always `false`: every window shows the player's storage.
-    pub const fn is_empty(self) -> bool {
-        self.len() == 0
-    }
-
     /// Where the player's storage starts: main inventory, then hotbar.
     pub const fn storage_start(self) -> usize {
         match self {
@@ -186,6 +181,9 @@ pub struct Facts<'a> {
     /// Where an item is worn, if it is wearable.
     pub worn: &'a dyn Fn(&str) -> Option<EquipmentSlot>,
     pub creative: bool,
+    /// Slots that look empty but hold a stack RustMC cannot read. Nothing
+    /// can be put there.
+    pub reserved: &'a [usize],
     /// Fuel and smelting predicates when `layout == Layout::Furnace`.
     pub furnace: Option<FurnaceFacts<'a>>,
 }
@@ -249,6 +247,9 @@ impl Window<'_> {
     }
 
     fn accepts(&self, slot: usize, stack: &ItemStack) -> bool {
+        if self.facts.reserved.contains(&slot) {
+            return false;
+        }
         match self.layout.rule(slot) {
             Rule::Output => false,
             Rule::Fuel => {

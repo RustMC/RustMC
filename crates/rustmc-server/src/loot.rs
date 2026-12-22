@@ -13,12 +13,11 @@
 //! conditions; `set_count`, `limit_count`, `apply_bonus` (all three
 //! formulas) and `explosion_decay` modifiers; constant, uniform and binomial
 //! numbers.
-//! Not done: `copy_components` and `copy_state` (block-entity data and states
+//! TODO: `copy_components` and `copy_state` (block-entity data and states
 //! copied into the item) are skipped, so such drops are plain items; the
-//! `dynamic` entry (block-entity contents) drops nothing; explosions do not
-//! exist yet, so explosion conditions pass. Whether a block needs the right
-//! tool to drop anything is a block property no data report contains, so it
-//! is not applied.
+//! `dynamic` entry (block-entity contents) drops nothing (though its conditions
+//! still gate `alternatives` fallthrough). Tool harvest gating is applied by
+//! `server::game::digging` before rolling the table.
 //!
 //! Sources: minecraft.wiki `Loot table`, `Predicate` and `Item modifier`;
 //! the official data in `data/minecraft/loot_table/blocks`,
@@ -26,11 +25,11 @@
 
 mod load;
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 
 use crate::vanilla::random::RandomSource;
 
-pub use load::{LootError, LootTables};
+pub use load::LootTables;
 
 /// A number provider.
 #[derive(Debug, Clone, PartialEq)]
@@ -149,8 +148,10 @@ pub enum Entry {
         children: Vec<Entry>,
         conditions: Vec<Condition>,
     },
-    /// Block-entity contents, not modelled: drops nothing.
-    Dynamic,
+    /// Block-entity contents, not modelled: drops nothing, though its
+    /// conditions still gate whether `alternatives` falls through to a
+    /// following child (as in `decorated_pot`).
+    Dynamic { conditions: Vec<Condition> },
 }
 
 /// A pool: some rolls, each choosing among entries.
@@ -179,6 +180,11 @@ pub struct Context<'a> {
     pub state: &'a BTreeMap<String, String>,
     /// The tool's item name and enchantment levels; `None` for an empty hand.
     pub tool: Option<(&'a str, &'a BTreeMap<String, u8>)>,
+    /// Whether a player or mob broke the block, itself or with an explosion,
+    /// and it did not just fall or wash away.
+    pub by_entity: bool,
+    /// The power of the explosion that broke the block, if one did.
+    pub explosion: Option<f32>,
     pub random: &'a mut RandomSource,
     /// The name and state of the block at an offset from the broken one.
     pub neighbour: &'a Neighbour<'a>,
@@ -190,13 +196,20 @@ impl Context<'_> {
             .and_then(|(_, levels)| levels.get(name).copied())
             .unwrap_or(0)
     }
+
+    /// Whether one thing lasts: always, or with a chance of one in the power
+    /// of the explosion.
+    fn survives_explosion(&mut self) -> bool {
+        self.explosion
+            .is_none_or(|power| self.random.next_float() <= 1.0 / power)
+    }
 }
 
 impl Condition {
     fn test(&self, context: &mut Context<'_>) -> bool {
         match self {
-            // Nothing explodes yet: every drop survives.
-            Self::SurvivesExplosion | Self::EntityPresent => true,
+            Self::SurvivesExplosion => context.survives_explosion(),
+            Self::EntityPresent => context.by_entity,
             Self::MatchBlock { block, state } => {
                 block == context.block
                     && state
@@ -297,7 +310,10 @@ impl Modifier {
                     count
                 }
             }
-            Self::ExplosionDecay | Self::Skipped => count,
+            Self::ExplosionDecay => (0..count)
+                .map(|_| i32::from(context.survives_explosion()))
+                .sum(),
+            Self::Skipped => count,
         }
     }
 }
@@ -334,7 +350,7 @@ impl Entry {
                 }
                 children.iter().any(|child| child.expand(context, drops))
             }
-            Self::Dynamic => true,
+            Self::Dynamic { conditions } => all_pass(conditions, context),
         }
     }
 }
@@ -361,9 +377,6 @@ impl Table {
         drops
     }
 }
-
-/// Block names whose tables were loaded, keyed by `minecraft:` name.
-pub type BlockTables = HashMap<String, Table>;
 
 #[cfg(test)]
 mod tests;

@@ -8,17 +8,18 @@
 //! while the viewer has the chunk it stands in and removed otherwise;
 //! position, rotation and head rotation sent once per tick for players that
 //! moved.
-//! Not done: skins' second layer and other entity metadata, sneaking and
-//! other poses, swing animations, latency updates.
+//! TODO: the latency shown in the tab list; sprinting, swimming and gliding
+//! poses. Sneaking, swings, equipment and skin layers are in `appearance`.
 //!
 //! Sources: minecraft.wiki `Java Edition protocol/Packets` for 26.3, protocol
 //! 777 (Player Info Update, Player Info Remove, Spawn Entity, Remove Entities,
 //! Teleport Entity `entity_position_sync`, Set Head Rotation); packet ids are
 //! checked against the official packet report in `java_packets` tests.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
-use super::Game;
+use super::{Game, Player};
 use crate::java_packets::play::clientbound;
 use crate::java_wire::put_varint;
 use crate::net::framing::Packet;
@@ -154,19 +155,47 @@ impl Game {
                 (*id, snapshot)
             })
             .collect();
+        let sees = |viewer: &Player, other: &Snapshot| {
+            viewer
+                .view
+                .has_sent(chunk_of(other.position[0], other.position[2]))
+        };
+        // Players someone starts seeing this tick: what they look like is
+        // built once for all their new viewers, and only for them.
+        let mut appearing: HashMap<ConnectionId, Vec<Arc<Packet>>> = HashMap::new();
+        for (viewer_id, viewer) in &self.players {
+            for (other_id, other) in &snapshot {
+                if other_id != viewer_id
+                    && sees(viewer, other)
+                    && !viewer.seen.contains(&other.entity_id)
+                {
+                    appearing.entry(*other_id).or_default();
+                }
+            }
+        }
+        for (other_id, packets) in &mut appearing {
+            if let Some(other) = self.players.get(other_id) {
+                *packets = self
+                    .appearance_packets(other)
+                    .into_iter()
+                    .map(Arc::new)
+                    .collect();
+            }
+        }
         for (viewer_id, viewer) in &mut self.players {
             for (other_id, other) in &snapshot {
                 if other_id == viewer_id {
                     continue;
                 }
-                let visible = viewer
-                    .view
-                    .has_sent(chunk_of(other.position[0], other.position[2]));
+                let visible = sees(viewer, other);
                 let known = viewer.seen.contains(&other.entity_id);
                 if visible && !known {
                     if let Some(packet) = spawn_packet(other, entity_type) {
                         viewer.handle.send(Outgoing::Packet(packet));
                         viewer.seen.insert(other.entity_id);
+                        for packet in appearing.get(other_id).into_iter().flatten() {
+                            viewer.handle.send(Outgoing::Shared(Arc::clone(packet)));
+                        }
                     }
                 } else if !visible && known {
                     viewer.seen.remove(&other.entity_id);

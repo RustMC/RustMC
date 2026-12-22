@@ -4,8 +4,8 @@
 //! suggestions, although the server would run it.
 //! Done: every command in `commands` with its arguments, only the ones the
 //! player may use, sent on joining and when their level changes.
-//! Not done: suggestions that only the server could give; the client
-//! completes player names, items and game modes itself.
+//! TODO: suggestions that only the server could give; the client completes
+//! player names, items and game modes itself.
 //!
 //! Sources: minecraft.wiki `Java Edition protocol/Command data` (node layout,
 //! parsers and their properties); the Commands packet of the official 26.3
@@ -116,7 +116,7 @@ fn teleport(name: &'static str) -> Node {
 
 /// Every command, in the order `help` lists them.
 fn all() -> Vec<Node> {
-    use Parser::{GameMode, Item, Message, OnePlayer, Players, Profile, Time};
+    use Parser::{GameMode, Item, Location, Message, OnePlayer, Players, Profile, Time};
     let time_of_day = ["day", "noon", "night", "midnight"].map(|name| word(name, vec![]));
     let questions = ["daytime", "gametime", "day"].map(|name| word(name, vec![]));
     let mut set: Vec<Node> = time_of_day.into();
@@ -155,6 +155,41 @@ fn all() -> Vec<Node> {
             ],
         ),
         word(
+            "difficulty",
+            vec![
+                word("peaceful", vec![]),
+                word("easy", vec![]),
+                word("normal", vec![]),
+                word("hard", vec![]),
+            ],
+        )
+        .or_end(),
+        word(
+            "summon",
+            vec![
+                word("cow", vec![argument("pos", Location, vec![])]).or_end(),
+                word("minecraft:cow", vec![argument("pos", Location, vec![])]).or_end(),
+                word("pig", vec![argument("pos", Location, vec![])]).or_end(),
+                word("minecraft:pig", vec![argument("pos", Location, vec![])]).or_end(),
+                word("sheep", vec![argument("pos", Location, vec![])]).or_end(),
+                word("minecraft:sheep", vec![argument("pos", Location, vec![])]).or_end(),
+                word("chicken", vec![argument("pos", Location, vec![])]).or_end(),
+                word("minecraft:chicken", vec![argument("pos", Location, vec![])]).or_end(),
+                word("zombie", vec![argument("pos", Location, vec![])]).or_end(),
+                word("minecraft:zombie", vec![argument("pos", Location, vec![])]).or_end(),
+                word("skeleton", vec![argument("pos", Location, vec![])]).or_end(),
+                word(
+                    "minecraft:skeleton",
+                    vec![argument("pos", Location, vec![])],
+                )
+                .or_end(),
+                word("spider", vec![argument("pos", Location, vec![])]).or_end(),
+                word("minecraft:spider", vec![argument("pos", Location, vec![])]).or_end(),
+                word("creeper", vec![argument("pos", Location, vec![])]).or_end(),
+                word("minecraft:creeper", vec![argument("pos", Location, vec![])]).or_end(),
+            ],
+        ),
+        word(
             "kick",
             vec![
                 argument(
@@ -163,6 +198,30 @@ fn all() -> Vec<Node> {
                     vec![argument("reason", Message, vec![])],
                 )
                 .or_end(),
+            ],
+        ),
+        word(
+            "ban",
+            vec![
+                argument(
+                    "targets",
+                    Profile,
+                    vec![argument("reason", Message, vec![])],
+                )
+                .or_end(),
+            ],
+        ),
+        word("pardon", vec![argument("targets", Profile, vec![])]),
+        word("banlist", vec![word("players", vec![])]).or_end(),
+        word(
+            "whitelist",
+            vec![
+                word("on", vec![]),
+                word("off", vec![]),
+                word("list", vec![]),
+                word("reload", vec![]),
+                word("add", vec![argument("targets", Profile, vec![])]),
+                word("remove", vec![argument("targets", Profile, vec![])]),
             ],
         ),
         word("op", vec![argument("player", Profile, vec![])]),

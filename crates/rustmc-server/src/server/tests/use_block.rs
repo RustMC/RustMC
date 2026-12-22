@@ -1,10 +1,12 @@
 //! End-to-end tests of switchable blocks (doors, trapdoors, fence gates,
 //! levers and buttons) over real loopback connections with two players.
+//!
+//! Why: both players must see the same door open.
 
 use super::*;
 use crate::discovery_java::actions::{UseItemOn, encode_use_item_on};
 use crate::java_wire::unpack_block_position;
-use crate::storage::journal::{BlockEdit, Journal};
+use crate::storage::journal::{BlockEdit, Edit, Journal};
 
 /// How long to wait for what a click causes, and for a button to release;
 /// generous, because the tests share a busy machine.
@@ -13,7 +15,7 @@ const REACTION_MS: u64 = 300;
 const WAIT_LIMIT: Duration = Duration::from_secs(10);
 
 fn switch_registry_table() -> (String, std::collections::HashMap<String, u32>) {
-    use crate::world::{Biome, Block};
+    use crate::server::world::flat::Block;
     let mut states = serde_json::Map::new();
     let mut ids = std::collections::HashMap::new();
     let mut next_id: u32 = 0;
@@ -43,11 +45,7 @@ fn switch_registry_table() -> (String, std::collections::HashMap<String, u32>) {
         ids.insert(name.to_owned(), next_id);
         next_id += 1;
     }
-    let biomes: serde_json::Map<String, serde_json::Value> = Biome::ALL
-        .iter()
-        .enumerate()
-        .map(|(id, b)| (b.identifier().to_owned(), serde_json::json!(id)))
-        .collect();
+    let biomes = crate::server::world::flat::biome_ids();
     let json = serde_json::json!({
         "version": crate::chunk_adapter::SUPPORTED_VERSION,
         "protocol": crate::chunk_adapter::SUPPORTED_PROTOCOL,
@@ -107,12 +105,13 @@ fn start_switch_server(
     let world_dir = dir.join("world");
     std::fs::create_dir_all(&world_dir).expect("world dir");
     {
-        let (mut journal, _) =
-            Journal::open(&crate::storage::world_files::WorldFiles::new(&world_dir).journal_path())
-                .expect("journal");
+        let (mut journal, _) = Journal::open(
+            &crate::storage::world_files::WorldFiles::new(&world_dir).journal_directory(),
+        )
+        .expect("journal");
         for &(x, y, z, state) in edits {
             journal
-                .append(BlockEdit { x, y, z, state })
+                .append(&Edit::Block(BlockEdit { x, y, z, state }))
                 .expect("append edit");
         }
         journal.sync().expect("sync journal");
@@ -188,9 +187,10 @@ fn collect_for(client: &mut Client, duration: Duration) -> Vec<Packet> {
         match client.try_recv() {
             Some(packet) => {
                 // As a real client does; without it the server drops this one.
-                if packet.id == play::clientbound::KEEP_ALIVE {
-                    client.send(play::serverbound::KEEP_ALIVE, &packet.body);
-                }
+                // As a real client does: keep-alives, and chunk batch
+                // acknowledgements, without which a chunk the server never
+                // sent gets no block updates (issue #210).
+                answer_like_a_client(client, &packet);
                 out.push(packet);
             }
             None => continue,
@@ -203,7 +203,7 @@ fn collect_for(client: &mut Client, duration: Duration) -> Vec<Packet> {
 }
 
 impl Client {
-    fn try_recv(&mut self) -> Option<Packet> {
+    pub(super) fn try_recv(&mut self) -> Option<Packet> {
         let mut buf = [0u8; 4096];
         loop {
             if let Ok(Some(packet)) = self.decoder.next_packet() {
@@ -231,7 +231,7 @@ fn doors_gates_levers_buttons_and_sneak_match_official_packets() {
     let dir = temp_dir();
     std::fs::create_dir_all(&dir).expect("dir");
     let (_, ids) = switch_registry_table();
-    let base_y = crate::server::world::terrain::surface_y(crate::world::Generator::new(0), 0, 0);
+    let base_y = crate::server::world::flat::SURFACE_Y;
     let door_pos = (0, base_y, 2);
     let door_top = (0, base_y + 1, 2);
     let iron_pos = (1, base_y, 2);
@@ -420,13 +420,28 @@ fn doors_gates_levers_buttons_and_sneak_match_official_packets() {
     let mut heard = a_on.iter().any(released_sound);
     let mut seen = o_on.iter().any(released_block);
     let deadline = std::time::Instant::now() + WAIT_LIMIT;
+    // Kept so a failure says what the observer did get (issue #210).
+    let mut obs_seen = Vec::new();
     while !(heard && seen) && std::time::Instant::now() < deadline {
         let reaction = Duration::from_millis(REACTION_MS);
         heard |= collect_for(&mut actor, reaction).iter().any(released_sound);
-        seen |= collect_for(&mut obs, reaction).iter().any(released_block);
+        let got = collect_for(&mut obs, reaction);
+        seen |= got.iter().any(released_block);
+        obs_seen.extend(got.iter().map(|p| {
+            if p.id == play::clientbound::BLOCK_UPDATE {
+                format!("block_update{:?}", decode_block_update(&p.body))
+            } else {
+                format!("0x{:02x}", p.id)
+            }
+        }));
     }
     assert!(heard, "actor must hear stone button release");
-    assert!(seen, "observer must see stone button release");
+    assert!(
+        seen,
+        "observer must see stone button release; got {} packets: {:?}",
+        obs_seen.len(),
+        obs_seen.iter().rev().take(40).collect::<Vec<_>>()
+    );
 
     drop(actor);
     drop(obs);

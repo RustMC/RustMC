@@ -4,7 +4,7 @@
 //! cold a high column is, follow slowly changing noises that are the same in
 //! every world.
 //! Done: the biome-info, temperature and frozen-ocean noises with their fixed
-//! seeds. Not done: nothing known.
+//! seeds.
 //!
 //! Sources: Stefan Gustavson, "Simplex noise demystified" (public domain);
 //! minecraft.wiki `Biome` (temperature and its height change), `Noise`.

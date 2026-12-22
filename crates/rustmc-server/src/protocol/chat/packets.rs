@@ -1,4 +1,7 @@
 //! Chat, chat command, signed chat command and system chat packet codecs.
+//!
+//! Why: signed and unsigned commands come in different packets but have to
+//! reach the same command code.
 
 use super::*;
 
@@ -18,12 +21,6 @@ pub struct LastSeenUpdate {
 }
 
 impl LastSeenUpdate {
-    pub(super) fn write(&self, out: &mut Vec<u8>) {
-        put_varint(self.message_count, out);
-        out.extend_from_slice(&self.acknowledged);
-        out.push(self.checksum);
-    }
-
     pub(super) fn read(input: &[u8]) -> Result<(Self, &[u8]), ProtocolError> {
         let (message_count, prefix) = read_varint(input)?;
         let (acknowledged, rest) = input[prefix..]
@@ -60,67 +57,6 @@ pub struct ChatPacket {
 }
 
 impl ChatPacket {
-    /// Create a new ChatPacket with validation of the message length.
-    pub fn new(
-        message: impl Into<String>,
-        timestamp: i64,
-        salt: i64,
-        signature: Option<[u8; SIGNATURE_LENGTH]>,
-        last_seen: LastSeenUpdate,
-    ) -> Result<Self, ProtocolError> {
-        let message = message.into();
-        check_utf16_len(&message, MAX_CHAT_LENGTH)?;
-        Ok(Self {
-            message,
-            timestamp,
-            salt,
-            signature,
-            last_seen,
-        })
-    }
-
-    /// Create an unsigned ChatPacket with an empty acknowledgment tail.
-    pub fn unsigned(
-        message: impl Into<String>,
-        timestamp: i64,
-        salt: i64,
-    ) -> Result<Self, ProtocolError> {
-        Self::new(message, timestamp, salt, None, LastSeenUpdate::default())
-    }
-
-    /// Encode as an unframed packet: `[VarInt(0x09), payload]`.
-    pub fn encode_packet(&self) -> Vec<u8> {
-        let mut out = Vec::new();
-        put_varint(CHAT_PACKET_ID, &mut out);
-        put_string(&self.message, &mut out);
-        out.extend_from_slice(&self.timestamp.to_be_bytes());
-        out.extend_from_slice(&self.salt.to_be_bytes());
-        match &self.signature {
-            Some(signature) => {
-                out.push(1);
-                out.extend_from_slice(signature);
-            }
-            None => out.push(0),
-        }
-        self.last_seen.write(&mut out);
-        out
-    }
-
-    /// Encode as a framed packet: `[VarInt(length), VarInt(0x09), payload]`.
-    pub fn to_frame(&self) -> Vec<u8> {
-        with_length(self.encode_packet())
-    }
-
-    /// Decode a framed packet: `[VarInt(length), VarInt(0x09), payload]`.
-    pub fn decode_frame(bytes: &[u8]) -> Result<Self, ProtocolError> {
-        Self::decode_payload(expect_frame(bytes, CHAT_PACKET_ID)?)
-    }
-
-    /// Decode an unframed packet: `[VarInt(0x09), payload]`.
-    pub fn decode_packet(bytes: &[u8]) -> Result<Self, ProtocolError> {
-        Self::decode_payload(expect_packet(bytes, CHAT_PACKET_ID)?)
-    }
-
     /// Decode a payload without length or packet ID.
     pub fn decode_payload(body: &[u8]) -> Result<Self, ProtocolError> {
         let (message, consumed) = read_bounded_string(body, MAX_CHAT_LENGTH)?;
@@ -163,37 +99,6 @@ pub struct ChatCommandPacket {
 }
 
 impl ChatCommandPacket {
-    /// Create a command packet, stripping any leading `/` and checking length.
-    pub fn new(command: impl Into<String>) -> Result<Self, ProtocolError> {
-        let raw = command.into();
-        let command = raw.strip_prefix('/').unwrap_or(&raw).to_string();
-        check_utf16_len(&command, MAX_COMMAND_LENGTH)?;
-        Ok(Self { command })
-    }
-
-    /// Encode as an unframed packet: `[VarInt(0x07), command]`.
-    pub fn encode_packet(&self) -> Vec<u8> {
-        let mut out = Vec::new();
-        put_varint(CHAT_COMMAND_PACKET_ID, &mut out);
-        put_string(&self.command, &mut out);
-        out
-    }
-
-    /// Encode as a framed packet: `[VarInt(length), VarInt(0x07), command]`.
-    pub fn to_frame(&self) -> Vec<u8> {
-        with_length(self.encode_packet())
-    }
-
-    /// Decode a framed packet: `[VarInt(length), VarInt(0x07), command]`.
-    pub fn decode_frame(bytes: &[u8]) -> Result<Self, ProtocolError> {
-        Self::decode_payload(expect_frame(bytes, CHAT_COMMAND_PACKET_ID)?)
-    }
-
-    /// Decode an unframed packet: `[VarInt(0x07), command]`.
-    pub fn decode_packet(bytes: &[u8]) -> Result<Self, ProtocolError> {
-        Self::decode_payload(expect_packet(bytes, CHAT_COMMAND_PACKET_ID)?)
-    }
-
     /// Decode a payload without length or packet ID.
     pub fn decode_payload(body: &[u8]) -> Result<Self, ProtocolError> {
         let (command, consumed) = read_bounded_string(body, MAX_COMMAND_LENGTH)?;
@@ -234,66 +139,6 @@ pub struct SignedChatCommandPacket {
 }
 
 impl SignedChatCommandPacket {
-    /// Create a signed command packet, validating every bounded field.
-    pub fn new(
-        command: impl Into<String>,
-        timestamp: i64,
-        salt: i64,
-        argument_signatures: Vec<ArgumentSignature>,
-        last_seen: LastSeenUpdate,
-    ) -> Result<Self, ProtocolError> {
-        let raw = command.into();
-        let command = raw.strip_prefix('/').unwrap_or(&raw).to_string();
-        check_utf16_len(&command, MAX_COMMAND_LENGTH)?;
-        if argument_signatures.len() > MAX_ARGUMENT_SIGNATURES {
-            return Err(ProtocolError::Oversized(format!(
-                "{} argument signatures exceed the limit of {MAX_ARGUMENT_SIGNATURES}",
-                argument_signatures.len()
-            )));
-        }
-        for argument in &argument_signatures {
-            check_utf16_len(&argument.name, MAX_ARGUMENT_NAME_LENGTH)?;
-        }
-        Ok(Self {
-            command,
-            timestamp,
-            salt,
-            argument_signatures,
-            last_seen,
-        })
-    }
-
-    /// Encode as an unframed packet: `[VarInt(0x08), payload]`.
-    pub fn encode_packet(&self) -> Vec<u8> {
-        let mut out = Vec::new();
-        put_varint(CHAT_COMMAND_SIGNED_PACKET_ID, &mut out);
-        put_string(&self.command, &mut out);
-        out.extend_from_slice(&self.timestamp.to_be_bytes());
-        out.extend_from_slice(&self.salt.to_be_bytes());
-        put_varint(self.argument_signatures.len() as u32, &mut out);
-        for argument in &self.argument_signatures {
-            put_string(&argument.name, &mut out);
-            out.extend_from_slice(&argument.signature);
-        }
-        self.last_seen.write(&mut out);
-        out
-    }
-
-    /// Encode as a framed packet: `[VarInt(length), VarInt(0x08), payload]`.
-    pub fn to_frame(&self) -> Vec<u8> {
-        with_length(self.encode_packet())
-    }
-
-    /// Decode a framed packet: `[VarInt(length), VarInt(0x08), payload]`.
-    pub fn decode_frame(bytes: &[u8]) -> Result<Self, ProtocolError> {
-        Self::decode_payload(expect_frame(bytes, CHAT_COMMAND_SIGNED_PACKET_ID)?)
-    }
-
-    /// Decode an unframed packet: `[VarInt(0x08), payload]`.
-    pub fn decode_packet(bytes: &[u8]) -> Result<Self, ProtocolError> {
-        Self::decode_payload(expect_packet(bytes, CHAT_COMMAND_SIGNED_PACKET_ID)?)
-    }
-
     /// Decode a payload without length or packet ID.
     pub fn decode_payload(body: &[u8]) -> Result<Self, ProtocolError> {
         let (command, consumed) = read_bounded_string(body, MAX_COMMAND_LENGTH)?;
@@ -339,8 +184,9 @@ impl SignedChatCommandPacket {
 /// type can always be written to the wire.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SystemChatMessagePacket {
-    pub(super) content: ChatComponent,
-    pub(super) overlay: bool,
+    pub content: ChatComponent,
+    /// Shown above the hotbar instead of in the chat box.
+    pub overlay: bool,
     pub(super) content_nbt: Vec<u8>,
 }
 
@@ -360,29 +206,9 @@ impl SystemChatMessagePacket {
         Self::new(component, false)
     }
 
-    /// Create a message for the action bar.
-    pub fn overlay(component: ChatComponent) -> Result<Self, ProtocolError> {
-        Self::new(component, true)
-    }
-
     /// Create a plain message for the chat box.
     pub fn chat_text(text: impl Into<String>) -> Result<Self, ProtocolError> {
         Self::chat(ChatComponent::text(text))
-    }
-
-    /// Create a plain message for the action bar.
-    pub fn overlay_text(text: impl Into<String>) -> Result<Self, ProtocolError> {
-        Self::overlay(ChatComponent::text(text))
-    }
-
-    /// The displayed component.
-    pub fn content(&self) -> &ChatComponent {
-        &self.content
-    }
-
-    /// `true` for the action bar, `false` for the chat box.
-    pub fn is_overlay(&self) -> bool {
-        self.overlay
     }
 
     /// Encode as an unframed packet: `[VarInt(0x7C), network NBT, overlay]`.
@@ -392,21 +218,6 @@ impl SystemChatMessagePacket {
         out.extend_from_slice(&self.content_nbt);
         out.push(u8::from(self.overlay));
         out
-    }
-
-    /// Encode as a framed packet: `[VarInt(length), VarInt(0x7C), payload]`.
-    pub fn to_frame(&self) -> Vec<u8> {
-        with_length(self.encode_packet())
-    }
-
-    /// Decode a framed packet: `[VarInt(length), VarInt(0x7C), payload]`.
-    pub fn decode_frame(bytes: &[u8]) -> Result<Self, ProtocolError> {
-        Self::decode_payload(expect_frame(bytes, SYSTEM_CHAT_MESSAGE_PACKET_ID)?)
-    }
-
-    /// Decode an unframed packet: `[VarInt(0x7C), payload]`.
-    pub fn decode_packet(bytes: &[u8]) -> Result<Self, ProtocolError> {
-        Self::decode_payload(expect_packet(bytes, SYSTEM_CHAT_MESSAGE_PACKET_ID)?)
     }
 
     /// Decode a payload without length or packet ID.

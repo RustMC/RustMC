@@ -1,12 +1,26 @@
 //! End-to-end tests of the playable server over real loopback sockets, with
 //! a minimal client written from the same protocol facts.
+//!
+//! Why: parts that work alone can still fail together; these tests run the
+//! server a player would join.
 
+mod access;
+mod animals;
+mod appearance;
 mod chests;
 mod crafting_table;
+mod digging;
+mod eating;
+mod fluids;
 mod furnaces;
+mod hunger;
 mod inventory;
+mod monsters;
 mod placement;
+mod signs;
+mod ticks;
 mod use_block;
+mod xp;
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
@@ -37,16 +51,8 @@ const MANIFEST: &str = r#"version = "26.3"
 /// A provisioned-format registry table with exactly the default-terrain
 /// block states and biomes.
 fn registry_table() -> String {
-    use crate::world::{Biome, Block};
-    let states: serde_json::Map<String, serde_json::Value> = Block::ALL
-        .iter()
-        .map(|b| (b.state_name().to_owned(), serde_json::json!(*b as u32)))
-        .collect();
-    let biomes: serde_json::Map<String, serde_json::Value> = Biome::ALL
-        .iter()
-        .enumerate()
-        .map(|(id, b)| (b.identifier().to_owned(), serde_json::json!(id)))
-        .collect();
+    let states = crate::server::world::flat::state_ids();
+    let biomes = crate::server::world::flat::biome_ids();
     serde_json::json!({
         "version": crate::chunk_adapter::SUPPORTED_VERSION,
         "protocol": crate::chunk_adapter::SUPPORTED_PROTOCOL,
@@ -116,6 +122,32 @@ impl Drop for TestServer {
     }
 }
 
+/// Chunks per tick a test client asks for in `chunk_batch_received`.
+const CHUNK_BATCH_RATE: f32 = 64.0;
+
+/// Answers the packets a real client must answer: keep-alives, and chunk
+/// batches (without the acknowledgement the server stops sending chunks).
+fn answer_like_a_client(client: &mut Client, packet: &Packet) {
+    match packet.id {
+        play::clientbound::KEEP_ALIVE => client.send(play::serverbound::KEEP_ALIVE, &packet.body),
+        play::clientbound::CHUNK_BATCH_FINISHED => client.send(
+            play::serverbound::CHUNK_BATCH_RECEIVED,
+            &CHUNK_BATCH_RATE.to_be_bytes(),
+        ),
+        _ => {}
+    }
+}
+
+/// Multiplier for the fixed waits in the end-to-end tests. Slow CI runners set
+/// `RUSTMC_TEST_TIME_SCALE`; it is 1 everywhere else.
+fn time_scale() -> f64 {
+    std::env::var("RUSTMC_TEST_TIME_SCALE")
+        .ok()
+        .and_then(|value| value.parse::<f64>().ok())
+        .filter(|scale| scale.is_finite() && *scale >= 1.0)
+        .unwrap_or(1.0)
+}
+
 fn temp_dir() -> std::path::PathBuf {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let dir = std::env::temp_dir().join(format!(
@@ -140,6 +172,16 @@ fn start_in(
     online_mode: bool,
     verifier: Option<Arc<dyn SessionVerifier>>,
 ) -> TestServer {
+    start_in_with(dir, online_mode, verifier, |_| {})
+}
+
+/// Like [`start_in`], letting `configure` change the settings last.
+fn start_in_with(
+    dir: &std::path::Path,
+    online_mode: bool,
+    verifier: Option<Arc<dyn SessionVerifier>>,
+    configure: impl FnOnce(&mut ServerConfig),
+) -> TestServer {
     let manifest = dir.join("registries.toml");
     std::fs::write(&manifest, MANIFEST).expect("manifest");
     let table = dir.join("registry-table.json");
@@ -162,6 +204,8 @@ fn start_in(
     }
     let mut config = ServerConfig::with_registries(manifest, table, report);
     config.ops_file = dir.join("ops.json");
+    config.whitelist_file = dir.join("whitelist.json");
+    config.banned_players_file = dir.join("banned-players.json");
     // Every default-terrain block drops one cobblestone, so a test can mine
     // whatever lies under it.
     let loot = dir.join("data/minecraft/loot_table/blocks");
@@ -189,6 +233,7 @@ fn start_in(
     config.online_mode = online_mode;
     config.max_players = 2;
     config.motd = "test".to_owned();
+    configure(&mut config);
     let shutdown = Arc::new(AtomicBool::new(false));
     let (bound_tx, bound_rx) = mpsc::channel();
     let thread = {
@@ -369,6 +414,10 @@ impl SessionVerifier for AcceptingVerifier {
             properties: Vec::new(),
         }))
     }
+
+    fn account_named(&self, _name: &str) -> Result<Option<GameProfile>, VerifyError> {
+        Ok(None)
+    }
 }
 
 #[test]
@@ -516,7 +565,7 @@ fn spawn_position(client: &mut Client) -> [f64; 3] {
 
 #[test]
 fn players_and_journaled_edits_survive_a_restart() {
-    use crate::storage::journal::{BlockEdit, Journal};
+    use crate::storage::journal::{BlockEdit, Edit, Journal};
     use crate::storage::world_files::WorldFiles;
     let dir = temp_dir();
     let world = dir.join("world");
@@ -555,12 +604,12 @@ fn players_and_journaled_edits_survive_a_restart() {
         x: 5,
         y: 100,
         z: 5,
-        state: crate::world::Block::Obsidian as u32,
+        state: crate::server::world::flat::Block::Obsidian as u32,
     };
     {
         let (mut journal, _) =
-            Journal::open(&WorldFiles::new(&world).journal_path()).expect("journal");
-        journal.append(edit).expect("append");
+            Journal::open(&WorldFiles::new(&world).journal_directory()).expect("journal");
+        journal.append(&Edit::Block(edit)).expect("append");
         journal.sync().expect("sync");
     }
     {
@@ -592,7 +641,7 @@ fn players_and_journaled_edits_survive_a_restart() {
         Some(edit.state),
         "the journaled edit was saved"
     );
-    let (_, replay) = Journal::open(&files.journal_path()).expect("journal");
+    let (_, replay) = Journal::open(&files.journal_directory()).expect("journal");
     assert!(replay.is_empty(), "the journal was emptied after the save");
     drop(TempDir(dir));
 }
@@ -620,23 +669,77 @@ fn receive_until(client: &mut Client, id: u32) -> Packet {
     let deadline = std::time::Instant::now() + Duration::from_secs(10);
     while std::time::Instant::now() < deadline {
         let packet = client.receive();
-        match packet.id {
-            play::clientbound::KEEP_ALIVE => {
-                client.send(play::serverbound::KEEP_ALIVE, &packet.body);
-            }
-            play::clientbound::CHUNK_BATCH_FINISHED => {
-                client.send(
-                    play::serverbound::CHUNK_BATCH_RECEIVED,
-                    &64.0f32.to_be_bytes(),
-                );
-            }
-            _ => {}
-        }
+        answer_like_a_client(client, &packet);
         if packet.id == id {
             return packet;
         }
     }
     panic!("packet {id} never arrived");
+}
+
+/// Collects packets for `duration`, answering as a real client does.
+fn collect_for(client: &mut Client, duration: Duration) -> Vec<Packet> {
+    collect_until(client, duration, |_| true)
+}
+
+/// Collects packets for `duration`, and then on until `complete`: a slow
+/// machine answers late. Gives up after ten seconds more, so that the
+/// assertions of the test say what is missing.
+fn collect_until(
+    client: &mut Client,
+    duration: Duration,
+    complete: impl Fn(&[Packet]) -> bool,
+) -> Vec<Packet> {
+    let mut out = Vec::new();
+    let end = std::time::Instant::now() + duration.mul_f64(time_scale());
+    let limit = end + Duration::from_secs(10);
+    let _ = client
+        .stream
+        .set_read_timeout(Some(Duration::from_millis(30)));
+    loop {
+        let now = std::time::Instant::now();
+        if now >= limit || (now >= end && complete(&out)) {
+            break;
+        }
+        if let Some(packet) = client.try_recv() {
+            answer_like_a_client(client, &packet);
+            out.push(packet);
+        }
+    }
+    let _ = client
+        .stream
+        .set_read_timeout(Some(Duration::from_secs(10)));
+    out
+}
+
+/// Network ids of the entities of type `kind` that `packets` add.
+fn added_entities(packets: &[Packet], kind: u32) -> Vec<i32> {
+    packets
+        .iter()
+        .filter(|packet| packet.id == play::clientbound::ADD_ENTITY)
+        .filter_map(|packet| {
+            let (entity_id, read) = read_varint(&packet.body).ok()??;
+            // The UUID comes before the type.
+            let (entity_type, _) = read_varint(&packet.body[read + 16..]).ok()??;
+            (entity_type == kind).then_some(entity_id as i32)
+        })
+        .collect()
+}
+
+/// Whether `packets` hold the entity data of `entity_id`.
+fn has_entity_data(packets: &[Packet], entity_id: i32) -> bool {
+    packets.iter().any(|packet| {
+        packet.id == play::clientbound::SET_ENTITY_DATA
+            && matches!(read_varint(&packet.body), Ok(Some((id, _))) if id as i32 == entity_id)
+    })
+}
+
+/// Whether `packets` add at least `count` entities of type `kind` with their data.
+fn has_described(packets: &[Packet], kind: u32, count: usize) -> bool {
+    let described = added_entities(packets, kind)
+        .into_iter()
+        .filter(|&entity_id| has_entity_data(packets, entity_id));
+    described.count() >= count
 }
 
 /// The position and state of a Block Update body.
@@ -666,7 +769,7 @@ fn use_item_on(pos: (i32, i32, i32), face: u32, sequence: u32) -> Vec<u8> {
 fn placed_and_broken_blocks_reach_other_players_and_survive_a_restart() {
     use crate::item::ItemStack;
     use crate::protocol::ids::{DynamicRegistryIds, ProtocolIds};
-    use crate::world::Block;
+    use crate::server::world::flat::Block;
     let dir = temp_dir();
     let top;
     {
@@ -683,10 +786,8 @@ fn placed_and_broken_blocks_reach_other_players_and_survive_a_restart() {
         let stone = ItemStack::try_new("minecraft:stone", 64, 64).expect("stack");
         crate::protocol::slot::encode_slot(&Some(stone), &ids, &dynamic, &mut slot).expect("slot");
         builder.send(play::serverbound::SET_CREATIVE_MODE_SLOT, &slot);
-        // Place on top of the ground two columns away from spawn; the test
-        // world uses the default seed, 0.
-        let generator = crate::world::Generator::new(0);
-        top = crate::server::world::terrain::surface_y(generator, 2, 0);
+        // Place on top of the ground two columns away from spawn.
+        top = crate::server::world::flat::SURFACE_Y;
         let ground = (2, top - 1, 0);
         builder.send(play::serverbound::USE_ITEM_ON, &use_item_on(ground, 1, 7));
         let ack = receive_until(&mut builder, play::clientbound::BLOCK_CHANGED_ACK);
@@ -833,7 +934,7 @@ fn next_message(client: &mut Client) -> String {
     let packet = receive_until(client, play::clientbound::SYSTEM_CHAT);
     crate::protocol::chat::SystemChatMessagePacket::decode_payload(&packet.body)
         .expect("system chat")
-        .content()
+        .content
         .to_plain_text()
 }
 
@@ -1000,13 +1101,22 @@ fn blocks_mined_in_survival_drop_items_that_players_pick_up() {
     run_command(&mut miner, "gamemode survival");
     receive_until(&mut miner, play::clientbound::GAME_EVENT);
     // Stand beside the ground block two columns from spawn and mine it.
-    let top = crate::server::world::terrain::surface_y(crate::world::Generator::new(0), 2, 0);
+    let top = crate::server::world::flat::SURFACE_Y;
     let mut stand = Vec::new();
     for value in [2.5f64, f64::from(top) - 1.0, 1.5] {
         stand.extend(value.to_be_bytes());
     }
     stand.push(1);
     miner.send(play::serverbound::MOVE_PLAYER_POS, &stand);
+    let mut start = Vec::new();
+    put_varint(0, &mut start); // started digging
+    start.extend(crate::java_wire::pack_block_position(2, top - 1, 0).to_be_bytes());
+    start.push(1);
+    put_varint(2, &mut start);
+    miner.send(play::serverbound::PLAYER_ACTION, &start);
+    let _ = receive_until(&mut miner, play::clientbound::BLOCK_CHANGED_ACK);
+    // Grass block (hardness 0.6) takes 18 ticks by hand; wait 15 ticks (>= 0.7 threshold).
+    std::thread::sleep(Duration::from_millis(800).mul_f64(time_scale()));
     let mut dig = Vec::new();
     put_varint(3, &mut dig); // finished digging
     dig.extend(crate::java_wire::pack_block_position(2, top - 1, 0).to_be_bytes());
@@ -1060,6 +1170,12 @@ fn a_long_fall_kills_and_the_player_respawns_with_full_health() {
     receive_until(&mut client, play::clientbound::GAME_EVENT);
     run_command(&mut client, "give @s stone 1");
     receive_until(&mut client, play::clientbound::CONTAINER_SET_SLOT);
+    // Skin layers 0x35, the left arm, and the sneaking key held.
+    let mut settings = Vec::new();
+    put_string("en_us", &mut settings);
+    settings.extend_from_slice(&[8, 0, 1, 0x35, 0, 0, 1, 0]);
+    client.send(play::serverbound::CLIENT_INFORMATION, &settings);
+    client.send(play::serverbound::PLAYER_INPUT, &[0x20]);
     // Rise 27 blocks in steps the movement checks accept, then land.
     for step in 1..=3 {
         move_to(
@@ -1112,4 +1228,13 @@ fn a_long_fall_kills_and_the_player_respawns_with_full_health() {
     let (_, n) = read_varint(&position.body).unwrap().unwrap();
     let y = f64::from_be_bytes(position.body[n + 8..n + 16].try_into().expect("y"));
     assert_eq!(y, spawn[1], "back at the world spawn");
+    // The client starts with a new player, so it gets its own entity data
+    // whole: health, arm and skin layers, and no sneaking (docs/PROVENANCE.md).
+    let own = receive_until(&mut client, play::clientbound::SET_ENTITY_DATA);
+    assert_eq!(
+        own.body[1..],
+        [
+            0x09, 0x03, 0x41, 0xa0, 0x00, 0x00, 0x0f, 0x2a, 0x00, 0x10, 0x00, 0x35, 0xff
+        ]
+    );
 }

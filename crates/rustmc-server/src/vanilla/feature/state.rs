@@ -1,5 +1,7 @@
 //! Block state providers, block predicates, fluid and solidity facts,
 //! and heightmap kinds used by feature placement.
+//!
+//! Why: a feature may ask what is already there before it places a block.
 
 use super::*;
 

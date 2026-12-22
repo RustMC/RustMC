@@ -7,7 +7,7 @@
 //! `Items`), preserving unread item stacks via `KeptStack`, preserving extra
 //! tags on container block entities, and preserving all other block entities
 //! when saving a chunk.
-//! Not done: loot tables (`LootTable`) rolled on first open; custom lock items.
+//! TODO: loot tables (`LootTable`) rolled on first open; custom lock items.
 //!
 //! Sources: Anvil chunk files saved by the official Java 26.3 server
 //! (docs/PROVENANCE.md, chests and barrels); minecraft.wiki `Chunk format` and
@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 
 use super::items::{read_stack, stack_tag};
 use super::nbt::Tag;
-use super::players::KeptStack;
+use super::players::{KeptStack, is_reserved};
 use crate::item::ItemStack;
 
 /// Number of inventory slots in one chest block or barrel.
@@ -72,6 +72,11 @@ impl ContainerData {
             kept: Vec::new(),
             extra: BTreeMap::new(),
         }
+    }
+
+    /// Whether an unreadable stack is in `slot`, which looks empty.
+    pub fn is_reserved(&self, slot: usize) -> bool {
+        is_reserved(&self.kept, slot)
     }
 }
 

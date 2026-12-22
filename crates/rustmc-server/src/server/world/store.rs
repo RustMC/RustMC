@@ -5,16 +5,19 @@
 //! encoded once and shared; edits invalidate it.
 //! Done: request de-duplication, packet sharing, tracking which columns
 //! changed since they were last saved, unloading of saved columns nobody
-//! views. Not done: nothing known.
+//! views.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use super::column::Column;
+use super::column::{Column, SavedTick};
 use super::workers::{ChunkWorkers, encode};
 use crate::chunk_adapter::RegistryTables;
 use crate::java_packets::play::clientbound::LEVEL_CHUNK_WITH_LIGHT;
 use crate::net::framing::Packet;
+use crate::server::world::view::chunk_of_block;
+use crate::storage::nbt::Tag;
+use crate::storage::signs::Sign;
 use crate::worldgen::BlockTable;
 use crate::worldgen::chunk::CELLS;
 use crate::worldgen::encode::{EncodeScratch, encode as encode_lit};
@@ -33,6 +36,10 @@ pub struct ReadyChunk {
     pub damaged: bool,
     /// Read from the world's files, so it may hold block entities.
     pub saved: bool,
+    /// What is in its saved chests, furnaces and the like.
+    pub block_entities: Arc<[Tag]>,
+    /// Its saved entities: items on the ground, animals, monsters and others.
+    pub entities: Vec<Tag>,
 }
 
 struct Stored {
@@ -112,6 +119,8 @@ impl Relight {
             z,
             &column.cells(),
             &biomes,
+            column.signs(),
+            column.shown(),
             &light,
             &mut self.packets,
             &mut body,
@@ -154,6 +163,11 @@ impl ChunkStore {
     /// A column near the origin to spawn in, unless a formula knows.
     pub fn spawn_chunk(&self) -> Option<(i32, i32)> {
         self.workers.spawn_chunk()
+    }
+
+    /// The sea level of the world.
+    pub fn sea_level(&self) -> i32 {
+        self.workers.sea_level()
     }
 
     /// Gives up on requested columns for which `viewed` is false, so that a
@@ -222,6 +236,41 @@ impl ChunkStore {
         self.columns.get(&position).map(|s| &s.column)
     }
 
+    /// Whether a column is currently loaded in memory.
+    pub fn is_loaded(&self, position: (i32, i32)) -> bool {
+        self.columns.contains_key(&position)
+    }
+
+    /// Marks a loaded, non-damaged column dirty so the next save writes it.
+    pub fn mark_chunk_dirty(&mut self, position: (i32, i32)) {
+        if let Some(stored) = self.columns.get_mut(&position)
+            && !stored.damaged
+        {
+            stored.dirty = true;
+        }
+    }
+
+    /// Stores pending scheduled ticks on a loaded column for persistence.
+    pub fn set_column_ticks(
+        &mut self,
+        position: (i32, i32),
+        block_ticks: Vec<SavedTick>,
+        fluid_ticks: Vec<SavedTick>,
+    ) {
+        if let Some(stored) = self.columns.get_mut(&position) {
+            stored.column.set_ticks(block_ticks, fluid_ticks);
+        }
+    }
+
+    /// Positions of all currently dirty columns.
+    pub fn dirty_positions(&self) -> Vec<(i32, i32)> {
+        self.columns
+            .iter()
+            .filter(|(_, stored)| stored.dirty)
+            .map(|(position, _)| *position)
+            .collect()
+    }
+
     /// Changes one block; returns the previous state, or `None` when the
     /// column is not loaded or the position is out of range.
     pub fn set_block(&mut self, x: i32, y: i32, z: i32, state: u32) -> Option<u32> {
@@ -235,6 +284,13 @@ impl ChunkStore {
             state,
         )?;
         if previous != state {
+            let name = |state| {
+                let key = self.tables.state_name(state)?;
+                Some(key.split('[').next().unwrap_or(key))
+            };
+            if name(previous) != name(state) {
+                stored.column.forget_shown((x, y, z));
+            }
             stored.packet = None;
             stored.edited = true;
             if stored.damaged {
@@ -261,6 +317,21 @@ impl ChunkStore {
         )
     }
 
+    /// Replaces or removes what is written on the sign at `pos`, for the next
+    /// save and for players who get the chunk later.
+    pub fn set_sign(&mut self, pos: (i32, i32, i32), sign: Option<Sign>) {
+        if let Some(stored) = self.columns.get_mut(&chunk_of_block(pos)) {
+            stored.column.set_sign(pos, sign);
+            stored.packet = None;
+        }
+        self.mark_dirty(pos.0, pos.2);
+    }
+
+    /// What is written on the sign at `pos`, if anything ever was.
+    pub fn sign(&self, pos: (i32, i32, i32)) -> Option<&Sign> {
+        self.column(chunk_of_block(pos))?.signs().get(&pos)
+    }
+
     /// Marks the column containing `(x, z)` dirty so container content changes
     /// are written at the next save even when no block state changed.
     pub fn mark_dirty(&mut self, x: i32, z: i32) {
@@ -273,15 +344,26 @@ impl ChunkStore {
         }
     }
 
-    /// Unloads saved columns for which `viewed` is false.
-    pub fn unload_unviewed(&mut self, viewed: impl Fn((i32, i32)) -> bool) {
-        self.columns
-            .retain(|position, stored| stored.dirty || stored.journal_only || viewed(*position));
+    /// Unloads saved columns for which `viewed` is false, returning the
+    /// unloaded positions.
+    pub fn unload_unviewed(&mut self, viewed: impl Fn((i32, i32)) -> bool) -> Vec<(i32, i32)> {
+        let mut unloaded = Vec::new();
+        self.columns.retain(|position, stored| {
+            let keep = stored.dirty || stored.journal_only || viewed(*position);
+            if !keep {
+                unloaded.push(*position);
+            }
+            keep
+        });
+        unloaded
     }
 
-    /// Whether a damaged column holds edits that only the journal records.
-    pub fn has_journal_only_edits(&self) -> bool {
-        self.columns.values().any(|stored| stored.journal_only)
+    /// Whether the column at `position` is damaged and has edits, which only
+    /// the journal records.
+    pub fn is_journal_only(&self, position: (i32, i32)) -> bool {
+        self.columns
+            .get(&position)
+            .is_some_and(|stored| stored.journal_only)
     }
 
     /// Whether a column is loaded or on its way.
@@ -298,11 +380,17 @@ impl ChunkStore {
     }
 
     /// Records that these columns now match their saved copies.
-    pub fn mark_saved(&mut self, positions: &[(i32, i32)]) {
+    /// `block_entities` tells what is in the chests and furnaces of a chunk.
+    pub fn mark_saved(
+        &mut self,
+        positions: &[(i32, i32)],
+        block_entities: impl Fn((i32, i32)) -> Vec<Tag>,
+    ) {
         for position in positions {
             if let Some(stored) = self.columns.get_mut(position) {
                 stored.dirty = false;
-                self.workers.saved(&stored.column);
+                self.workers
+                    .saved(&stored.column, || block_entities(*position));
             }
         }
     }

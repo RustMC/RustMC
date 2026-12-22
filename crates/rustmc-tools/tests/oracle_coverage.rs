@@ -1,4 +1,6 @@
 //! Integration tests for the vanilla oracle tool's coverage accounting and exit codes.
+//!
+//! Why: a comparison of nothing must not look like a perfect match.
 
 use std::io::Write;
 use std::path::Path;
@@ -33,7 +35,7 @@ fn list(bytes: &mut Vec<u8>, field: &str, element_tag: u8, count: i32) {
 
 fn write_single_stored_chunk(world: &Path) {
     // Independent synthetic Anvil data: one generated column at (0, 0),
-    // with the other five worksheet points absent from the save.
+    // with every other chunk absent from the save.
     let mut chunk = Vec::new();
     compound(&mut chunk, "");
     compound(&mut chunk, "Heightmaps");
@@ -120,8 +122,8 @@ fn absent_worksheet_and_column_report_their_denominators_even_with_partial_flag(
     for (mode, args, coverage) in [
         (
             "worksheet",
-            vec!["2026", "preview"],
-            "coverage scored=0 expected=6 missing=6 unaccounted=0 source=preview-not-vanilla-generator",
+            vec!["2026"],
+            "coverage scored=0 expected=6 missing=6 unaccounted=0 source=vanilla",
         ),
         (
             "column",
@@ -146,7 +148,8 @@ fn absent_worksheet_and_column_report_their_denominators_even_with_partial_flag(
     write_single_stored_chunk(&dir);
     for allow_partial in [false, true] {
         let mut command = Command::new(env!("CARGO_BIN_EXE_vanilla_oracle"));
-        command.arg("worksheet").arg(&dir).args(["2026", "preview"]);
+        // Two by two chunks, of which the save has one.
+        command.arg("census").arg(&dir).args(["0", "31"]);
         if allow_partial {
             command.arg("--allow-partial");
         }
@@ -154,11 +157,12 @@ fn absent_worksheet_and_column_report_their_denominators_even_with_partial_flag(
         assert_eq!(output.status.success(), allow_partial);
         let stderr = String::from_utf8(output.stderr).unwrap();
         assert!(
-            stderr.contains("coverage scored=1 expected=6 missing=5 unaccounted=0 source=preview-not-vanilla-generator"),
+            stderr
+                .contains("coverage scored=1 expected=4 missing=3 unaccounted=0 source=save-only"),
             "{stderr}"
         );
         let stdout = String::from_utf8(output.stdout).unwrap();
-        assert_eq!(stdout.lines().count(), 2, "{stdout}");
+        assert!(stdout.starts_with("chunks=1 missing_chunks=3"), "{stdout}");
     }
     std::fs::remove_dir_all(dir).unwrap();
 }

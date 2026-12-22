@@ -4,7 +4,7 @@
 //! spreads the stages of all requested chunks over every core and hands back
 //! blocks and ready-to-send packets.
 //! Done: terrain, decoration, saved chunks in place of generated ones,
-//! light, encoding and delivery. Not done: nothing known.
+//! light, encoding and delivery.
 
 use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -18,6 +18,10 @@ use super::light::{LightScratch, Shade, light_shades};
 use super::region::{Decoration, REGION_CHUNKS, Region, merge};
 use super::schedule::{Schedule, Stage, Task};
 use super::terrain::{Terrain, TerrainWorker};
+use crate::server::world::column::SavedTick;
+use crate::storage::nbt::Tag;
+use crate::storage::shown::Shown;
+use crate::storage::signs::Signs;
 use crate::vanilla::feature::BlockTags;
 
 /// Finished pieces kept for chunks that may be asked for next to them.
@@ -41,6 +45,8 @@ pub struct Settings<'a> {
     /// Network numbers of biomes by name, and how many the client knows.
     pub biome_id: &'a dyn Fn(&str) -> Option<u16>,
     pub biome_count: usize,
+    /// Network numbers of block entity types by name.
+    pub block_entity_id: &'a dyn Fn(&str) -> Option<u32>,
 }
 
 /// A chunk that was saved earlier.
@@ -48,6 +54,13 @@ pub struct Saved {
     /// Blocks in chunk cell order and network biome numbers.
     pub cells: Vec<State>,
     pub biomes: Vec<u16>,
+    pub block_ticks: Vec<SavedTick>,
+    pub fluid_ticks: Vec<SavedTick>,
+    pub signs: Signs,
+    /// What the other block entities of the saved chunk show.
+    pub shown: Shown,
+    /// What is in its chests, furnaces and the like, for the game to read.
+    pub block_entities: Arc<[Tag]>,
 }
 
 /// What the save file says about a chunk.
@@ -72,6 +85,13 @@ pub struct Finished {
     pub cells: Vec<State>,
     /// Network biome numbers.
     pub biomes: Vec<u16>,
+    pub block_ticks: Vec<SavedTick>,
+    pub fluid_ticks: Vec<SavedTick>,
+    pub signs: Signs,
+    /// As in [`Saved::shown`].
+    pub shown: Shown,
+    /// As in [`Saved::block_entities`].
+    pub block_entities: Arc<[Tag]>,
     pub damaged: bool,
     /// Read from the world's files rather than generated.
     pub saved: bool,
@@ -84,6 +104,11 @@ impl Finished {
             shade: Shade::of(blocks, &saved.cells),
             cells: saved.cells,
             biomes: saved.biomes,
+            block_ticks: saved.block_ticks,
+            fluid_ticks: saved.fluid_ticks,
+            signs: saved.signs,
+            shown: saved.shown,
+            block_entities: saved.block_entities,
             damaged: false,
             saved: true,
         }
@@ -136,7 +161,9 @@ impl Engine {
     ) -> Result<Self, String> {
         let tags = BlockTags::load(settings.data).map_err(|error| error.to_string())?;
         let report = settings.data.join("reports").join("blocks.json");
-        let blocks = Arc::new(BlockTable::load(&report, tags).map_err(|error| error.to_string())?);
+        let mut blocks = BlockTable::load(&report, tags).map_err(|error| error.to_string())?;
+        blocks.number_block_entities(settings.block_entity_id)?;
+        let blocks = Arc::new(blocks);
         let terrain = Terrain::load(settings.data, blocks, settings.seed)?;
         let biome_ids = terrain
             .biomes
@@ -175,6 +202,11 @@ impl Engine {
 
     pub fn blocks(&self) -> &Arc<BlockTable> {
         &self.shared.terrain.blocks
+    }
+
+    /// The sea level the noise settings give.
+    pub fn sea_level(&self) -> i32 {
+        self.shared.terrain.sea_level()
     }
 
     /// A chunk near the origin to spawn in: the nearest looked at with grass
@@ -318,6 +350,8 @@ fn perform(
                 z,
                 &own.cells,
                 &own.biomes,
+                &own.signs,
+                &own.shown,
                 &lit,
                 packets,
                 &mut packet,
@@ -354,6 +388,11 @@ fn finish(shared: &Shared, x: i32, z: i32, inputs: &[Piece]) -> Option<Finished>
     Some(Finished {
         cells,
         biomes,
+        block_ticks: Vec::new(),
+        fluid_ticks: Vec::new(),
+        signs: Signs::new(),
+        shown: Shown::default(),
+        block_entities: Arc::default(),
         damaged,
         saved: false,
         shade,

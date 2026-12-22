@@ -8,9 +8,9 @@
 //! levers, wooden and stone buttons with delayed release (30 and 20 ticks),
 //! iron doors and trapdoors left closed to hand clicks, sneak bypass via
 //! `Player Input`, sound packets with actor exclusion matching vanilla.
-//! Not done: redstone signal propagation, arrow activation of wooden buttons,
-//! door/trapdoor swing animation broadcast, chests and crafting tables (handled
-//! in later parts).
+//! TODO: redstone signals, and arrows that press wooden buttons. Chests,
+//! crafting tables, furnaces and signs open through `chests`, `crafting_table`,
+//! `furnaces` and `signs`.
 //!
 //! Sources: minecraft.wiki `Java Edition protocol/Packets` (Player Input,
 //! Sound Effect); all block families, sound names, volumes, pitches, actor
@@ -359,7 +359,8 @@ pub(super) fn sound_packet(
 }
 
 impl Game {
-    /// Serverbound `Player Input`: records whether the player is sneaking.
+    /// Serverbound `Player Input`: records whether the player is sneaking;
+    /// the tick's entity data sync sends the change.
     pub(super) fn player_input(
         &mut self,
         id: ConnectionId,
@@ -390,7 +391,12 @@ impl Game {
         if player.sneaking && holding_anything {
             return false;
         }
-        if !within_reach(player.position, player.game_mode, action.pos) {
+        if !within_reach(
+            player.position,
+            player.sneaking,
+            player.game_mode,
+            action.pos,
+        ) {
             return false;
         }
         let yaw = player.yaw;
@@ -404,6 +410,7 @@ impl Game {
         if self.try_open_crafting_table(id, action.pos, action.sequence, base)
             || self.try_open_furnace(id, action.pos, action.sequence, base)
             || self.try_open_container(id, action.pos, action.sequence, base, props)
+            || self.try_use_sign(id, action, base, props)
         {
             return true;
         }

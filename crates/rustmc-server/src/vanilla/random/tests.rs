@@ -1,4 +1,6 @@
 //! Unit tests for `vanilla::random`.
+//!
+//! Why: known sequences prove that the numbers are the official ones.
 
 use super::*;
 

@@ -1,4 +1,6 @@
 //! The whole engine on the operator's data.
+//!
+//! Why: workers, cancelling and speed show only in the engine as a whole.
 
 use std::path::PathBuf;
 use std::sync::mpsc::channel;
@@ -15,6 +17,7 @@ fn start(workers: usize, deliver: impl Fn(Made) + Send + Sync + 'static) -> Engi
         workers,
         biome_id: &|_| Some(1),
         biome_count: 67,
+        block_entity_id: &|_| Some(1),
     };
     Engine::start(&settings, |_, _| Lookup::New, deliver).expect("engine")
 }
@@ -96,6 +99,7 @@ fn official_worlds_have_the_same_blocks() {
             workers: 8,
             biome_id: &|_| Some(1),
             biome_count: 67,
+            block_entity_id: &|_| Some(1),
         };
         let engine = Engine::start(
             &settings,

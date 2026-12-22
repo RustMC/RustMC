@@ -1,6 +1,9 @@
 //! Java Edition 26.3 (protocol 777) network `Slot` encoder and decoder with
 //! structured item data component patches.
 //!
+//! Why: every window, drop and held item sends stacks in this form, and one
+//! wrong byte disconnects the player.
+//!
 //! # Wire Format Specification
 //!
 //! All field layouts follow `minecraft.wiki`:
@@ -121,9 +124,9 @@ use crate::item::{
     MIN_ENCHANTMENT_LEVEL, MIN_OMINOUS_BOTTLE_AMPLIFIER, SuspiciousStewEffect, TextComponent,
     WrittenBookContent, WrittenBookPage, default_max_stack,
 };
-use crate::java_wire::{self, MAX_NBT_STRING_BYTES, NBT_TAG_STRING, WireError, put_varint};
+use crate::java_wire::{self, NBT_TAG_STRING, WireError, put_varint};
 use crate::protocol::ids::{DynamicRegistryIds, ProtocolIds};
-use crate::world::block_entity::{BlockEntityError, NbtTag, read_anonymous_network_nbt};
+use crate::storage::nbt::{NetworkNbtError, Tag, parse_network};
 use crate::world::enchantment::MAX_ENCHANTMENT_LEVEL;
 
 /// RustMC policy bound on component additions or removals in a single network `Slot`.
@@ -142,11 +145,6 @@ pub const MAX_ENCHANTMENTS_PER_COMPONENT: usize = 64;
 ///
 /// Vanilla 26.3 defines 40 mob effects in `minecraft:mob_effect`.
 pub const MAX_STEW_EFFECTS_PER_COMPONENT: usize = 64;
-
-/// Maximum modified UTF-8 byte length of a `minecraft:custom_name` or `minecraft:item_name`
-/// string value, matching the `u16::MAX` (`65,535`) NBT `TAG_String` length prefix limit
-/// (`Java Edition protocol/Data types` revision `3855787`).
-pub const MAX_CUSTOM_NAME_BYTES: usize = MAX_NBT_STRING_BYTES;
 
 const COMPONENT_DAMAGE: &str = "minecraft:damage";
 const COMPONENT_CUSTOM_NAME: &str = "minecraft:custom_name";

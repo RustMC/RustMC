@@ -8,7 +8,7 @@
 //! Done: every function the Overworld uses, column evaluation limited to the
 //! rows that matter, bounds of a formula over a cell so that fully solid and
 //! fully empty cells need no per-block work.
-//! Not done: functions only other dimensions use are refused when loading.
+//! TODO: functions only other dimensions use are refused when loading.
 //!
 //! Sources: `crate::vanilla::density` (RustMC's reference evaluator).
 

@@ -1,5 +1,8 @@
-//! Block positions and the block action packets of the preview session:
+//! Block positions and the block action packets:
 //! Player Action, Use Item On and Block Changed Ack.
+//!
+//! Why: these are the packets with which a player changes the world, so every
+//! field is checked before the game sees it.
 
 use super::*;
 
@@ -24,6 +27,7 @@ pub fn unpack_block_pos(packed: i64) -> (i32, i32, i32) {
 
 /// Packs (x, y, z) coordinates into a 64-bit Minecraft Java block position.
 #[inline]
+#[cfg(test)]
 pub fn pack_block_pos(x: i32, y: i32, z: i32) -> i64 {
     pack_block_position(x, y, z)
 }
@@ -75,13 +79,6 @@ impl TryFrom<u32> for PlayerActionStatus {
     }
 }
 
-/// Play serverbound `minecraft:player_action` in the official 26.3 packet report.
-pub const PLAYER_ACTION_ID: u32 = play::serverbound::PLAYER_ACTION;
-/// Play serverbound `minecraft:use_item_on` in the official 26.3 packet report.
-pub const USE_ITEM_ON_ID: u32 = play::serverbound::USE_ITEM_ON;
-/// Play clientbound `minecraft:block_changed_ack` in the official 26.3 packet report.
-pub const BLOCK_CHANGED_ACK_ID: u32 = play::clientbound::BLOCK_CHANGED_ACK;
-
 /// Serverbound PlayerAction (ID `0x29` / 41) packet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PlayerAction {
@@ -129,6 +126,7 @@ pub fn decode_player_action(body: &[u8]) -> Result<PlayerAction, Error> {
 }
 
 /// Encodes a `PlayerAction` packet body.
+#[cfg(test)]
 pub fn encode_player_action(action: &PlayerAction) -> Vec<u8> {
     let mut body = Vec::new();
     put_varint(action.status as u32, &mut body);
@@ -151,12 +149,6 @@ pub struct UseItemOn {
     pub inside_block: bool,
     pub world_border_hit: bool,
     pub sequence: u32,
-}
-
-impl UseItemOn {
-    pub fn cursor(&self) -> (f32, f32, f32) {
-        (self.cursor_x, self.cursor_y, self.cursor_z)
-    }
 }
 
 /// Decodes a serverbound `UseItemOn` packet (ID `0x42` / 66).
@@ -243,6 +235,7 @@ pub fn decode_use_item_on(body: &[u8]) -> Result<UseItemOn, Error> {
 }
 
 /// Encodes a `UseItemOn` packet body according to the pinned Java 26.3 specification.
+#[cfg(test)]
 pub fn encode_use_item_on(action: &UseItemOn) -> Vec<u8> {
     let mut body = Vec::new();
     put_varint(action.hand, &mut body);
@@ -256,57 +249,4 @@ pub fn encode_use_item_on(action: &UseItemOn) -> Vec<u8> {
     body.push(if action.world_border_hit { 1 } else { 0 });
     put_varint(action.sequence, &mut body);
     body
-}
-
-/// Emits a framed `AcknowledgeBlockChange` packet (ID `0x04`).
-pub fn acknowledge_block_change(sequence: u32) -> Vec<u8> {
-    let mut body = Vec::new();
-    put_varint(sequence, &mut body);
-    frame(BLOCK_CHANGED_ACK_ID, &body)
-}
-
-/// Emits an unframed `AcknowledgeBlockChange` packet payload: `[0x04, varint(sequence)]`.
-pub fn acknowledge_block_change_packet(sequence: u32) -> Vec<u8> {
-    let mut packet = Vec::new();
-    put_varint(BLOCK_CHANGED_ACK_ID, &mut packet);
-    put_varint(sequence, &mut packet);
-    packet
-}
-
-/// Decodes an unframed `AcknowledgeBlockChange` packet payload `[0x04, varint(sequence)]`.
-pub fn decode_acknowledge_block_change_packet(bytes: &[u8]) -> Result<u32, Error> {
-    let Some((id, prefix)) = read_varint(bytes)? else {
-        return Err(Error::Malformed);
-    };
-    if id != BLOCK_CHANGED_ACK_ID {
-        return Err(Error::Malformed);
-    }
-    let rest = &bytes[prefix..];
-    let Some((sequence, seq_len)) = read_varint(rest)? else {
-        return Err(Error::Malformed);
-    };
-    if seq_len != rest.len() {
-        return Err(Error::Malformed);
-    }
-    Ok(sequence)
-}
-
-/// Decodes a framed `AcknowledgeBlockChange` packet: `[varint(length), 0x04, varint(sequence)]`.
-pub fn decode_acknowledge_block_change(bytes: &[u8]) -> Result<u32, Error> {
-    let Some((len, prefix)) = read_varint(bytes)? else {
-        return Err(Error::Malformed);
-    };
-    if prefix + len as usize != bytes.len() {
-        return Err(Error::Malformed);
-    }
-    decode_acknowledge_block_change_packet(&bytes[prefix..])
-}
-
-pub(super) fn is_valid_coord(x: f64, y: f64, z: f64) -> bool {
-    x.is_finite()
-        && y.is_finite()
-        && z.is_finite()
-        && x.abs() <= MAX_HORIZONTAL_POSITION
-        && y.abs() <= MAX_VERTICAL_POSITION
-        && z.abs() <= MAX_HORIZONTAL_POSITION
 }

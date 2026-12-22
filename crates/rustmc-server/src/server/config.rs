@@ -4,15 +4,17 @@
 //! player limit, MOTD, compression, view distance) and connection limits.
 //! Done: parsing with defaults and named bounds; key names follow vanilla's
 //! `server.properties` (`online-mode` becomes `online_mode`). A literal
-//! `server.properties` is read by `launch`. Not done: nothing known.
+//! `server.properties` is read by `launch`.
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::ops::RangeInclusive;
 use std::path::PathBuf;
 
+use super::access::{DEFAULT_BANNED_PLAYERS_FILE, DEFAULT_WHITELIST_FILE};
+use super::game::Difficulty;
 use super::join::GameMode;
 use crate::java_wire::MAX_PACKET_WIRE_BYTES;
-use crate::net::session_server::MOJANG_SESSION_SERVER;
+use crate::net::session_server::{MOJANG_PROFILE_SERVER, MOJANG_SESSION_SERVER};
 
 /// Vanilla's default `server-port`.
 pub const DEFAULT_PORT: u16 = 25565;
@@ -71,18 +73,6 @@ pub const GENERATION_WORKERS: RangeInclusive<usize> = 1..=64;
 /// Longest MOTD accepted, in bytes.
 pub const MAX_MOTD_BYTES: usize = 256;
 
-/// Which generator makes new chunks, in tests. The server always generates
-/// the vanilla Overworld; the simple hills exist only as a test fixture.
-#[cfg(test)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum TerrainKind {
-    /// Built-in hills that need no data files.
-    #[default]
-    Simple,
-    /// The official Overworld from the operator's own data files.
-    Vanilla,
-}
-
 /// Settings of the playable server.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServerConfig {
@@ -94,6 +84,7 @@ pub struct ServerConfig {
     pub compression_threshold: Option<usize>,
     pub view_distance: u8,
     pub game_mode: GameMode,
+    pub difficulty: Difficulty,
     /// Operator-provisioned identifier manifest of the 26.3 registries.
     pub registry_manifest: PathBuf,
     /// Operator-provisioned 26.3 block-state and biome id table.
@@ -107,13 +98,21 @@ pub struct ServerConfig {
     pub loot_data: PathBuf,
     /// The operator list, in vanilla's `ops.json` format.
     pub ops_file: PathBuf,
+    /// Whether only whitelisted players (and operators) may join.
+    pub whitelist: bool,
+    /// When true, `/whitelist on` or `reload` kicks non-whitelisted online players.
+    pub enforce_whitelist: bool,
+    /// The whitelist file, in vanilla's `whitelist.json` format.
+    pub whitelist_file: PathBuf,
+    /// The player-ban file, in vanilla's `banned-players.json` format.
+    pub banned_players_file: PathBuf,
+    /// The `server.properties` the settings came from, if any; `/whitelist
+    /// on` and `off` write `white-list` back to it, as the official server does.
+    pub properties_file: Option<PathBuf>,
     /// Read commands from standard input; set by the binary, not the file.
     pub console: bool,
     /// World seed.
     pub seed: i64,
-    /// The generator, in tests only; the server always runs vanilla.
-    #[cfg(test)]
-    pub terrain: TerrainKind,
     /// The official data-generator output used by vanilla terrain: holds
     /// `data`, `reports` and the biome placement table.
     pub worldgen_data: PathBuf,
@@ -123,6 +122,8 @@ pub struct ServerConfig {
     pub world_dir: PathBuf,
     pub autosave_interval_seconds: u64,
     pub session_server: String,
+    /// Where names of players who are not online are looked up.
+    pub profile_server: String,
     pub max_packet_bytes: usize,
     pub read_bytes_per_second: usize,
     pub login_timeout_ms: u64,
@@ -144,6 +145,7 @@ impl ServerConfig {
             compression_threshold: Some(DEFAULT_COMPRESSION_THRESHOLD),
             view_distance: DEFAULT_VIEW_DISTANCE,
             game_mode: GameMode::Survival,
+            difficulty: Difficulty::Easy,
             registry_manifest,
             registry_table,
             item_components: registries_report
@@ -157,16 +159,20 @@ impl ServerConfig {
             worldgen_data: registries_report
                 .parent()
                 .map_or_else(PathBuf::new, |reports| reports.join("..")),
-            #[cfg(test)]
-            terrain: TerrainKind::default(),
             registries_report,
             ops_file: PathBuf::from(DEFAULT_OPS_FILE),
+            whitelist: false,
+            enforce_whitelist: false,
+            whitelist_file: PathBuf::from(DEFAULT_WHITELIST_FILE),
+            banned_players_file: PathBuf::from(DEFAULT_BANNED_PLAYERS_FILE),
+            properties_file: None,
             console: false,
             seed: 0,
             generation_workers: default_workers(),
             world_dir: PathBuf::from(DEFAULT_WORLD_DIR),
             autosave_interval_seconds: DEFAULT_AUTOSAVE_INTERVAL_SECONDS,
             session_server: MOJANG_SESSION_SERVER.to_owned(),
+            profile_server: MOJANG_PROFILE_SERVER.to_owned(),
             max_packet_bytes: MAX_PACKET_WIRE_BYTES,
             read_bytes_per_second: DEFAULT_READ_BYTES_PER_SECOND,
             login_timeout_ms: DEFAULT_LOGIN_TIMEOUT_MS,
@@ -183,7 +189,7 @@ pub fn default_workers() -> usize {
         .clamp(*GENERATION_WORKERS.start(), *GENERATION_WORKERS.end())
 }
 
-const KEYS: [&str; 24] = [
+const KEYS: [&str; 30] = [
     "worldgen_data",
     "bind_address",
     "port",
@@ -193,6 +199,7 @@ const KEYS: [&str; 24] = [
     "network_compression_threshold",
     "view_distance",
     "game_mode",
+    "difficulty",
     "registry_manifest",
     "registry_table",
     "registries_report",
@@ -202,8 +209,13 @@ const KEYS: [&str; 24] = [
     "item_components",
     "loot_data",
     "ops_file",
+    "whitelist",
+    "enforce_whitelist",
+    "whitelist_file",
+    "banned_players_file",
     "autosave_interval_seconds",
     "session_server",
+    "profile_server",
     "max_packet_bytes",
     "read_bytes_per_second",
     "login_timeout_ms",
@@ -304,6 +316,28 @@ pub fn parse_server(value: &toml::Value) -> Result<ServerConfig, String> {
         }
         config.ops_file = PathBuf::from(file);
     }
+    if let Some(value) = table.get("whitelist") {
+        config.whitelist = value
+            .as_bool()
+            .ok_or_else(|| "`server.whitelist` must be true or false".to_owned())?;
+    }
+    if let Some(value) = table.get("enforce_whitelist") {
+        config.enforce_whitelist = value
+            .as_bool()
+            .ok_or_else(|| "`server.enforce_whitelist` must be true or false".to_owned())?;
+    }
+    if let Some(file) = text(table, "whitelist_file")? {
+        if file.is_empty() {
+            return Err("`server.whitelist_file` must not be empty".to_owned());
+        }
+        config.whitelist_file = PathBuf::from(file);
+    }
+    if let Some(file) = text(table, "banned_players_file")? {
+        if file.is_empty() {
+            return Err("`server.banned_players_file` must not be empty".to_owned());
+        }
+        config.banned_players_file = PathBuf::from(file);
+    }
     config.autosave_interval_seconds = integer(
         table,
         "autosave_interval_seconds",
@@ -353,11 +387,21 @@ pub fn parse_server(value: &toml::Value) -> Result<ServerConfig, String> {
             "`server.game_mode` must be survival, creative, adventure or spectator".to_owned()
         })?;
     }
-    if let Some(url) = text(table, "session_server")? {
-        if !(url.starts_with("https://") || url.starts_with("http://")) {
-            return Err("`server.session_server` must be an http(s) URL".to_owned());
+    if let Some(diff) = text(table, "difficulty")? {
+        config.difficulty = Difficulty::parse(diff).ok_or_else(|| {
+            "`server.difficulty` must be peaceful, easy, normal or hard".to_owned()
+        })?;
+    }
+    for (key, target) in [
+        ("session_server", &mut config.session_server),
+        ("profile_server", &mut config.profile_server),
+    ] {
+        if let Some(url) = text(table, key)? {
+            if !(url.starts_with("https://") || url.starts_with("http://")) {
+                return Err(format!("`server.{key}` must be an http(s) URL"));
+            }
+            url.clone_into(target);
         }
-        config.session_server = url.to_owned();
     }
     config.max_packet_bytes = integer(
         table,

@@ -1,4 +1,7 @@
 //! Unit tests for starting in a folder.
+//!
+//! Why: this is the first thing a new server owner sees, and it edits a file of
+//! theirs.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -124,4 +127,75 @@ fn the_command_line_takes_the_official_options() {
     assert!(parse(&["--port"]).is_err());
     assert!(parse(&["-Xmx4G"]).expect_err("java").contains("Java"));
     assert!(parse(&["--what"]).is_err());
+}
+
+#[test]
+fn one_setting_is_written_back_and_the_rest_of_the_file_kept() {
+    let folder = Folder::new();
+    let path = folder.0.join(PROPERTIES_FILE);
+    folder.write(
+        PROPERTIES_FILE,
+        "# mine\r\nwhite-list = false\nmotd=A\\=B\n#white-list=keep\nwhite-list:false",
+    );
+    properties::set_value(&path, "white-list", "true").expect("set");
+    assert_eq!(
+        folder.read(PROPERTIES_FILE),
+        "# mine\r\nwhite-list=true\nmotd=A\\=B\n#white-list=keep\nwhite-list=true\n"
+    );
+    let read = properties::load(&path).expect("load");
+    assert_eq!(properties::value(&read, "white-list"), "true");
+    assert_eq!(properties::value(&read, "motd"), "A=B");
+
+    // A missing key is added; a missing file is created.
+    properties::set_value(&path, "enable-rcon", "false").expect("add");
+    assert!(
+        folder
+            .read(PROPERTIES_FILE)
+            .ends_with("\nenable-rcon=false\n")
+    );
+    let fresh = folder.0.join("fresh.properties");
+    properties::set_value(&fresh, "motd", " a=b:c#d\\e").expect("new file");
+    let text = folder.read("fresh.properties");
+    assert!(text.ends_with("motd=\\ a\\=b\\:c\\#d\\\\e\n"), "{text}");
+    assert_eq!(
+        properties::value(&properties::parse(text.as_bytes()), "motd"),
+        " a=b:c#d\\e"
+    );
+    assert!(
+        settings("white-list=true\n")
+            .expect("settings")
+            .properties_file
+            .is_some()
+    );
+}
+
+#[test]
+fn writing_a_setting_keeps_bytes_that_are_not_utf_8() {
+    let folder = Folder::new();
+    let path = folder.0.join(PROPERTIES_FILE);
+    // A MOTD saved as Latin-1, as Java servers did before 1.20.
+    fs::write(&path, b"motd=\xe9 \xa7a!\nwhite-list=false\nlast=\xff").expect("write");
+    properties::set_value(&path, "white-list", "true").expect("set");
+    assert_eq!(
+        fs::read(&path).expect("read"),
+        b"motd=\xe9 \xa7a!\nwhite-list=true\nlast=\xff"
+    );
+}
+
+#[test]
+fn a_value_can_go_on_in_the_next_line() {
+    let file = b"motd=two \\\r\n   lines\n# no \\\nwhite-list=\\\n  false\npath=C:\\\\\nlast=end\\";
+    let read = properties::parse(file);
+    assert_eq!(properties::value(&read, "motd"), "two lines");
+    assert_eq!(properties::value(&read, "white-list"), "false");
+    assert_eq!(properties::value(&read, "path"), "C:\\");
+    assert_eq!(properties::value(&read, "last"), "end");
+
+    // Both lines of the old value go.
+    let folder = Folder::new();
+    let path = folder.0.join(PROPERTIES_FILE);
+    fs::write(&path, file).expect("write");
+    properties::set_value(&path, "white-list", "true").expect("set");
+    let text = folder.read(PROPERTIES_FILE);
+    assert!(text.contains("# no \\\nwhite-list=true\npath="), "{text}");
 }

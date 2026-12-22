@@ -1,5 +1,9 @@
 //! Column-height extraction from a compiled `noise_settings` router.
 //!
+//! Why: this is the slow and plain generator: the server uses `worldgen`, which
+//! is tested against this one, and the tools compare this one with official
+//! worlds.
+//!
 //! The surface of a vanilla column is the highest block position that the
 //! chunk filler would write: the first position from the top of the world
 //! whose `Substance` (the raw `final_density` sample adjusted by the

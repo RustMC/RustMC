@@ -3,20 +3,21 @@
 //! Why: players expect to come back as they left, and a world moved here
 //! from the official server must keep what its players own.
 //! Done: position, rotation, game mode, flying, an unfinished fall, health,
-//! food, saturation, the selected slot, the inventory with armor and off
+//! food, saturation, experience, the selected slot, the inventory with armor and off
 //! hand. Every tag RustMC does not model is kept, and so is a stack it
 //! cannot read (see `items::Unread`).
-//! Not done: experience, effects, the ender chest and other dimensions;
-//! their tags stay as the official server wrote them.
+//! TODO: effects, the ender chest and other dimensions; their tags stay as the
+//! official server wrote them.
 //!
 //! Sources: files written by the official 26.3 server (docs/PROVENANCE.md,
 //! player files); minecraft.wiki `Player.dat format`.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use super::chunk::DATA_VERSION;
 use super::items::{read_stack, stack_tag};
-use super::nbt::{Tag, compound};
+use super::nbt::Tag;
 use super::world_files::{StorageError, WorldFiles, read_gzip_nbt, write_gzip_nbt};
 use crate::server::join::GameMode;
 use crate::world::inventory::{
@@ -31,6 +32,12 @@ pub const MAX_SAVED_COORDINATE: f64 = 30_000_000.0;
 pub const FULL_HEALTH: f32 = 20.0;
 pub const FULL_FOOD: u32 = 20;
 pub const START_SATURATION: f32 = 5.0;
+/// Air of a player who has not been under water, in ticks.
+pub const FULL_AIR: i32 = 300;
+/// The least air a player can have; drowning hurts when it is reached.
+pub const MIN_AIR: i32 = -20;
+/// The burning timer of a player who is not burning.
+pub const NOT_BURNING: i32 = -20;
 
 /// Names of the armor and off-hand slots in the `equipment` tag.
 const EQUIPMENT: [(u8, &str); 5] = [
@@ -41,11 +48,19 @@ const EQUIPMENT: [(u8, &str); 5] = [
     (OFF_HAND_SLOT, "offhand"),
 ];
 
+/// RustMC's own tag for unreadable stacks that found no free slot.
+const WITHOUT_ROOM: &str = "rustmc:stacks_without_room";
+
 /// A stored stack RustMC cannot read, kept as it was for the next save.
 #[derive(Debug, Clone, PartialEq)]
 pub struct KeptStack {
     pub slot: u8,
     pub tag: Tag,
+}
+
+/// Whether one of the stacks in `kept` is in `slot`.
+pub(super) fn is_reserved(kept: &[KeptStack], slot: usize) -> bool {
+    kept.iter().any(|stack| usize::from(stack.slot) == slot)
 }
 
 /// What is kept for a player between sessions.
@@ -59,11 +74,23 @@ pub struct PlayerData {
     /// Blocks fallen so far when the player left in mid-air.
     pub fall_distance: f64,
     pub health: f32,
+    /// Ticks of breath left.
+    pub air: i32,
+    /// Ticks left burning when above 0.
+    pub fire: i32,
     pub food: u32,
     pub saturation: f32,
+    pub exhaustion: f32,
+    pub food_tick_timer: u32,
+    pub xp_level: u32,
+    pub xp_progress: f32,
+    pub xp_total: u32,
     pub inventory: PlayerInventory,
     /// Stacks to put back into their slots when saving.
     pub kept: Vec<KeptStack>,
+    /// The tags the file had when it was read, without the items. Those that
+    /// RustMC does not model go back into the file.
+    pub other: Arc<BTreeMap<String, Tag>>,
 }
 
 impl PlayerData {
@@ -77,10 +104,18 @@ impl PlayerData {
             flying: game_mode == GameMode::Spectator,
             fall_distance: 0.0,
             health: FULL_HEALTH,
+            air: FULL_AIR,
+            fire: NOT_BURNING,
             food: FULL_FOOD,
             saturation: START_SATURATION,
+            exhaustion: 0.0,
+            food_tick_timer: 0,
+            xp_level: 0,
+            xp_progress: 0.0,
+            xp_total: 0,
             inventory: PlayerInventory::new(),
             kept: Vec::new(),
+            other: Arc::default(),
         }
     }
 }
@@ -147,12 +182,26 @@ impl WorldFiles {
             Some(value) => finite_float(value).ok_or_else(|| malformed(name)),
             None => Ok(otherwise),
         };
+        let short = |name, otherwise: i32| match tag.get(name) {
+            Some(value) => value.as_i32().ok_or_else(|| malformed(name)),
+            None => Ok(otherwise),
+        };
         let mut data = PlayerData {
             yaw,
             pitch,
             health: optional("Health", fresh.health)?.clamp(0.0, FULL_HEALTH),
+            air: short("Air", fresh.air)?.clamp(MIN_AIR, FULL_AIR),
+            fire: short("Fire", fresh.fire)?.clamp(NOT_BURNING, i32::from(i16::MAX)),
             saturation: optional("foodSaturationLevel", fresh.saturation)?
                 .clamp(0.0, FULL_FOOD as f32),
+            exhaustion: optional("foodExhaustionLevel", fresh.exhaustion)?.clamp(0.0, 40.0),
+            food_tick_timer: match tag.get("foodTickTimer") {
+                Some(timer) => timer
+                    .as_i32()
+                    .and_then(|t| u32::try_from(t).ok())
+                    .ok_or_else(|| malformed("foodTickTimer"))?,
+                None => fresh.food_tick_timer,
+            },
             food: match tag.get("foodLevel") {
                 Some(level) => level
                     .as_i32()
@@ -160,6 +209,21 @@ impl WorldFiles {
                     .ok_or_else(|| malformed("foodLevel"))?
                     .min(FULL_FOOD),
                 None => fresh.food,
+            },
+            xp_level: match tag.get("XpLevel") {
+                Some(level) => level
+                    .as_i32()
+                    .and_then(|level| u32::try_from(level).ok())
+                    .ok_or_else(|| malformed("XpLevel"))?,
+                None => 0,
+            },
+            xp_progress: optional("XpP", 0.0)?.clamp(0.0, 0.99999),
+            xp_total: match tag.get("XpTotal") {
+                Some(total) => total
+                    .as_i32()
+                    .and_then(|total| u32::try_from(total).ok())
+                    .ok_or_else(|| malformed("XpTotal"))?,
+                None => 0,
             },
             fall_distance: match tag.get("fall_distance") {
                 Some(Tag::Double(distance)) if distance.is_finite() => distance.max(0.0),
@@ -190,85 +254,96 @@ impl WorldFiles {
                 }),
             }
         }
+        // These wait until a slot is free; then the next load tries them.
+        for stack in tag.get(WITHOUT_ROOM).and_then(Tag::as_list).unwrap_or(&[]) {
+            let slot = stack.get("Slot").and_then(Tag::as_i32);
+            let slot = slot.and_then(|slot| u8::try_from(slot).ok()).unwrap_or(0);
+            data.kept.push(KeptStack {
+                slot,
+                tag: stack.clone(),
+            });
+        }
+        if let Tag::Compound(mut tags) = tag {
+            tags.remove("Inventory");
+            tags.remove(WITHOUT_ROOM);
+            data.other = Arc::new(tags);
+        }
         Ok(Some(data))
     }
 
-    /// Saves a player's state into their file. Tags RustMC does not model
-    /// (experience, effects and so on) are kept; a damaged existing file is
-    /// an error rather than being overwritten.
+    /// Saves a player's state into their file.
     pub fn save_player(&self, uuid: &[u8; 16], player: &PlayerData) -> Result<(), StorageError> {
-        let tag = self.player_file(uuid, player)?;
-        self.write_player_file(uuid, &tag)
+        self.write_player_file(uuid, &player_file(player))
     }
 
-    /// Writes a whole player file, as [`Self::player_file`] made it.
+    /// Writes a whole player file, as [`player_file`] made it.
     pub fn write_player_file(&self, uuid: &[u8; 16], tag: &Tag) -> Result<(), StorageError> {
         write_gzip_nbt(&self.player_path(uuid), tag)
     }
+}
 
-    /// The whole player file with `player`'s state in it, keeping what the
-    /// file already holds that RustMC does not model.
-    pub fn player_file(&self, uuid: &[u8; 16], player: &PlayerData) -> Result<Tag, StorageError> {
-        let path = self.player_path(uuid);
-        // A damaged file is replaced, as loading it started the player
-        // afresh; only a failure to read the disk stops the save.
-        let mut tags = match read_gzip_nbt(&path) {
-            Ok(Some(Tag::Compound(tags))) => tags,
-            Ok(_) | Err(StorageError::Malformed(..) | StorageError::Chunk(..)) => BTreeMap::new(),
-            Err(StorageError::Io(_, error))
-                if matches!(
-                    error.kind(),
-                    std::io::ErrorKind::InvalidData
-                        | std::io::ErrorKind::InvalidInput
-                        | std::io::ErrorKind::UnexpectedEof
-                ) =>
-            {
-                BTreeMap::new()
-            }
-            Err(error) => return Err(error),
-        };
-        let (inventory, worn) = stacks_to_store(player);
-        // Other equipment a file may hold is kept.
-        let mut equipment = match tags.remove("equipment") {
-            Some(Tag::Compound(equipment)) => equipment,
-            _ => BTreeMap::new(),
-        };
-        equipment.retain(|name, _| EQUIPMENT.iter().all(|(_, known)| known != name));
-        equipment.extend(worn);
-        let mut abilities = match tags.remove("abilities") {
-            Some(Tag::Compound(abilities)) => abilities,
-            _ => BTreeMap::new(),
-        };
-        abilities.insert("flying".to_owned(), Tag::Byte(i8::from(player.flying)));
-        let Tag::Compound(modelled) = compound(&[
-            ("DataVersion", Tag::Int(DATA_VERSION)),
-            (
-                "Pos",
-                Tag::List(player.position.iter().map(|v| Tag::Double(*v)).collect()),
-            ),
-            (
-                "Rotation",
-                Tag::List(vec![Tag::Float(player.yaw), Tag::Float(player.pitch)]),
-            ),
-            ("playerGameType", Tag::Int(player.game_mode as i32)),
-            ("Dimension", Tag::String("minecraft:overworld".to_owned())),
-            ("abilities", Tag::Compound(abilities)),
-            ("fall_distance", Tag::Double(player.fall_distance)),
-            ("Health", Tag::Float(player.health)),
-            ("foodLevel", Tag::Int(player.food as i32)),
-            ("foodSaturationLevel", Tag::Float(player.saturation)),
-            (
-                "SelectedItemSlot",
-                Tag::Int(i32::from(player.inventory.held_slot())),
-            ),
-            ("Inventory", Tag::List(inventory)),
-            ("equipment", Tag::Compound(equipment)),
-        ]) else {
-            return Err(StorageError::Malformed(path, "player"));
-        };
-        tags.extend(modelled);
-        Ok(Tag::Compound(tags))
+/// The whole player file with `player`'s state in it, and with the tags of
+/// the file it was read from that RustMC does not model.
+pub fn player_file(player: &PlayerData) -> Tag {
+    let mut tags = player.other.as_ref().clone();
+    let (inventory, worn, without_room) = stacks_to_store(player);
+    // Other equipment a file may hold is kept.
+    let mut equipment = match tags.remove("equipment") {
+        Some(Tag::Compound(equipment)) => equipment,
+        _ => BTreeMap::new(),
+    };
+    equipment.retain(|name, _| EQUIPMENT.iter().all(|(_, known)| known != name));
+    equipment.extend(worn);
+    let mut abilities = match tags.remove("abilities") {
+        Some(Tag::Compound(abilities)) => abilities,
+        _ => BTreeMap::new(),
+    };
+    abilities.insert("flying".to_owned(), Tag::Byte(i8::from(player.flying)));
+    let modelled = [
+        ("DataVersion", Tag::Int(DATA_VERSION)),
+        (
+            "Pos",
+            Tag::List(player.position.iter().map(|v| Tag::Double(*v)).collect()),
+        ),
+        (
+            "Rotation",
+            Tag::List(vec![Tag::Float(player.yaw), Tag::Float(player.pitch)]),
+        ),
+        ("playerGameType", Tag::Int(player.game_mode as i32)),
+        ("Dimension", Tag::String("minecraft:overworld".to_owned())),
+        ("abilities", Tag::Compound(abilities)),
+        ("fall_distance", Tag::Double(player.fall_distance)),
+        ("Health", Tag::Float(player.health)),
+        ("Air", Tag::Short(player.air as i16)),
+        ("Fire", Tag::Short(player.fire as i16)),
+        ("foodLevel", Tag::Int(player.food as i32)),
+        ("foodSaturationLevel", Tag::Float(player.saturation)),
+        ("foodExhaustionLevel", Tag::Float(player.exhaustion)),
+        ("foodTickTimer", Tag::Int(player.food_tick_timer as i32)),
+        ("XpLevel", Tag::Int(player.xp_level as i32)),
+        ("XpP", Tag::Float(player.xp_progress)),
+        ("XpTotal", Tag::Int(player.xp_total as i32)),
+        (
+            "SelectedItemSlot",
+            Tag::Int(i32::from(player.inventory.held_slot())),
+        ),
+        ("Inventory", Tag::List(inventory)),
+        ("equipment", Tag::Compound(equipment)),
+    ];
+    if !without_room.is_empty() {
+        tags.insert(WITHOUT_ROOM.to_owned(), Tag::List(without_room));
     }
+    tags.extend(modelled.map(|(name, tag)| (name.to_owned(), tag)));
+    Tag::Compound(tags)
+}
+
+/// `stack` with its `Slot` tag set, which worn stacks do not have.
+fn with_slot(stack: &Tag, slot: u8) -> Tag {
+    let mut stack = stack.clone();
+    if let Tag::Compound(tags) = &mut stack {
+        tags.insert("Slot".to_owned(), Tag::Byte(slot as i8));
+    }
+    stack
 }
 
 /// Every stored stack with its slot, or `None` when the tags that hold them
@@ -295,18 +370,23 @@ fn stored_stacks(player: &Tag) -> Option<Vec<(u8, &Tag)>> {
 }
 
 /// The `Inventory` list and the `equipment` compound. A kept stack returns to
-/// its slot, or to the first free one when the player has used its slot.
-fn stacks_to_store(player: &PlayerData) -> (Vec<Tag>, BTreeMap<String, Tag>) {
+/// its slot, or to the first free one when the player has used its slot. The
+/// last list has those for which there is no room.
+fn stacks_to_store(player: &PlayerData) -> (Vec<Tag>, BTreeMap<String, Tag>, Vec<Tag>) {
     let mut slots: BTreeMap<u8, Tag> = ALL_SLOTS
         .zip(player.inventory.all_slots())
         .filter_map(|(slot, stack)| Some((slot, stack_tag(stack.as_ref()?))))
         .collect();
+    let mut without_room = Vec::new();
     for KeptStack { slot, tag } in &player.kept {
         let free = std::iter::once(*slot)
             .chain(TOTAL_SLOTS)
             .find(|slot| !slots.contains_key(slot));
-        if let Some(free) = free {
-            slots.insert(free, tag.clone());
+        match free {
+            Some(free) => {
+                slots.insert(free, tag.clone());
+            }
+            None => without_room.push(with_slot(tag, *slot)),
         }
     }
     let mut inventory = Vec::new();
@@ -326,7 +406,7 @@ fn stacks_to_store(player: &PlayerData) -> (Vec<Tag>, BTreeMap<String, Tag>) {
             }
         }
     }
-    (inventory, equipment)
+    (inventory, equipment, without_room)
 }
 
 #[cfg(test)]

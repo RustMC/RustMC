@@ -1,4 +1,8 @@
-//! The PlayerInfoUpdate packet codec and the tab-list tracker.
+//! The PlayerInfoUpdate packet codec.
+//!
+//! Why: one packet carries several kinds of news about players, and its fields
+//! depend on which ones.
+//! Only the server's own tests read the packet; they check what a client gets.
 
 use super::*;
 
@@ -10,8 +14,6 @@ pub struct PlayerInfoUpdatePacket {
 }
 
 impl PlayerInfoUpdatePacket {
-    pub const PACKET_ID: u32 = PACKET_ID_PLAYER_INFO_UPDATE;
-
     /// Creates a new `PlayerInfoUpdatePacket` with given action bitmask and entries.
     pub fn new(actions: u8, entries: Vec<PlayerInfoEntry>) -> Self {
         Self { actions, entries }
@@ -23,20 +25,6 @@ impl PlayerInfoUpdatePacket {
             actions,
             entries: vec![entry],
         }
-    }
-
-    /// Encodes the packet into framed byte format (VarInt length + VarInt packet ID 0x47 + body).
-    pub fn encode(&self) -> Result<Vec<u8>, ProtocolError> {
-        let payload = self.encode_payload()?;
-        let mut header = Vec::with_capacity(5);
-        write_varint(Self::PACKET_ID as i32, &mut header);
-        let total_len = header.len() + payload.len();
-
-        let mut framed = Vec::with_capacity(varint_len(total_len as u32) + total_len);
-        write_varint(total_len as i32, &mut framed);
-        framed.extend_from_slice(&header);
-        framed.extend_from_slice(&payload);
-        Ok(framed)
     }
 
     /// Encodes only the unframed packet payload (actions bitmask + entry count + entries).
@@ -122,36 +110,6 @@ impl PlayerInfoUpdatePacket {
         }
 
         Ok(out)
-    }
-
-    /// Decodes a framed packet with VarInt length prefix and packet ID 0x47.
-    pub fn decode(bytes: &[u8]) -> Result<Self, ProtocolError> {
-        let (frame_len, offset) = read_varint(bytes)?;
-        if frame_len < 0 {
-            return Err(ProtocolError::MalformedVarInt);
-        }
-        let frame_len = frame_len as usize;
-        let expected_total = offset + frame_len;
-        if bytes.len() < expected_total {
-            return Err(ProtocolError::UnexpectedEof);
-        }
-        if bytes.len() > expected_total {
-            return Err(ProtocolError::TrailingData {
-                remaining: bytes.len() - expected_total,
-            });
-        }
-
-        let frame_slice = &bytes[offset..expected_total];
-        let (packet_id, id_offset) = read_varint(frame_slice)?;
-        if packet_id as u32 != Self::PACKET_ID {
-            return Err(ProtocolError::UnexpectedPacketId {
-                expected: Self::PACKET_ID,
-                received: packet_id as u32,
-            });
-        }
-
-        let payload = &frame_slice[id_offset..];
-        Self::decode_payload(payload)
     }
 
     /// Decodes an unframed packet payload (actions bitmask + entry count + entries).
@@ -300,209 +258,6 @@ impl PlayerInfoUpdatePacket {
         }
 
         Ok(Self { actions, entries })
-    }
-}
-
-/// Tab-list tracker maintaining online player state and generating differential
-/// update packets for broadcast to connected players.
-#[derive(Debug, Clone, Default)]
-pub struct TabListTracker {
-    pub(super) players: BTreeMap<[u8; 16], PlayerInfoEntry>,
-}
-
-impl TabListTracker {
-    /// Creates an empty `TabListTracker`.
-    pub fn new() -> Self {
-        Self {
-            players: BTreeMap::new(),
-        }
-    }
-
-    /// Returns the number of players currently tracked in the tab list.
-    #[inline]
-    pub fn len(&self) -> usize {
-        self.players.len()
-    }
-
-    /// Returns true if no players are currently tracked.
-    #[inline]
-    pub fn is_empty(&self) -> bool {
-        self.players.is_empty()
-    }
-
-    /// Checks if a player with the given UUID is currently online.
-    #[inline]
-    pub fn contains_player(&self, uuid: &[u8; 16]) -> bool {
-        self.players.contains_key(uuid)
-    }
-
-    /// Gets a reference to the tracked player entry with the given UUID.
-    #[inline]
-    pub fn get_player(&self, uuid: &[u8; 16]) -> Option<&PlayerInfoEntry> {
-        self.players.get(uuid)
-    }
-
-    /// Gets a mutable reference to the tracked player entry with the given UUID.
-    #[inline]
-    pub fn get_player_mut(&mut self, uuid: &[u8; 16]) -> Option<&mut PlayerInfoEntry> {
-        self.players.get_mut(uuid)
-    }
-
-    /// Returns an iterator over all tracked online player entries in deterministic UUID order.
-    pub fn players(&self) -> impl Iterator<Item = &PlayerInfoEntry> {
-        self.players.values()
-    }
-
-    /// Adds a player to the tab list and returns a differential packet
-    /// suitable for broadcasting the new player to all connected clients.
-    pub fn add_player(&mut self, entry: PlayerInfoEntry) -> PlayerInfoUpdatePacket {
-        let mut actions = PlayerInfoAction::AddPlayer
-            | PlayerInfoAction::UpdateGameMode
-            | PlayerInfoAction::UpdateListed
-            | PlayerInfoAction::UpdateLatency
-            | PlayerInfoAction::UpdateDisplayName
-            | PlayerInfoAction::UpdateListOrder
-            | PlayerInfoAction::UpdateHat;
-        if entry.chat_session.is_some() {
-            actions |= PlayerInfoAction::InitializeChat;
-        }
-
-        let packet = PlayerInfoUpdatePacket::single(actions, entry.clone());
-        self.players.insert(entry.uuid, entry);
-        packet
-    }
-
-    /// Removes a player from the tab list tracker by UUID.
-    /// Returns the removed `PlayerInfoEntry` if the player was present.
-    pub fn remove_player(&mut self, uuid: &[u8; 16]) -> Option<PlayerInfoEntry> {
-        self.players.remove(uuid)
-    }
-
-    /// Updates the latency (ping in ms) for an online player and generates
-    /// an `UpdateLatency` diff packet for broadcast. Returns `None` if the player is not online.
-    pub fn update_latency(
-        &mut self,
-        uuid: &[u8; 16],
-        latency: i32,
-    ) -> Option<PlayerInfoUpdatePacket> {
-        let entry = self.players.get_mut(uuid)?;
-        entry.latency = latency;
-        Some(PlayerInfoUpdatePacket::single(
-            PlayerInfoAction::UpdateLatency as u8,
-            PlayerInfoEntry {
-                uuid: *uuid,
-                latency,
-                ..Default::default()
-            },
-        ))
-    }
-
-    /// Updates the game mode for an online player and generates
-    /// an `UpdateGameMode` diff packet for broadcast. Returns `None` if the player is not online.
-    pub fn update_game_mode(
-        &mut self,
-        uuid: &[u8; 16],
-        game_mode: GameMode,
-    ) -> Option<PlayerInfoUpdatePacket> {
-        let entry = self.players.get_mut(uuid)?;
-        entry.game_mode = game_mode;
-        Some(PlayerInfoUpdatePacket::single(
-            PlayerInfoAction::UpdateGameMode as u8,
-            PlayerInfoEntry {
-                uuid: *uuid,
-                game_mode,
-                ..Default::default()
-            },
-        ))
-    }
-
-    /// Updates the display name for an online player and generates
-    /// an `UpdateDisplayName` diff packet for broadcast. Returns `None` if the player is not online.
-    pub fn update_display_name(
-        &mut self,
-        uuid: &[u8; 16],
-        display_name: Option<PlayerDisplayName>,
-    ) -> Option<PlayerInfoUpdatePacket> {
-        let entry = self.players.get_mut(uuid)?;
-        entry.display_name = display_name.clone();
-        Some(PlayerInfoUpdatePacket::single(
-            PlayerInfoAction::UpdateDisplayName as u8,
-            PlayerInfoEntry {
-                uuid: *uuid,
-                display_name,
-                ..Default::default()
-            },
-        ))
-    }
-
-    /// Updates the list order for an online player and generates
-    /// an `UpdateListOrder` diff packet for broadcast. Returns `None` if the player is not online.
-    pub fn update_list_order(
-        &mut self,
-        uuid: &[u8; 16],
-        list_order: i32,
-    ) -> Option<PlayerInfoUpdatePacket> {
-        let entry = self.players.get_mut(uuid)?;
-        entry.list_order = list_order;
-        Some(PlayerInfoUpdatePacket::single(
-            PlayerInfoAction::UpdateListOrder as u8,
-            PlayerInfoEntry {
-                uuid: *uuid,
-                list_order,
-                ..Default::default()
-            },
-        ))
-    }
-
-    /// Updates the hat visibility for an online player and generates
-    /// an `UpdateHat` diff packet for broadcast. Returns `None` if the player is not online.
-    pub fn update_hat(
-        &mut self,
-        uuid: &[u8; 16],
-        show_hat: bool,
-    ) -> Option<PlayerInfoUpdatePacket> {
-        let entry = self.players.get_mut(uuid)?;
-        entry.show_hat = show_hat;
-        Some(PlayerInfoUpdatePacket::single(
-            PlayerInfoAction::UpdateHat as u8,
-            PlayerInfoEntry {
-                uuid: *uuid,
-                show_hat,
-                ..Default::default()
-            },
-        ))
-    }
-
-    /// Updates the listed status for an online player and generates
-    /// an `UpdateListed` diff packet for broadcast. Returns `None` if the player is not online.
-    pub fn update_listed(
-        &mut self,
-        uuid: &[u8; 16],
-        listed: bool,
-    ) -> Option<PlayerInfoUpdatePacket> {
-        let entry = self.players.get_mut(uuid)?;
-        entry.listed = listed;
-        Some(PlayerInfoUpdatePacket::single(
-            PlayerInfoAction::UpdateListed as u8,
-            PlayerInfoEntry {
-                uuid: *uuid,
-                listed,
-                ..Default::default()
-            },
-        ))
-    }
-
-    /// Generates a full synchronization packet containing all currently online players.
-    /// This is sent to newly joined players to populate their entire tab list.
-    pub fn full_tab_list_packet(&self) -> PlayerInfoUpdatePacket {
-        let actions = PlayerInfoAction::ALL;
-        let entries = self.players.values().cloned().collect();
-        PlayerInfoUpdatePacket::new(actions, entries)
-    }
-
-    /// Clears all tracked players.
-    pub fn clear(&mut self) {
-        self.players.clear();
     }
 }
 

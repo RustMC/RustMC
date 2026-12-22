@@ -1,6 +1,9 @@
 //! Reading block loot tables, the predicates they reference and the item
 //! tags their tool tests name, from the official data directory.
 //!
+//! Why: mistakes in the data should stop the start with a file name, not show
+//! up as missing drops in play.
+//!
 //! Anything the evaluator would not handle exactly (an unknown entry,
 //! condition or modifier type, weighted or multi-entry pools) is a load
 //! error naming the file, never a silent approximation.
@@ -78,8 +81,22 @@ impl LootTables {
     }
 
     /// The table of `block` (a `minecraft:` name), if it has one.
+    ///
+    /// Wall variants (`*_wall_sign`, `*_wall_hanging_sign`, `*_wall_banner`,
+    /// `*_wall_torch`, `*_wall_head`, `*_wall_skull`, `*_wall_fan`,
+    /// `wall_torch`) share their standing block's loot table in vanilla.
     pub fn block(&self, block: &str) -> Option<&Table> {
-        self.blocks.get(block)
+        if let Some(table) = self.blocks.get(block) {
+            return Some(table);
+        }
+        let standing = if block == "minecraft:wall_torch" {
+            "minecraft:torch".to_owned()
+        } else if block.contains("_wall_") {
+            block.replacen("_wall_", "_", 1)
+        } else {
+            return None;
+        };
+        self.blocks.get(&standing)
     }
 
     /// Number of loaded tables.
@@ -186,7 +203,9 @@ impl Loader {
                     .collect::<Result<_, _>>()?,
                 conditions: self.conditions(value)?,
             }),
-            Some("minecraft:dynamic") => Ok(Entry::Dynamic),
+            Some("minecraft:dynamic") => Ok(Entry::Dynamic {
+                conditions: self.conditions(value)?,
+            }),
             other => Err(self.invalid(format!("unsupported entry type {other:?}"))),
         }
     }

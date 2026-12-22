@@ -1,4 +1,6 @@
 //! Point evaluation of a compiled density function.
+//!
+//! Why: the value at a single place is what the fast engine is compared with.
 
 use super::*;
 

@@ -11,8 +11,8 @@
 //! click, shift-click max crafts, shaped centering in 3x3 and 2x2, safe grid
 //! clear without dropping items when inventory is full, and `Place Ghost Recipe`
 //! when ingredients are missing).
-//! Not done: per-player progressive recipe unlocking / advancements (all
-//! crafting recipes are unlocked on join), smelting/blasting/smoking book tabs.
+//! TODO: per-player progressive recipe unlocking / advancements (all crafting
+//! recipes are unlocked on join), smelting/blasting/smoking book tabs.
 //!
 //! Sources: minecraft.wiki `Java Edition protocol/Packets` (Recipe Book Add,
 //! Recipe Book Settings, Place Recipe, Place Ghost Recipe, Recipe Book Change
@@ -569,6 +569,7 @@ impl Game {
 
         if let Some(player) = self.players.get_mut(&id) {
             player.inventory = final_inv;
+            player.recorded.forget_revision();
             if is_table {
                 if let Some(OpenWindow {
                     kind: OpenKind::CraftingTable(table),

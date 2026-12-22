@@ -8,14 +8,13 @@
 //! barrels, furnaces, smokers and blast furnaces; `Open Screen`, `Close Container`, `Set Container Content` and
 //! `Set Container Slot` encoders; per-tick reach and block validation;
 //! closing affected viewers when a block breaks.
-//! Not done: other workstations (anvils, looms, enchanting tables and so on).
+//! TODO: other workstations (anvils, looms, enchanting tables and so on).
 //!
 //! Sources: minecraft.wiki `Java Edition protocol/Packets` (Open Screen, Close
 //! Container, Set Container Content, Set Container Slot); auto-close distance
 //! (`interaction_range + 4.0`) and window id cycling were measured against the
 //! official Java 26.3 server (`docs/PROVENANCE.md`).
 
-use super::blocks::{CREATIVE_REACH, EYE_HEIGHT, SURVIVAL_REACH};
 use super::chests::OpenContainer;
 use super::clicks::{Claim, ClickPacket};
 use super::crafting_table::OpenCraftingTable;
@@ -24,7 +23,7 @@ use super::inventory::{WINDOW_STATES, put_slot};
 use super::{Game, Player};
 use crate::item::ItemStack;
 use crate::java_packets::play::clientbound;
-use crate::java_wire::{WireError, put_nbt_string_payload, put_varint};
+use crate::java_wire::{WireError, put_nbt_translate, put_varint};
 use crate::net::framing::Packet;
 use crate::protocol::ids::{DynamicRegistryIds, ProtocolIds};
 use crate::server::connection::{ConnectionId, Outgoing};
@@ -64,32 +63,15 @@ pub(super) enum OpenKind {
 
 /// Whether `position` (player feet) is still within `interaction_range + 4.0`
 /// of the unit block box at `pos`.
-pub(super) fn can_stay_open(position: [f64; 3], mode: GameMode, pos: (i32, i32, i32)) -> bool {
-    let reach = match mode {
-        GameMode::Creative => CREATIVE_REACH,
-        _ => SURVIVAL_REACH,
-    } + STAY_OPEN_EXTRA_REACH;
-    let eye = [position[0], position[1] + EYE_HEIGHT, position[2]];
-    let bx = f64::from(pos.0);
-    let by = f64::from(pos.1);
-    let bz = f64::from(pos.2);
-    let dx = eye[0] - eye[0].clamp(bx, bx + 1.0);
-    let dy = eye[1] - eye[1].clamp(by, by + 1.0);
-    let dz = eye[2] - eye[2].clamp(bz, bz + 1.0);
-    dx * dx + dy * dy + dz * dz <= reach * reach
-}
-
-/// Encodes an anonymous network NBT text component `{"translate": key}`.
-fn put_nbt_translate(key: &str, out: &mut Vec<u8>) -> Result<(), WireError> {
-    const TAG_COMPOUND: u8 = 10;
-    const TAG_STRING: u8 = 8;
-    const TAG_END: u8 = 0;
-    out.push(TAG_COMPOUND);
-    out.push(TAG_STRING);
-    put_nbt_string_payload("translate", out)?;
-    put_nbt_string_payload(key, out)?;
-    out.push(TAG_END);
-    Ok(())
+pub(super) fn can_stay_open(
+    position: [f64; 3],
+    sneaking: bool,
+    mode: GameMode,
+    pos: (i32, i32, i32),
+) -> bool {
+    let reach = super::reach::interaction_range(mode) + STAY_OPEN_EXTRA_REACH;
+    super::reach::distance_sq_to_block(super::reach::eye_position(position, sneaking), pos)
+        <= reach * reach
 }
 
 /// Clientbound `Open Screen` packet.
@@ -355,18 +337,37 @@ impl Game {
                 match &win.kind {
                     OpenKind::Container(open) => {
                         self.container_block_intact(open)
-                            && (can_stay_open(player.position, player.game_mode, open.primary)
-                                || open.secondary.is_some_and(|sec| {
-                                    can_stay_open(player.position, player.game_mode, sec)
-                                }))
+                            && (can_stay_open(
+                                player.position,
+                                player.sneaking,
+                                player.game_mode,
+                                open.primary,
+                            ) || open.secondary.is_some_and(|sec| {
+                                can_stay_open(
+                                    player.position,
+                                    player.sneaking,
+                                    player.game_mode,
+                                    sec,
+                                )
+                            }))
                     }
                     OpenKind::CraftingTable(table) => {
                         self.is_crafting_table_at(table.pos)
-                            && can_stay_open(player.position, player.game_mode, table.pos)
+                            && can_stay_open(
+                                player.position,
+                                player.sneaking,
+                                player.game_mode,
+                                table.pos,
+                            )
                     }
                     OpenKind::Furnace(open) => {
                         self.furnace_block_intact(open)
-                            && can_stay_open(player.position, player.game_mode, open.pos)
+                            && can_stay_open(
+                                player.position,
+                                player.sneaking,
+                                player.game_mode,
+                                open.pos,
+                            )
                     }
                 }
             };
@@ -412,10 +413,30 @@ mod tests {
     fn auto_close_distance_matches_measured_26_3_threshold() {
         let pos = (2, -60, 2);
         // Official 26.3 server kept open at z=-6.4 and closed at z=-6.5.
-        assert!(can_stay_open([2.5, -60.0, -6.4], GameMode::Survival, pos));
-        assert!(!can_stay_open([2.5, -60.0, -6.5], GameMode::Survival, pos));
-        assert!(can_stay_open([2.5, -60.0, -6.5], GameMode::Creative, pos));
-        assert!(!can_stay_open([2.5, -60.0, -7.2], GameMode::Creative, pos));
+        assert!(can_stay_open(
+            [2.5, -60.0, -6.4],
+            false,
+            GameMode::Survival,
+            pos
+        ));
+        assert!(!can_stay_open(
+            [2.5, -60.0, -6.5],
+            false,
+            GameMode::Survival,
+            pos
+        ));
+        assert!(can_stay_open(
+            [2.5, -60.0, -6.5],
+            false,
+            GameMode::Creative,
+            pos
+        ));
+        assert!(!can_stay_open(
+            [2.5, -60.0, -7.2],
+            false,
+            GameMode::Creative,
+            pos
+        ));
     }
 
     #[test]

@@ -1,5 +1,8 @@
 //! Terrain queries: surface and ocean-floor heights, density,
 //! substance, carving masks and cache occupancy.
+//!
+//! Why: the comparison tools ask why a block is there, which needs the values
+//! before decoration.
 
 use super::*;
 

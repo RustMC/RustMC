@@ -6,8 +6,8 @@
 //! Done: using a `server.jar` that lies beside the server or downloading it,
 //! checking it, running the data generator in it, and writing the id tables.
 //! A start that was interrupted begins again.
-//! Not done: working without Java on the first start; the data can be copied
-//! from another computer instead.
+//! TODO: working without Java on the first start; the data can be copied from
+//! another computer instead.
 //!
 //! Sources: Mojang's version list
 //! (`piston-meta.mojang.com/mc/game/version_manifest_v2.json`) for the address

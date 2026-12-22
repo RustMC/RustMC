@@ -5,8 +5,8 @@
 //! corners of 4x8x4 cells, a bound over the corners settles most cells as
 //! solid or empty at once, and only cells the surface or a cave runs through
 //! are worked out block by block.
-//! Done: the Overworld before decoration. Not done: structures adapting the
-//! terrain; the extra shapes listed in `surface`.
+//! Done: the Overworld before decoration.
+//! TODO: structures adapting the terrain; the extra shapes listed in `surface`.
 //!
 //! Sources: the official world generation data; behaviour checked against
 //! `crate::vanilla::generator` and worlds made by the official server.
@@ -80,6 +80,11 @@ pub struct Terrain {
 const SHARED_CHUNKS: usize = 4_096;
 
 impl Terrain {
+    /// The sea level the noise settings give.
+    pub fn sea_level(&self) -> i32 {
+        self.fluids.sea_level
+    }
+
     /// Loads the Overworld from a data root for one world seed.
     pub fn load(root: &Path, blocks: Arc<BlockTable>, world_seed: i64) -> Result<Self, String> {
         const SETTINGS: &str = "minecraft:overworld";

@@ -4,7 +4,6 @@
 //! Why: ids and tags belong to the official game data, which may not be in
 //! this repository, so every operator prepares them from their own copy.
 //! Done: both files, from the generator's `data` and `reports` folders.
-//! Not done: nothing known.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
@@ -12,7 +11,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::chunk_adapter::{RegistryTables, SUPPORTED_PROTOCOL, SUPPORTED_VERSION};
-use crate::preview_data;
+use crate::registry_manifest;
 use serde_json::{Value, json};
 
 /// Registries whose entries the server sends while a player joins, in the
@@ -313,15 +312,15 @@ fn state_table(report: &Value) -> Result<(BTreeMap<String, u32>, u32), String> {
 }
 
 /// The block-state and biome id table, as JSON, from `reports/blocks.json`
-/// and a manifest written by [`registry_manifest`].
+/// and a manifest written by [`registry_manifest()`].
 pub fn chunk_table(blocks_report: &Path, manifest: &Path) -> Result<Vec<u8>, Box<dyn Error>> {
     let (states, state_count) = state_table(&read_json(blocks_report)?)?;
-    let manifest = preview_data::load(manifest)?;
+    let manifest = registry_manifest::load(manifest)?;
     let biomes = manifest
         .registries
         .iter()
         .find(|(name, _)| name == "minecraft:worldgen/biome")
-        .ok_or("preview manifest has no biome registry")?
+        .ok_or("registry manifest has no biome registry")?
         .1
         .iter()
         .enumerate()

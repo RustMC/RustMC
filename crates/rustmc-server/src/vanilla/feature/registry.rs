@@ -1,5 +1,8 @@
 //! The loaded feature registry and the per-step feature order derived
 //! from biome feature lists.
+//!
+//! Why: a feature's random numbers depend on its place in this order, so
+//! another order gives another world.
 
 use super::*;
 

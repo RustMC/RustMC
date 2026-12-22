@@ -1,30 +1,41 @@
 //! Edits next to a chunk's edge, on the operator's data.
+//!
+//! Why: light crosses chunk borders, and an edit there is easily lost.
 
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, sync_channel};
 use std::time::Duration;
 
 use super::*;
+use crate::protocol::ids::ProtocolIds;
 use crate::server::connection::Event;
-use crate::server::world::terrain::TerrainPalette;
+use crate::server::world::flat::Flat;
 use crate::server::world::workers::ColumnSource;
 use crate::storage::world_files::WorldFiles;
-use crate::world::Generator;
 
 /// Chunks on each side of the origin.
 const RADIUS: i32 = 2;
 
-fn load(store: &mut ChunkStore, inbox: &Receiver<Event>) {
+/// What came with each chunk for its chests and furnaces.
+type Held = HashMap<(i32, i32), Arc<[Tag]>>;
+
+fn load(store: &mut ChunkStore, inbox: &Receiver<Event>) -> Held {
     let view = (-RADIUS..=RADIUS).flat_map(|z| (-RADIUS..=RADIUS).map(move |x| (x, z)));
     for position in view.clone() {
         store.request(position);
     }
+    let mut held = Held::new();
     for _ in view {
         match inbox.recv_timeout(Duration::from_secs(60)).expect("chunk") {
-            Event::ChunkReady(ready) => store.insert(*ready),
+            Event::ChunkReady(ready) => {
+                let position = (ready.column.x, ready.column.z);
+                held.insert(position, Arc::clone(&ready.block_entities));
+                store.insert(*ready);
+            }
             other => panic!("unexpected {other:?}"),
         }
     }
+    held
 }
 
 #[test]
@@ -36,13 +47,14 @@ fn an_edit_at_the_edge_lights_the_next_chunk_and_outlives_unloading() {
     let source = Arc::new(ColumnSource {
         // Nothing is written here, so only the engine can know of the edit.
         files: WorldFiles::new(&std::env::temp_dir().join("rustmc-store-test-absent")),
-        generator: Generator::new(1),
-        palette: TerrainPalette::resolve(&tables).expect("palette"),
+        flat: Flat::resolve(&tables).expect("flat ground"),
         tables: Arc::clone(&tables),
     });
     let (results, inbox) = sync_channel(64);
     let data = variable("RUSTMC_VANILLA_DATA");
-    let workers = ChunkWorkers::spawn_vanilla(4, &data, 2026, source, results).expect("engine");
+    let ids = ProtocolIds::load(&data).expect("ids");
+    let workers =
+        ChunkWorkers::spawn_vanilla(4, &data, 2026, source, &ids, results).expect("engine");
     let lamp = workers
         .vanilla_blocks()
         .and_then(|blocks| blocks.default_state("minecraft:glowstone"))
@@ -79,10 +91,15 @@ fn an_edit_at_the_edge_lights_the_next_chunk_and_outlives_unloading() {
     assert!(body(&mut store, edge) != edge_before);
 
     let edited = body(&mut store, beside);
-    store.mark_saved(&[(0, 0), (1, 0)]);
+    // What the chests held then has to come back with the blocks.
+    let chest = |chunk| vec![Tag::String(format!("chest in {chunk:?}"))];
+    store.mark_saved(&[(0, 0), (1, 0)], chest);
     store.unload_unviewed(|_| false);
     assert!(store.block(15, 200, 8).is_none(), "unloaded");
-    load(&mut store, &inbox);
+    let held = load(&mut store, &inbox);
+    assert_eq!(held[&(0, 0)][..], chest((0, 0)));
+    assert_eq!(held[&(1, 0)][..], chest((1, 0)));
+    assert!(held[&(0, 1)].is_empty(), "never saved");
     assert_eq!(store.block(15, 200, 8), Some(u32::from(lamp)));
     assert!(
         body(&mut store, beside) == edited,

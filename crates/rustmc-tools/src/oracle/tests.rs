@@ -1,4 +1,6 @@
 //! Unit tests for `oracle`.
+//!
+//! Why: a tool that measures wrongly gives false praise.
 
 use super::*;
 use crate::nbt::compound;
@@ -219,20 +221,35 @@ fn heightmaps_are_relative_to_stored_y_pos() {
     assert_eq!(column.surface_y, 140 - 1);
 }
 
+/// A source with heights and biomes but no answer for single blocks.
+struct Slope;
+
+impl ColumnSource for Slope {
+    fn column_height(&self, x: i64, _z: i64) -> i64 {
+        70 + x / 16
+    }
+    fn column_biome(&self, x: i64, _z: i64) -> String {
+        if x < 128 {
+            "minecraft:plains".to_owned()
+        } else {
+            "minecraft:forest".to_owned()
+        }
+    }
+}
+
 #[test]
 fn compare_report_counts_matches_and_caps_mismatches() {
-    let generator = Generator::new(2026);
     let columns: Vec<VanillaColumn> = [(0i64, 0i64), (256, 0)]
         .into_iter()
         .map(|(x, z)| VanillaColumn {
             x,
             z,
-            surface_y: generator.height(x, z) as i32,
+            surface_y: Slope.column_height(x, z) as i32,
             top_block: None,
-            biome: Some(generator.biome(x, z).identifier().to_string()),
+            biome: Some(Slope.column_biome(x, z)),
         })
         .collect();
-    let report = compare_columns(columns.iter().cloned(), &generator, 5);
+    let report = compare_columns(columns.iter().cloned(), &Slope, 5);
     assert_eq!(report.columns, 2);
     assert_eq!(report.height_matches, 2);
     assert_eq!(report.biome_matches, 2);
@@ -358,8 +375,8 @@ fn substance_report_counts_positions_bands_and_residuals() {
             "minecraft:stone".to_owned(),
         ],
     };
-    // The legacy generator has no 3D answer: nothing is counted.
-    let pending = compare_substance([profile.clone()], &Generator::new(2026), 5);
+    // A source without a 3D answer: nothing is counted.
+    let pending = compare_substance([profile.clone()], &Slope, 5);
     assert_eq!((pending.columns, pending.positions), (1, 0));
     let report = compare_substance([profile], &HalfAir, 5);
     assert_eq!((report.positions, report.matches), (4, 2));
@@ -904,14 +921,9 @@ fn full_coverage_is_complete_and_shortfalls_are_not() {
 #[test]
 fn coverage_line_names_the_scored_source() {
     assert!(
-        Coverage::new(0, 2401, 0, ScoredSource::Preview)
+        Coverage::new(0, 2401, 0, ScoredSource::Save)
             .line()
-            .contains("source=preview-not-vanilla-generator")
-    );
-    assert!(
-        Coverage::new(0, 2401, 0, ScoredSource::Experimental)
-            .line()
-            .contains("source=experimental-not-vanilla-generator")
+            .contains("source=save-only")
     );
     assert_eq!(
         Coverage::new(1, 1, 0, ScoredSource::Vanilla).line(),

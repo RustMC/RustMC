@@ -5,7 +5,7 @@
 //! the game loop only says "load", "save" and "remember".
 //! Done: column load and save grouped by region; the seed and clocks in
 //! `level.dat`. Player files are in `players`.
-//! Not done: other dimensions.
+//! TODO: other dimensions.
 //!
 //! Layout (observed in a 26.3 save, see docs/PROVENANCE.md):
 //! `dimensions/minecraft/overworld/region/r.X.Z.mca` and
@@ -31,6 +31,7 @@ use super::containers::{ContainerData, merge_block_entities, read_block_entities
 use super::furnaces::{FurnaceData, merge_furnace_block_entities, read_furnace_block_entities};
 use super::nbt::{Tag, compound, parse_root, write_root};
 use super::region_file::{REGION_SIDE, compress, read_chunk, replace_atomically, save_chunks};
+use super::signs::merge_signs;
 use crate::chunk_adapter::RegistryTables;
 use crate::net::identity::uuid_text;
 use crate::server::world::column::Column;
@@ -68,6 +69,14 @@ pub struct LevelData {
     pub seed: i64,
     pub world_age: u64,
     pub day_time: u64,
+}
+
+/// A chunk read from the world's files.
+#[derive(Debug)]
+pub struct LoadedChunk {
+    pub column: Column,
+    /// What its chests, furnaces and other such blocks hold, unread.
+    pub block_entities: Vec<Tag>,
 }
 
 /// The files of one world directory.
@@ -119,10 +128,12 @@ impl WorldFiles {
         }
     }
 
-    fn region_path(&self, chunk_x: i32, chunk_z: i32) -> PathBuf {
+    /// The region file of a chunk in the Overworld's `folder`.
+    fn file_in(&self, folder: &str, chunk_x: i32, chunk_z: i32) -> PathBuf {
         let side = REGION_SIDE as i32;
         self.root
-            .join("dimensions/minecraft/overworld/region")
+            .join("dimensions/minecraft/overworld")
+            .join(folder)
             .join(format!(
                 "r.{}.{}.mca",
                 chunk_x.div_euclid(side),
@@ -130,14 +141,22 @@ impl WorldFiles {
             ))
     }
 
-    /// The edit journal's path.
-    pub fn journal_path(&self) -> PathBuf {
-        self.root.join("rustmc").join("journal.bin")
+    fn region_path(&self, chunk_x: i32, chunk_z: i32) -> PathBuf {
+        self.file_in("region", chunk_x, chunk_z)
     }
 
-    /// The container edit journal's path.
-    pub fn container_journal_path(&self) -> PathBuf {
-        self.root.join("rustmc").join("containers.journal")
+    pub(super) fn entity_path(&self, (chunk_x, chunk_z): (i32, i32)) -> PathBuf {
+        self.file_in("entities", chunk_x, chunk_z)
+    }
+
+    /// The world's folder.
+    pub fn folder(&self) -> &Path {
+        &self.root
+    }
+
+    /// Where the journal is kept.
+    pub fn journal_directory(&self) -> PathBuf {
+        self.root.join("rustmc")
     }
 
     pub(super) fn player_path(&self, uuid: &[u8; 16]) -> PathBuf {
@@ -176,13 +195,13 @@ impl WorldFiles {
         }))
     }
 
-    /// The saved column at `(chunk_x, chunk_z)`, if one was saved.
-    pub fn load_column(
+    /// Reads one saved chunk; none if it was never saved.
+    pub fn load_chunk(
         &self,
         chunk_x: i32,
         chunk_z: i32,
         tables: &RegistryTables,
-    ) -> Result<Option<Column>, StorageError> {
+    ) -> Result<Option<LoadedChunk>, StorageError> {
         let path = self.region_path(chunk_x, chunk_z);
         let side = REGION_SIDE as i32;
         let bytes = read_chunk(
@@ -204,9 +223,35 @@ impl WorldFiles {
         if stored != (Some(chunk_x), Some(chunk_z)) {
             return Err(StorageError::Malformed(path, "chunk coordinates"));
         }
-        decode(&tag, tables)
-            .map(Some)
-            .map_err(|error| StorageError::Chunk(path, error))
+        let column = decode(&tag, tables).map_err(|error| StorageError::Chunk(path, error))?;
+        let mut block_entities = match tag {
+            Tag::Compound(mut fields) => match fields.remove("block_entities") {
+                Some(Tag::List(entities)) => entities,
+                _ => Vec::new(),
+            },
+            _ => Vec::new(),
+        };
+        let at = |entity: &Tag, axis| entity.get(axis).and_then(Tag::as_i32);
+        block_entities.retain(|entity| {
+            at(entity, "x")
+                .zip(at(entity, "z"))
+                .is_some_and(|(x, z)| chunk_of_block((x, 0, z)) == (chunk_x, chunk_z))
+        });
+        Ok(Some(LoadedChunk {
+            column,
+            block_entities,
+        }))
+    }
+
+    /// The blocks of a saved chunk, for those who need nothing else of it.
+    pub fn load_column(
+        &self,
+        chunk_x: i32,
+        chunk_z: i32,
+        tables: &RegistryTables,
+    ) -> Result<Option<Column>, StorageError> {
+        let chunk = self.load_chunk(chunk_x, chunk_z, tables)?;
+        Ok(chunk.map(|chunk| chunk.column))
     }
 
     /// Reads chest and barrel block entities saved in chunk `(chunk_x, chunk_z)`.
@@ -290,6 +335,9 @@ impl WorldFiles {
             };
             let mut merged =
                 merge_chunk(self.stored_chunk_tags(&path, column.x, column.z)?, modelled);
+            // Before the containers, which write their own entries anew.
+            column.shown().drop_replaced(&mut merged);
+            merge_signs(&mut merged, column.signs());
             if let Some(ref view) = entities {
                 if view.container_chunks.contains(&(column.x, column.z)) {
                     merge_block_entities(&mut merged, column.x, column.z, view.containers);

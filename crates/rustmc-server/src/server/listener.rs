@@ -2,7 +2,8 @@
 //!
 //! Why: the listener must not let unauthenticated sockets exhaust threads.
 //! Done: a cap on open connections (joined plus logging in), shutdown
-//! polling. Not done: per-IP limits.
+//! polling.
+//! TODO: per-IP limits.
 
 use std::io;
 use std::net::TcpListener;

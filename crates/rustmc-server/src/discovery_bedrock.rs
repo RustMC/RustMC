@@ -1,5 +1,8 @@
 //! Bounded Bedrock unconnected discovery and offline RakNet handshake guard.
 //!
+//! Why: Bedrock players are to join the same world without a plugin or proxy,
+//! and this is the first step of their connection.
+//!
 //! Validates offline discovery pings, RakNet Open Connection Requests (1 and 2),
 //! and version compatibility. Connected frame sets (0x80..=0x8f) and subsequent
 //! game sessions are rejected at this offline boundary.
@@ -8,6 +11,11 @@
 //! `1a169895a900c9fc4841c556e16514182b75faf8`: `BitStream::Write(SystemAddress)`
 //! for address encoding and the `ID_OPEN_CONNECTION_REQUEST_1` handler in
 //! `RakPeer.cpp` for MTU derivation. No Bedrock client has exercised this path.
+//!
+//! TODO: wire this into the server, then add the connected RakNet session, login
+//! and play translation. Until then it is kept as groundwork for native Bedrock
+//! support (Bedrock players joining without a proxy or plugin). Only its
+//! own tests call it.
 
 use std::net::SocketAddr;
 

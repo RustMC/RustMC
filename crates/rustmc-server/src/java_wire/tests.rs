@@ -1,4 +1,6 @@
 //! Unit tests for `java_wire`.
+//!
+//! Why: every packet uses this code, with input that anyone can send.
 
 use super::*;
 
@@ -189,15 +191,6 @@ fn fixed_width_big_endian_readers_decode_values_and_reject_truncation() {
         assert_eq!(read_i64_be(&[0; 8][..len]), Err(WireError::Truncated));
     }
 
-    for value in [0u64, 1, 0x0102_0304_0506_0708, u64::MAX] {
-        let mut buf = value.to_be_bytes().to_vec();
-        buf.push(0xdd);
-        assert_eq!(read_u64_be(&buf), Ok((value, &[0xdd][..])));
-    }
-    for len in 0..8 {
-        assert_eq!(read_u64_be(&[0; 8][..len]), Err(WireError::Truncated));
-    }
-
     for value in [-90.0f32, -0.5, 0.0, 0.25, 180.0, f32::INFINITY] {
         let mut buf = value.to_be_bytes().to_vec();
         buf.push(0xee);
@@ -245,15 +238,7 @@ fn manual_compressed_frame(data_len: u32, payload: &[u8]) -> Vec<u8> {
 }
 
 #[test]
-fn set_compression_and_small_uncompressed_frame_match_pinned_bytes() {
-    // Login Set Compression (0x03) carries a signed VarInt threshold.
-    assert_eq!(encode_set_compression(256), [0x03, 0x03, 0x80, 0x02]);
-    assert_eq!(encode_set_compression(0), [0x02, 0x03, 0x00]);
-    assert_eq!(
-        encode_set_compression(-1),
-        [0x06, 0x03, 0xff, 0xff, 0xff, 0xff, 0x0f]
-    );
-
+fn a_frame_below_the_threshold_matches_pinned_bytes() {
     // Uncompressed packet under threshold=256: Packet Length=4, Data Length=0,
     // Packet ID=0x2a, Body=[9, 9].
     let mut out = Vec::new();
@@ -488,5 +473,26 @@ fn zip_bomb_inflating_past_declared_length_is_rejected_without_overallocation() 
     assert_eq!(
         read_compressed_frame(&wire, 256, 1_048_576),
         Err(WireError::DecompressedSizeMismatch { declared })
+    );
+}
+
+#[test]
+fn nbt_translate_encodes_a_compound_with_one_translate_string() {
+    let mut out = vec![0xaa];
+    put_nbt_translate("multiplayer.disconnect.banned", &mut out).expect("encode");
+    let mut expected = vec![0xaa, 10, 8, 0, 9];
+    expected.extend_from_slice(b"translate");
+    expected.extend_from_slice(&[0, 29]);
+    expected.extend_from_slice(b"multiplayer.disconnect.banned");
+    expected.push(0);
+    assert_eq!(out, expected);
+
+    let mut out = vec![0xaa];
+    let too_long = "x".repeat(70_000);
+    assert!(put_nbt_translate(&too_long, &mut out).is_err());
+    assert_eq!(
+        out,
+        vec![0xaa],
+        "a failed write leaves the buffer unchanged"
     );
 }

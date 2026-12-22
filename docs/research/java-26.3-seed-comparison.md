@@ -1,5 +1,8 @@
 # Java 26.3 fixed-seed comparison worksheet
 
+> **Historical.** The RustMC column below comes from an early terrain that was
+> removed in December 2026, together with its `inspect_preview_seed` example.
+
 Status: **reference observations complete** (30 September 2026). This is a
 research procedure and a record of measured differences, not a vanilla-parity
 claim or a change to the M3/M5 gates. The current RustMC generator is

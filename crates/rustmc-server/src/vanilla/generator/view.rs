@@ -1,5 +1,8 @@
 //! The decoration view of one chunk: block reads and writes, biomes and
 //! heightmaps as feature placement sees them.
+//!
+//! Why: features read and write blocks while they are placed, also across the
+//! chunk's edge.
 
 use super::*;
 
