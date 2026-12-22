@@ -1,6 +1,6 @@
 # Documentation
 
-These pages are also on the [website](https://rustmc.github.io/rustmc.docs.io/).
+These pages are also on the [website](https://rustmc.in/).
 Questions are welcome on [Discord](https://discord.gg/8h6gsAFHTP).
 
 ## Play and run a server

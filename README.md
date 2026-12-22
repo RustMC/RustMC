@@ -8,7 +8,7 @@
 A Minecraft server written from scratch in Rust. Join it with the normal
 Minecraft Java 26.3 client, no mods needed.
 
-**[Website](https://rustmc.github.io/rustmc.docs.io/)** | **[Where it is now](docs/STAGE.md)** | **[Quick start](docs/QUICK_START.md)** | **[Contribute](CONTRIBUTING.md)** | **[Discord](https://discord.gg/8h6gsAFHTP)**
+**[Website](https://rustmc.in/)** | **[Where it is now](docs/STAGE.md)** | **[Quick start](docs/QUICK_START.md)** | **[Contribute](CONTRIBUTING.md)** | **[Discord](https://discord.gg/8h6gsAFHTP)**
 
 > [!WARNING]
 > RustMC is at an early stage. Try it and build on it, but do not use it for a
@@ -72,7 +72,7 @@ mobs and redstone. Without structures and mobs it took 7.2 s.
 | --- | --- |
 | **Run a server** | [Quick start](docs/QUICK_START.md), [settings](docs/SERVER.md), [commands](docs/COMMANDS.md) |
 | **See where it stands** | [Stage](docs/STAGE.md), [benchmarks](docs/BENCHMARKS.md), [changelog](CHANGELOG.md) |
-| **Everything else** | [All pages](docs/README.md), or the [website](https://rustmc.github.io/rustmc.docs.io/) |
+| **Everything else** | [All pages](docs/README.md), or the [website](https://rustmc.in/) |
 
 ## Contributing
 
