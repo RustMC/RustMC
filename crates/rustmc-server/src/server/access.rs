@@ -6,8 +6,7 @@
 //! files so lists carry over without re-entry.
 //! Done: loading, reloading, and atomically writing `whitelist.json` and
 //! `banned-players.json` in vanilla's JSON format; entries match players by
-//! UUID only, as vanilla's lists do; a malformed file or entry is logged and
-//! skipped, as vanilla does; timed bans and their expiry; the 26.3 login
+//! UUID only, as vanilla's lists do; reading and writing the files (`lists`); timed bans and their expiry; the 26.3 login
 //! disconnect components, also as network NBT for a refusal at join;
 //! operator whitelist bypass; sharing between login threads and the game loop.
 //! Bans of addresses are in `ip_bans`.
@@ -31,11 +30,12 @@ use crate::java_wire::{WireError, put_nbt_string_payload};
 use crate::net::identity::{GameProfile, parse_uuid, uuid_text};
 use crate::net::login::AccessCheck;
 use crate::server::log;
-use crate::storage::region_file::replace_atomically;
 
 pub mod ip_bans;
+mod lists;
 
 use ip_bans::IpBanEntry;
+use lists::{load_list, write_list};
 
 /// Vanilla's default whitelist file name.
 pub const DEFAULT_WHITELIST_FILE: &str = "whitelist.json";
@@ -272,7 +272,7 @@ fn put_nbt_compound_body(text: &Text, out: &mut Vec<u8>) -> Result<(), WireError
     Ok(())
 }
 
-/// Why an access-control file could not be saved.
+/// Why an access-control file could not be loaded or saved.
 #[derive(Debug)]
 pub enum AccessError {
     Io(PathBuf, std::io::Error),
@@ -305,8 +305,9 @@ pub struct AccessControl {
 
 impl AccessControl {
     /// Loads the whitelist and the bans of players and addresses. A missing
-    /// file starts empty; an unreadable or malformed one is logged and starts empty, and
-    /// a malformed entry is logged and skipped, as on the official server.
+    /// file starts empty and a malformed entry is skipped. As on the official
+    /// server, a damaged ban list is an error, so that nobody on it gets in, and
+    /// a damaged whitelist is logged and starts empty.
     pub fn load(
         whitelist_path: &Path,
         bans_path: &Path,
@@ -314,18 +315,18 @@ impl AccessControl {
         whitelist_enabled: bool,
         enforce_whitelist: bool,
         op_uuids: impl IntoIterator<Item = [u8; 16]>,
-    ) -> Self {
-        Self {
+    ) -> Result<Self, AccessError> {
+        Ok(Self {
             whitelist_enabled,
             enforce_whitelist,
             whitelist_path: whitelist_path.to_path_buf(),
-            whitelist: load_list(whitelist_path, parse_whitelist_entry),
+            whitelist: load_whitelist(whitelist_path),
             bans_path: bans_path.to_path_buf(),
-            bans: load_list(bans_path, parse_ban_entry),
+            bans: load_list(bans_path, parse_ban_entry)?,
             ip_bans_path: ip_bans_path.to_path_buf(),
-            ip_bans: load_list(ip_bans_path, ip_bans::parse_entry),
+            ip_bans: load_list(ip_bans_path, ip_bans::parse_entry)?,
             op_uuids: op_uuids.into_iter().collect(),
-        }
+        })
     }
 
     /// Whether `profile` may join from `address`, and if not, why. Checked in
@@ -494,7 +495,7 @@ impl SharedAccess {
     pub fn whitelist_reload(&self) {
         let _turn = self.change_lock();
         let path = self.read(|c| c.whitelist_path.clone());
-        let next = load_list(&path, parse_whitelist_entry);
+        let next = load_whitelist(&path);
         self.write(|c| c.whitelist = next);
     }
 
@@ -557,57 +558,22 @@ impl AccessCheck for SharedAccess {
     }
 }
 
-/// Reads a JSON array list file entry by entry; see [`AccessControl::load`].
-fn load_list<T>(path: &Path, parse: fn(&Value) -> Result<T, &'static str>) -> Vec<T> {
-    let text = match std::fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
-        Err(error) => {
-            log::event(
-                "access_list_unreadable",
-                &[("path", &path.display()), ("error", &error)],
-            );
-            return Vec::new();
-        }
-    };
-    if text.trim().is_empty() {
-        return Vec::new();
-    }
-    let entries = match serde_json::from_str::<Value>(&text) {
-        Ok(Value::Array(entries)) => entries,
-        Ok(_) => {
-            log::event(
-                "access_list_malformed",
-                &[("path", &path.display()), ("error", &"not a JSON array")],
-            );
-            return Vec::new();
-        }
-        Err(error) => {
-            log::event(
-                "access_list_malformed",
-                &[("path", &path.display()), ("error", &error)],
-            );
-            return Vec::new();
-        }
-    };
-    entries
-        .iter()
-        .enumerate()
-        .filter_map(|(index, entry)| match parse(entry) {
-            Ok(parsed) => Some(parsed),
-            Err(problem) => {
-                log::event(
-                    "access_entry_skipped",
-                    &[
-                        ("path", &path.display()),
-                        ("index", &index),
-                        ("problem", &problem),
-                    ],
-                );
-                None
-            }
-        })
-        .collect()
+/// The whitelist, or an empty one if the file is damaged: that lets nobody in
+/// who should stay out.
+fn load_whitelist(path: &Path) -> Vec<WhitelistEntry> {
+    load_list(path, parse_whitelist_entry).unwrap_or_else(|error| {
+        log::event(
+            "whitelist_damaged",
+            &[
+                ("error", &error),
+                (
+                    "effect",
+                    &"the whitelist is empty; repair the file and use /whitelist reload",
+                ),
+            ],
+        );
+        Vec::new()
+    })
 }
 
 /// The `uuid` and `name` every list entry needs.
@@ -641,7 +607,7 @@ fn save_whitelist_file(path: &Path, entries: &[WhitelistEntry]) -> Result<(), Ac
         .iter()
         .map(|entry| json!({ "uuid": uuid_text(&entry.uuid), "name": entry.name }))
         .collect();
-    write_list(path, &list)
+    write_list(path, &list, parse_whitelist_entry)
 }
 
 fn save_bans_file(path: &Path, entries: &[BanEntry]) -> Result<(), AccessError> {
@@ -655,13 +621,7 @@ fn save_bans_file(path: &Path, entries: &[BanEntry]) -> Result<(), AccessError> 
             Value::Object(obj)
         })
         .collect();
-    write_list(path, &list)
-}
-
-fn write_list(path: &Path, list: &[Value]) -> Result<(), AccessError> {
-    let text = serde_json::to_string_pretty(list)
-        .map_err(|e| AccessError::Malformed(path.to_path_buf(), e.to_string()))?;
-    replace_atomically(path, &[text.as_bytes()]).map_err(|e| AccessError::Io(path.to_path_buf(), e))
+    write_list(path, &list, parse_ban_entry)
 }
 
 /// Reads vanilla's `yyyy-MM-dd HH:mm:ss Z` (such as `2026-12-17 21:28:07 +0530`).

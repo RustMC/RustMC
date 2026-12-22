@@ -23,14 +23,17 @@ fn temp_dir(tag: &str) -> PathBuf {
 }
 
 fn shared(dir: &Path, whitelist_on: bool, ops: &[[u8; 16]]) -> SharedAccess {
-    SharedAccess::new(AccessControl::load(
-        &dir.join("whitelist.json"),
-        &dir.join("banned-players.json"),
-        &dir.join("banned-ips.json"),
-        whitelist_on,
-        false,
-        ops.iter().copied(),
-    ))
+    SharedAccess::new(
+        AccessControl::load(
+            &dir.join("whitelist.json"),
+            &dir.join("banned-players.json"),
+            &dir.join("banned-ips.json"),
+            whitelist_on,
+            false,
+            ops.iter().copied(),
+        )
+        .expect("lists"),
+    )
 }
 
 fn read_json(path: &Path) -> Value {
@@ -82,7 +85,7 @@ fn uuids_need_valid_hex_and_refuse_signs_and_non_ascii() {
 }
 
 #[test]
-fn malformed_files_start_empty_and_bad_entries_are_skipped() {
+fn a_damaged_whitelist_starts_empty_and_bad_entries_are_skipped() {
     let dir = temp_dir("skip");
     let good = offline_uuid("Good");
     std::fs::write(dir.join("whitelist.json"), "{ not json").expect("write");
@@ -94,7 +97,6 @@ fn malformed_files_start_empty_and_bad_entries_are_skipped() {
               {{"uuid":"+000000000000000000000000000000f","name":"Signed"}},
               {{"name":"NoUuid"}},
               {{"uuid":"{}"}},
-              42,
               {{"uuid":"{}","name":"Good","created":"0000-00-00 00:00:00 +0000",
                 "expires":"99999999-01-01 00:00:00 +0000"}}
             ]"#,
@@ -119,6 +121,28 @@ fn malformed_files_start_empty_and_bad_entries_are_skipped() {
             .read(|c| c.check(&GameProfile::offline("Good"), HOME))
             .is_some()
     );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_damaged_ban_list_stops_the_start_and_stays_as_it_is() {
+    let dir = temp_dir("damaged");
+    for name in ["banned-players.json", "banned-ips.json"] {
+        let path = dir.join(name);
+        std::fs::write(&path, "[{} {}]").expect("write");
+        let error = AccessControl::load(
+            &dir.join("whitelist.json"),
+            &dir.join("banned-players.json"),
+            &dir.join("banned-ips.json"),
+            false,
+            false,
+            [],
+        )
+        .expect_err("damaged");
+        assert!(error.to_string().contains(name), "{error}");
+        assert_eq!(std::fs::read(&path).expect("file"), b"[{} {}]");
+        std::fs::remove_file(&path).expect("remove");
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -333,14 +357,17 @@ fn changes_made_at_the_same_time_are_all_kept() {
     let dir = std::env::temp_dir().join(format!("rustmc-access-turns-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("dir");
     let (whitelist, bans) = (dir.join("whitelist.json"), dir.join("banned-players.json"));
-    let shared = SharedAccess::new(AccessControl::load(
-        &whitelist,
-        &bans,
-        &dir.join("banned-ips.json"),
-        false,
-        false,
-        [],
-    ));
+    let shared = SharedAccess::new(
+        AccessControl::load(
+            &whitelist,
+            &bans,
+            &dir.join("banned-ips.json"),
+            false,
+            false,
+            [],
+        )
+        .expect("lists"),
+    );
     let writers: Vec<_> = (0..4u8)
         .map(|writer| {
             let shared = shared.clone();
@@ -365,7 +392,8 @@ fn changes_made_at_the_same_time_are_all_kept() {
         false,
         false,
         [],
-    );
+    )
+    .expect("lists");
     assert_eq!(saved.whitelist_names().len(), 32);
     assert_eq!(saved.active_bans().len(), 32);
     let _ = std::fs::remove_dir_all(&dir);

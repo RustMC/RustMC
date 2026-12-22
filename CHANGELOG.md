@@ -4,6 +4,7 @@
 
 - A new world starts players on land, at the place the official server chooses for the same seed, and no longer in the middle of an ocean. The place is saved with the world. Worlds from 0.3.0 and earlier keep theirs, and a world of the official server uses its own.
 - New players, and players who died, appear spread over the 21 by 21 blocks around it, as on the official server, instead of all on one block. Compasses point at it.
+- A damaged ban list, for example after a slip while editing it, stops the start with a message that names the file, as on the official server. Before, everybody on it could join again. Entries that cannot be read, and a damaged whitelist, are kept in a file ending in `.damaged` before the next change replaces them.
 - A [guide](docs/HOSTING.md) shows how to run a server as a service, update it, back it up, keep it safe, and what it stores about players.
 - IP bans: `/ban-ip`, `/pardon-ip` and `/banlist ips`, saved in `banned-ips.json` in the official format, so a list from an official server can be used. Everybody who plays from a banned address is disconnected at once.
 - The end of a timed ban is shown to the banned player in the way the official server writes it.

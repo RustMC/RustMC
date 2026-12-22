@@ -25,8 +25,8 @@ and raw login probes:
   `server.properties`.
 - **Behaviour taken from vanilla's design, not yet compared live.** Entries
   match players by UUID only; `/whitelist on|off` writes `white-list` back to
-  `server.properties`; a malformed file or entry is logged and skipped
-  (unreadable `created` means now, unreadable `expires` means permanent, a
+  `server.properties`; an entry has
+  fallbacks (unreadable `created` means now, unreadable `expires` means permanent, a
   missing `source` is `(Unknown)`); a timed ban adds
   `multiplayer.disconnect.banned.expiration` with the end date
   (`yyyy-MM-dd HH:mm:ss z`); an unknown player name is
@@ -72,3 +72,20 @@ Not the same:
   official server lists it, although it can match nobody.
 - `banlist` shows bans in the order they were made; the official order varies.
 - Other operators are not told about commands, for no command yet.
+
+## Damaged files (23 December 2026)
+
+The official 26.3 server was started once with each of these files:
+
+| File | Damage | Official server |
+| --- | --- | --- |
+| `banned-players.json`, `banned-ips.json` | a missing comma | does not start |
+| `banned-players.json` | `{}`, or a number between the entries | does not start |
+| `banned-players.json`, `banned-ips.json` | an entry without `uuid` or `ip`, or with an impossible one | starts without it, and the entry is lost from the file |
+| `banned-players.json` | empty | starts with no bans |
+| `whitelist.json` | a missing comma | starts with an empty whitelist |
+
+RustMC does the same, with one difference: before a change replaces a file with
+something in it that could not be read, the file is copied to
+`<name>.damaged`, then `<name>.damaged-2` and so on. If that fails, the list is not
+changed.

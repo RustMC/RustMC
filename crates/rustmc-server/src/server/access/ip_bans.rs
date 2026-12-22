@@ -13,7 +13,7 @@ use std::net::{IpAddr, Ipv6Addr};
 use jiff::Timestamp;
 use serde_json::{Map, Value};
 
-use super::{AccessControl, AccessError, SharedAccess, Terms, write_list};
+use super::{AccessControl, AccessError, SharedAccess, Terms, lists::write_list};
 
 /// Vanilla's default address-ban file name.
 pub const DEFAULT_BANNED_IPS_FILE: &str = "banned-ips.json";
@@ -61,7 +61,7 @@ fn save(path: &std::path::Path, entries: &[IpBanEntry]) -> Result<(), AccessErro
             Value::Object(object)
         })
         .collect();
-    write_list(path, &list)
+    write_list(path, &list, parse_entry)
 }
 
 impl AccessControl {
