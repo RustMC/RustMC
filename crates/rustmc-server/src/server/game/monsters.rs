@@ -14,7 +14,8 @@
 //! (`24..48` blocks) & Peaceful despawning;
 //! player melee attacks with knockback, hurt frames, death animation, vanilla
 //! loot, and `5 XP` orb drops.
-//! TODO: charged creepers (lightning), spider jockeys, baby zombies, mob
+//! Kept in the world's entity files (`entity_files`).
+//! TODO: monsters that vanish when players are far away; charged creepers (lightning), spider jockeys, baby zombies, mob
 //! pathfinding around walls (uses direct steering + ledge jump / wall climb),
 //! and cave block-light spawning during daytime.
 //!
@@ -25,9 +26,11 @@
 //! (`docs/PROVENANCE.md`); minecraft.wiki `Zombie`, `Skeleton`, `Spider`, `Creeper`.
 
 mod packets;
+mod persist;
 mod projectiles;
 mod species;
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use packets::{
@@ -44,6 +47,7 @@ use super::animals::{
     is_passable_block, weapon_damage,
 };
 use super::combat::{Difficulty, damage_after_armor};
+use super::entity_files::{ChunkPos, Kept};
 use super::explosion::blast::Blast;
 use super::health::{Cause, takes_damage};
 use crate::chunk_adapter::StateKind;
@@ -56,6 +60,7 @@ use crate::server::connection::{ConnectionId, Outgoing};
 use crate::server::join::GameMode;
 use crate::server::world::column::MAX_Y;
 use crate::server::world::view::chunk_of;
+use crate::storage::mobs::SavedMob;
 
 /// Players closer than this are told of an explosion.
 const EXPLOSION_SEEN_WITHIN: f64 = 64.0;
@@ -92,50 +97,65 @@ impl Game {
             return None;
         }
         self.monster_types.get(kind)?;
-        let entity_id = self.next_entity_id;
-        self.next_entity_id = self.next_entity_id.wrapping_add(1).max(1);
         let mut uuid = [0u8; 16];
         random_bytes(&mut uuid).ok()?;
         let yaw = (self.random.next_double() * 360.0 - 180.0) as f32;
-        let idle_ticks = 20 + self.random.next_int() % 60;
-        let ambient_ticks = 160 + self.random.next_int() % 180;
-        self.monsters.insert(
+        let name = kind.entity_id_name();
+        let mob = SavedMob::new(name, uuid, position, yaw, kind.max_health());
+        let entity_id = self.add_monster(kind, mob, None)?;
+        self.entity_work
+            .note(entity_id, chunk_of(position[0], position[2]));
+        Some(entity_id)
+    }
+
+    /// Puts a monster into the world, new or as it was saved. There are none
+    /// on Peaceful.
+    pub(super) fn add_monster(
+        &mut self,
+        kind: MonsterKind,
+        mob: SavedMob,
+        saved_in: Option<ChunkPos>,
+    ) -> Option<i32> {
+        if self.difficulty == Difficulty::Peaceful {
+            return None;
+        }
+        let entity_id = self.take_entity_id();
+        let monster = Monster {
+            kind,
             entity_id,
-            Monster {
-                kind,
-                entity_id,
-                uuid,
-                position,
-                velocity: [0.0; 3],
-                yaw,
-                pitch: 0.0,
-                on_ground: false,
-                health: kind.max_health(),
-                hurt_ticks: 0,
-                attack_cooldown: 10,
-                dying_ticks: None,
-                on_fire: false,
-                fire_changed: false,
-                fire_damage_ticks: 0,
-                swelling: false,
-                swell_changed: false,
-                fuse_ticks: 0,
-                provoked_ticks: 0,
-                wander_target: None,
-                idle_ticks,
-                ambient_ticks,
-                moved: true,
-                meta_dirty: false,
-            },
-        );
+            uuid: mob.placed.uuid,
+            position: mob.placed.position,
+            velocity: mob.placed.velocity,
+            yaw: mob.yaw,
+            pitch: mob.pitch,
+            on_ground: mob.placed.on_ground,
+            health: mob.health,
+            hurt_ticks: 0,
+            attack_cooldown: 10,
+            dying_ticks: None,
+            on_fire: false,
+            fire_changed: false,
+            fire_damage_ticks: 0,
+            swelling: false,
+            swell_changed: false,
+            fuse_ticks: 0,
+            provoked_ticks: 0,
+            wander_target: None,
+            idle_ticks: 20 + self.random.next_int() % 60,
+            ambient_ticks: 160 + self.random.next_int() % 180,
+            moved: true,
+            meta_dirty: false,
+            other: mob.other,
+            saved_in,
+        };
+        self.monsters.insert(entity_id, monster);
         Some(entity_id)
     }
 
     /// Removes every hostile monster immediately (used when switching to Peaceful).
     pub(super) fn despawn_all_monsters(&mut self) {
-        let ids: Vec<i32> = self.monsters.keys().copied().collect();
-        self.monsters.clear();
-        for eid in ids {
+        for (eid, mut monster) in std::mem::take(&mut self.monsters) {
+            self.entity_work.note_gone(eid, &mut monster);
             self.remove_monster_for_viewers(eid);
         }
     }
@@ -207,6 +227,11 @@ impl Game {
             mob.swelling = false;
         }
         let hurt_yaw = (from[0] - pos[0]).atan2(pos[2] - from[2]).to_degrees() as f32;
+        if killed {
+            self.entity_work.note_gone(entity_id, mob);
+        } else {
+            self.entity_work.note(entity_id, mob.chunk());
+        }
         self.broadcast_monster_damage(entity_id, attacker_eid, hurt_yaw);
         if killed {
             self.play_monster_sound(pos, kind.death_sound(), 1.0, 1.0);
@@ -263,10 +288,17 @@ impl Game {
         let mut explosions: Vec<(i32, [f64; 3])> = Vec::new();
         let mut sounds: Vec<([f64; 3], &'static str, f32)> = Vec::new();
 
+        let mut watched = BTreeMap::new();
         for eid in ids {
             let Some(mut mob) = self.monsters.remove(&eid) else {
                 continue;
             };
+            let chunk = mob.chunk();
+            if !self.is_watched(chunk, &mut watched) {
+                self.monsters.insert(eid, mob);
+                continue;
+            }
+            self.entity_work.note_age(chunk);
             if let Some(left) = mob.dying_ticks {
                 if left <= 1 {
                     to_remove.push(eid);
@@ -309,6 +341,7 @@ impl Game {
                             mob.dying_ticks = Some(DEATH_REMOVE_TICKS);
                             sounds.push((mob.position, mob.kind.death_sound(), 1.0));
                             self.broadcast_monster_event(eid, ENTITY_EVENT_DEATH);
+                            self.entity_work.note_gone(eid, &mut mob);
                             self.monsters.insert(eid, mob);
                             continue;
                         }
@@ -392,6 +425,7 @@ impl Game {
                         if mob.swelling {
                             mob.fuse_ticks += 1;
                             if mob.fuse_ticks >= CREEPER_FUSE_TICKS {
+                                self.entity_work.note_gone(eid, &mut mob);
                                 explosions.push((eid, mob.position));
                                 continue; // creeper consumed by explosion
                             }
@@ -434,7 +468,15 @@ impl Game {
                 }
             }
 
+            let before = mob.position;
             self.step_monster_physics(&mut mob, desired_vel);
+            let next = mob.chunk();
+            if !self.store.is_loaded(next) {
+                // It waits at the edge until there is ground to step on.
+                mob.position = before;
+            } else if next != chunk {
+                self.entity_work.note_crossing(eid, chunk, next);
+            }
             self.monsters.insert(eid, mob);
         }
 

@@ -11,7 +11,11 @@
 //! and sound names from Official Java 26.3 `registries.json`; bounds and food
 //! rules from minecraft.wiki `Cow`, `Pig`, `Sheep`, `Chicken`.
 
+use std::collections::BTreeMap;
+
 use crate::server::ProtocolIds;
+use crate::server::game::entity_files::ChunkPos;
+use crate::storage::nbt::Tag;
 
 /// Supported passive animal species.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -234,6 +238,10 @@ pub(in crate::server::game) struct Animal {
     pub moved: bool,
     pub meta_dirty: bool,
     pub grew_up: bool,
+    /// The tags it was read with; RustMC's own values replace theirs.
+    pub other: BTreeMap<String, Tag>,
+    /// The chunk whose entity file has it.
+    pub saved_in: Option<ChunkPos>,
 }
 
 impl Animal {
@@ -308,6 +316,8 @@ impl Animal {
             moved: false,
             meta_dirty: false,
             grew_up: false,
+            other: BTreeMap::new(),
+            saved_in: None,
         }
     }
 }

@@ -28,7 +28,6 @@ use crate::net::framing::Packet;
 use crate::protocol::ids::ProtocolIds;
 use crate::server::connection::Event;
 use crate::server::log;
-use crate::storage::entities::is_item;
 use crate::storage::nbt::Tag;
 #[cfg(test)]
 use crate::storage::world_files::StorageError;
@@ -50,9 +49,9 @@ pub struct ColumnSource {
 }
 
 impl ColumnSource {
-    /// The saved items on the ground of a chunk. If they cannot be read, the
+    /// The saved entities of a chunk. If they cannot be read, the
     /// chunk is served without them.
-    fn ground_items(&self, x: i32, z: i32) -> Vec<Tag> {
+    fn saved_entities(&self, x: i32, z: i32) -> Vec<Tag> {
         let entities = self.files.load_entities((x, z)).unwrap_or_else(|error| {
             log::event(
                 "entities_load_failed",
@@ -60,9 +59,7 @@ impl ColumnSource {
             );
             None
         });
-        let mut entities = entities.unwrap_or_default();
-        entities.retain(is_item);
-        entities
+        entities.unwrap_or_default()
     }
 }
 
@@ -176,7 +173,7 @@ impl ChunkWorkers {
                 })),
                 damaged: finished.damaged,
                 saved: finished.saved,
-                items: entities.ground_items(made.x, made.z),
+                entities: entities.saved_entities(made.x, made.z),
             };
             // Fails only while the server shuts down.
             let _ = results.send(Event::ChunkReady(Box::new(ready)));
@@ -277,7 +274,7 @@ fn work(queue: &Mutex<Receiver<(i32, i32)>>, source: &ColumnSource, results: &Sy
             packet,
             damaged,
             saved,
-            items: source.ground_items(x, z),
+            entities: source.saved_entities(x, z),
         };
         if results.send(Event::ChunkReady(Box::new(ready))).is_err() {
             return;

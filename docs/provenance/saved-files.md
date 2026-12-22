@@ -70,3 +70,24 @@ stopped with `kill -9` and started again, were read by the official server with
 the right items and counts. A named item that never despawns and a cow, saved by
 the official server, were in the file with all their tags after RustMC had
 loaded the chunk, shown the item to a player and saved.
+
+## Animals and monsters (22 December 2026)
+
+Cows, a pig, a sheep, a chicken, a zombie, a skeleton, a spider and a creeper were
+summoned on the official 26.3 server, and their entity file was read.
+
+- All have `id`, `UUID`, `Pos`, `Motion`, `OnGround`, `Rotation` (two floats: yaw
+  and pitch) and `Health` (a float), next to tags such as `Air`, `Fire`,
+  `attributes`, `Brain` and `PersistenceRequired`.
+- Animals have `Age` (an int, negative while young) and `InLove`; sheep `Color` and
+  `Sheared` (bytes); chickens `EggLayTime` (an int); cows, pigs and chickens a
+  `variant` and a `sound_variant`.
+- A skeleton has its bow in `equipment`, under `mainhand`. A creeper has `Fuse`,
+  `ExplosionRadius`, `powered` and `ignited`, and a zombie `IsBaby`.
+
+The file, with a villager and a cow without a will of its own (`NoAI`) in it as
+well, was then opened with RustMC. A client saw the eight kinds; the server was
+killed, started again and stopped. The official server loaded what RustMC had
+written: all eleven were there, with the name of the cow, the color of the sheep
+and the bow of the skeleton. RustMC leaves the villager and the `NoAI` cow in the
+file as they are and does not show them.

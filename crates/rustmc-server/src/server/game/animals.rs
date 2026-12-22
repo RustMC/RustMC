@@ -12,10 +12,10 @@
 //! cow bucket milking; sheep shearing, 16-color dyeing, and grass grazing wool
 //! regrowth; chicken periodic egg laying; `serverbound::ATTACK` damage,
 //! knockback, panic, death animation, and vanilla adult-only loot drops;
-//! natural passive spawning; spawn eggs & `/summon`; atomic `<world_dir>/animals.json`
-//! save/load across restarts.
+//! natural passive spawning; spawn eggs & `/summon`; kept in the world's entity
+//! files (`entity_files`). Only animals somebody sees move.
 //! TODO: pig saddling/carrot-on-a-stick riding, fire-cooked meat drops, looting
-//! enchantments, and vanilla region entity NBT export.
+//! enchantments.
 //!
 //! Sources: entity type IDs (`cow=30`, `pig=101`, `sheep=114`, `chicken=26`),
 //! `Set Entity Data` metadata bytes (health, `is_baby` index 16, sheep wool
@@ -30,6 +30,7 @@ mod persist;
 mod physics;
 mod species;
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use packets::{
@@ -42,6 +43,7 @@ pub(super) use species::{Animal, AnimalTypeIds};
 pub use species::{AnimalKind, dye_color_of, weapon_damage, wool_item_of};
 
 use super::Game;
+use super::entity_files::{ChunkPos, Kept};
 use super::explosion::blast::Blast;
 use crate::chunk_adapter::StateKind;
 use crate::item::ItemStack;
@@ -51,8 +53,8 @@ use crate::net::crypto::random_bytes;
 use crate::net::framing::Packet;
 use crate::server::connection::{ConnectionId, Outgoing};
 use crate::server::join::GameMode;
-use crate::server::log;
 use crate::server::world::view::chunk_of;
+use crate::storage::mobs::SavedMob;
 use crate::world::inventory::OFF_HAND_SLOT;
 
 /// Growth duration of a newly bred baby animal in ticks (20 minutes).
@@ -107,71 +109,6 @@ const NATURAL_ANIMAL_CAP: usize = 20;
 const NATURAL_SPAWN_INTERVAL: u64 = 200;
 
 impl Game {
-    /// Loads saved passive animals from `<world_dir>/animals.json` on startup.
-    pub(super) fn load_saved_animals(&mut self) {
-        let saved = match persist::load_animals(&self.config.world_dir) {
-            Ok(list) => list,
-            Err(error) => {
-                log::event("animals_load_failed", &[("error", &error)]);
-                return;
-            }
-        };
-        for s in saved {
-            if self.animal_types.get(s.kind).is_none() {
-                continue;
-            }
-            let entity_id = self.next_entity_id;
-            self.next_entity_id = self.next_entity_id.wrapping_add(1).max(1);
-            let idle_ticks = 20 + self.random.next_int() % 60;
-            let ambient_ticks = 160 + self.random.next_int() % 160;
-            let graze_ticks = GRAZE_MIN_TICKS + self.random.next_int() % GRAZE_RANGE_TICKS;
-            let egg_ticks = EGG_LAY_MIN_TICKS + self.random.next_int() % EGG_LAY_RANGE_TICKS;
-            self.animals.insert(
-                entity_id,
-                Animal {
-                    kind: s.kind,
-                    entity_id,
-                    uuid: s.uuid,
-                    position: s.position,
-                    velocity: [0.0; 3],
-                    yaw: s.yaw,
-                    pitch: s.pitch,
-                    on_ground: false,
-                    health: s.health,
-                    age: s.age,
-                    in_love_ticks: 0,
-                    breed_cooldown: s.breed_cooldown,
-                    mate_ticks: 0,
-                    hurt_ticks: 0,
-                    panic_ticks: 0,
-                    panic_dir: [1.0, 0.0],
-                    dying_ticks: None,
-                    wander_target: None,
-                    idle_ticks,
-                    ambient_ticks,
-                    wool_color: s.wool_color,
-                    sheared: s.sheared,
-                    graze_ticks,
-                    egg_ticks,
-                    moved: true,
-                    meta_dirty: false,
-                    grew_up: false,
-                },
-            );
-        }
-    }
-
-    /// Saves living passive animals to `<world_dir>/animals.json`.
-    pub(super) fn save_animals(&self) -> bool {
-        match persist::save_animals(&self.config.world_dir, self.animals.values()) {
-            Ok(()) => true,
-            Err(error) => {
-                log::event("save_failed", &[("what", &"animals"), ("error", &error)]);
-                false
-            }
-        }
-    }
-
     /// Spawns a passive animal at `position`. Returns the new entity ID, or
     /// `None` if that species is not in the loaded entity-type registry.
     pub(super) fn spawn_animal(
@@ -182,15 +119,9 @@ impl Game {
         wool_color: Option<u8>,
     ) -> Option<i32> {
         self.animal_types.get(kind)?;
-        let entity_id = self.next_entity_id;
-        self.next_entity_id = self.next_entity_id.wrapping_add(1).max(1);
         let mut uuid = [0u8; 16];
         random_bytes(&mut uuid).ok()?;
         let yaw = (self.random.next_double() * 360.0 - 180.0) as f32;
-        let idle_ticks = 20 + self.random.next_int() % 60;
-        let ambient_ticks = 160 + self.random.next_int() % 160;
-        let graze_ticks = GRAZE_MIN_TICKS + self.random.next_int() % GRAZE_RANGE_TICKS;
-        let egg_ticks = EGG_LAY_MIN_TICKS + self.random.next_int() % EGG_LAY_RANGE_TICKS;
         let color = wool_color.unwrap_or_else(|| {
             if kind == AnimalKind::Sheep {
                 self.natural_sheep_color()
@@ -198,39 +129,59 @@ impl Game {
                 0
             }
         });
-        self.animals.insert(
-            entity_id,
-            Animal {
-                kind,
-                entity_id,
-                uuid,
-                position,
-                velocity: [0.0; 3],
-                yaw,
-                pitch: 0.0,
-                on_ground: false,
-                health: kind.max_health(),
-                age: if baby { BABY_AGE_TICKS } else { 0 },
-                in_love_ticks: 0,
-                breed_cooldown: 0,
-                mate_ticks: 0,
-                hurt_ticks: 0,
-                panic_ticks: 0,
-                panic_dir: [1.0, 0.0],
-                dying_ticks: None,
-                wander_target: None,
-                idle_ticks,
-                ambient_ticks,
-                wool_color: color,
-                sheared: false,
-                graze_ticks,
-                egg_ticks,
-                moved: true,
-                meta_dirty: false,
-                grew_up: false,
-            },
-        );
+        let name = kind.entity_id_name();
+        let mob = SavedMob::new(name, uuid, position, yaw, kind.max_health());
+        let entity_id = self.add_animal(kind, mob, None);
+        if let Some(animal) = self.animals.get_mut(&entity_id) {
+            animal.age = if baby { BABY_AGE_TICKS } else { 0 };
+            animal.wool_color = color;
+            self.entity_work.note(entity_id, animal.chunk());
+        }
         Some(entity_id)
+    }
+
+    /// Puts an animal into the world, new or as it was saved.
+    pub(super) fn add_animal(
+        &mut self,
+        kind: AnimalKind,
+        mob: SavedMob,
+        saved_in: Option<ChunkPos>,
+    ) -> i32 {
+        let entity_id = self.take_entity_id();
+        let mut animal = Animal {
+            kind,
+            entity_id,
+            uuid: mob.placed.uuid,
+            position: mob.placed.position,
+            velocity: mob.placed.velocity,
+            yaw: mob.yaw,
+            pitch: mob.pitch,
+            on_ground: mob.placed.on_ground,
+            health: mob.health,
+            age: 0,
+            in_love_ticks: 0,
+            breed_cooldown: 0,
+            mate_ticks: 0,
+            hurt_ticks: 0,
+            panic_ticks: 0,
+            panic_dir: [1.0, 0.0],
+            dying_ticks: None,
+            wander_target: None,
+            idle_ticks: 20 + self.random.next_int() % 60,
+            ambient_ticks: 160 + self.random.next_int() % 160,
+            wool_color: 0,
+            sheared: false,
+            graze_ticks: GRAZE_MIN_TICKS + self.random.next_int() % GRAZE_RANGE_TICKS,
+            egg_ticks: EGG_LAY_MIN_TICKS + self.random.next_int() % EGG_LAY_RANGE_TICKS,
+            moved: true,
+            meta_dirty: false,
+            grew_up: false,
+            other: Default::default(),
+            saved_in,
+        };
+        animal.read_tags(mob.other);
+        self.animals.insert(entity_id, animal);
+        entity_id
     }
 
     fn natural_sheep_color(&mut self) -> u8 {
@@ -340,6 +291,9 @@ impl Game {
                 self.consume_player_slot(id, slot);
             }
         }
+        if let Some(animal) = self.animals.get(&packet.entity_id) {
+            self.entity_work.note(packet.entity_id, animal.chunk());
+        }
         Ok(())
     }
 
@@ -427,6 +381,11 @@ impl Game {
             animal.mate_ticks = 0;
         }
         let hurt_yaw = (-dx).atan2(dz).to_degrees() as f32;
+        if killed {
+            self.entity_work.note_gone(entity_id, animal);
+        } else {
+            self.entity_work.note(entity_id, animal.chunk());
+        }
 
         self.broadcast_animal_damage(entity_id, attacker_eid, hurt_yaw);
         if killed {
@@ -495,10 +454,17 @@ impl Game {
         let mut eggs: Vec<[f64; 3]> = Vec::new();
         let mut grazes: Vec<(i32, i32, i32, i32)> = Vec::new();
 
+        let mut watched = BTreeMap::new();
         for eid in ids {
             let Some(mut animal) = self.animals.remove(&eid) else {
                 continue;
             };
+            let chunk = animal.chunk();
+            if !self.is_watched(chunk, &mut watched) {
+                self.animals.insert(eid, animal);
+                continue;
+            }
+            self.entity_work.note_age(chunk);
             if let Some(left) = animal.dying_ticks {
                 if left <= 1 {
                     to_remove.push(eid);
@@ -636,7 +602,15 @@ impl Game {
                 }
             }
 
+            let before = animal.position;
             self.step_animal_physics(&mut animal, desired_vel);
+            let next = animal.chunk();
+            if !self.store.is_loaded(next) {
+                // It waits at the edge until there is ground to step on.
+                animal.position = before;
+            } else if next != chunk {
+                self.entity_work.note_crossing(eid, chunk, next);
+            }
             self.animals.insert(eid, animal);
         }
 

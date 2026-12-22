@@ -141,6 +141,11 @@ impl WorldFiles {
         self.file_in("entities", chunk_x, chunk_z)
     }
 
+    /// The world's folder.
+    pub fn folder(&self) -> &Path {
+        &self.root
+    }
+
     /// Where the journal is kept.
     pub fn journal_directory(&self) -> PathBuf {
         self.root.join("rustmc")

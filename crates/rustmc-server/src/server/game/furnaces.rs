@@ -315,7 +315,7 @@ impl Game {
                 }
                 Ok(false)
             }
-            Edit::Block(_) | Edit::Player { .. } | Edit::Item { .. } => Ok(false),
+            Edit::Block(_) | Edit::Player { .. } | Edit::Entity { .. } => Ok(false),
         }
     }
 

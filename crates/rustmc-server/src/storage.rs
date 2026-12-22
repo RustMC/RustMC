@@ -11,6 +11,7 @@ pub mod entities;
 pub mod furnaces;
 pub mod items;
 pub mod journal;
+pub mod mobs;
 pub mod nbt;
 pub mod players;
 pub mod region;

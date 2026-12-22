@@ -36,8 +36,8 @@ pub struct ReadyChunk {
     pub damaged: bool,
     /// Read from the world's files, so it may hold block entities.
     pub saved: bool,
-    /// Its saved items on the ground, as entities.
-    pub items: Vec<Tag>,
+    /// Its saved entities: items on the ground, animals, monsters and others.
+    pub entities: Vec<Tag>,
 }
 
 struct Stored {

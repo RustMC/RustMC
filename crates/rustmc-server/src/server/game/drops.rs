@@ -26,6 +26,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use super::Game;
+use super::entity_files::{ChunkPos, Kept};
 use crate::chunk_adapter::StateKind;
 use crate::item::ItemStack;
 use crate::java_packets::play::clientbound;
@@ -42,11 +43,10 @@ use crate::server::connection::{ConnectionId, Outgoing};
 use crate::server::join::GameMode;
 use crate::server::world::view::chunk_of;
 use crate::storage::entities::GroundItem;
+use crate::storage::nbt::Tag;
 
 /// A tool's item name and enchantment levels.
 pub(super) type Tool = (String, BTreeMap<String, u8>);
-
-pub(super) mod persist;
 
 /// The registry name of the item entity type.
 pub const ITEM_ENTITY_TYPE: &str = "minecraft:item";
@@ -123,7 +123,27 @@ pub struct Dropped {
     resting: bool,
     moved: bool,
     /// The chunk whose entity file has it.
-    saved_in: Option<(i32, i32)>,
+    saved_in: Option<ChunkPos>,
+}
+
+impl Kept for Dropped {
+    fn uuid(&self) -> [u8; 16] {
+        self.item.uuid
+    }
+
+    fn position(&self) -> [f64; 3] {
+        self.item.position
+    }
+
+    fn saved_in(&mut self) -> &mut Option<ChunkPos> {
+        &mut self.saved_in
+    }
+
+    fn tag(&self) -> Option<Tag> {
+        let mut item = self.item.clone();
+        item.on_ground = self.resting;
+        Some(item.tag())
+    }
 }
 
 impl Dropped {
@@ -192,6 +212,20 @@ fn parse_state(key: &str) -> (String, BTreeMap<String, String>) {
 }
 
 impl Game {
+    /// Puts an item from a file or the journal into the world.
+    pub(super) fn add_saved_item(&mut self, item: GroundItem, saved_in: Option<ChunkPos>) {
+        let still = |axis: usize| item.velocity[axis].abs() < RESTING_SPEED;
+        let entity_id = self.take_entity_id();
+        let item = Dropped {
+            entity_id,
+            resting: item.on_ground && still(0) && still(2),
+            item,
+            moved: false,
+            saved_in,
+        };
+        self.drops.insert(entity_id, item);
+    }
+
     /// Rolls the loot of a block a player broke and drops it.
     pub(super) fn drop_block_loot(
         &mut self,
@@ -329,7 +363,7 @@ impl Game {
         self.add_item(stack, position, velocity, THROWN_PICKUP_DELAY_TICKS);
     }
 
-    fn add_item(
+    pub(super) fn add_item(
         &mut self,
         stack: ItemStack,
         position: [f64; 3],
@@ -352,7 +386,7 @@ impl Game {
             },
         );
         let chunk = chunk_of(position[0], position[2]);
-        self.item_work.note(entity_id, chunk);
+        self.entity_work.note(entity_id, chunk);
     }
 
     pub(super) fn take_entity_id(&mut self) -> i32 {
@@ -380,7 +414,7 @@ impl Game {
             if !watched {
                 continue;
             }
-            self.item_work.note_age(chunk);
+            self.entity_work.note_age(chunk);
             if item.item.age != NEVER_DESPAWNS {
                 item.item.age = item.item.age.saturating_add(1);
             }
@@ -404,7 +438,7 @@ impl Game {
             let was_resting = item.resting;
             item.advance(solid);
             if item.resting != was_resting || item.chunk() != chunk {
-                self.item_work.note(item.entity_id, item.chunk());
+                self.entity_work.note(item.entity_id, item.chunk());
             }
             item.moved = item.resting != was_resting
                 || (!item.resting && item.item.age % UPDATE_INTERVAL_TICKS == 0);
@@ -466,7 +500,7 @@ impl Game {
             && let Ok((rest, _)) = item.item.stack.clone().split(left)
         {
             if taken > 0 {
-                self.item_work.note(entity_id, item.chunk());
+                self.entity_work.note(entity_id, item.chunk());
             }
             item.item.stack = rest;
             if let Some(meta) = item_metadata_packet(
@@ -498,14 +532,14 @@ impl Game {
             *speed += push;
         }
         item.resting = false;
-        self.item_work.note(entity_id, item.chunk());
+        self.entity_work.note(entity_id, item.chunk());
     }
 
     fn remove_drop(&mut self, entity_id: i32) {
-        let Some(removed) = self.drops.remove(&entity_id) else {
+        let Some(mut removed) = self.drops.remove(&entity_id) else {
             return;
         };
-        self.item_work.note_gone(&removed);
+        self.entity_work.note_gone(entity_id, &mut removed);
         let mut body = Vec::new();
         RemoveEntitiesPacket::single(entity_id).encode_payload(&mut body);
         let removed = Arc::new(Packet {

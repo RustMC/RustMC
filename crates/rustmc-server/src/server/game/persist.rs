@@ -293,7 +293,7 @@ impl Game {
             let tag = player_file(&self.player_data(player));
             edits.push(Edit::Player { uuid, tag });
         }
-        edits.extend(self.take_item_edits());
+        edits.extend(self.take_entity_edits());
         // A record that is refused does not hold up the others; the caller
         // then saves the world.
         let mut problem = None;
@@ -360,10 +360,10 @@ impl Game {
     /// because those columns are never saved.
     fn empty_journal(&mut self) -> bool {
         let store = &self.store;
-        let unsaved_items = self.items_not_in_files();
+        let unsaved_entities = self.entities_not_in_files();
         let emptied = self.journal.retain(|subject| match subject {
             Subject::Block(pos) => store.is_journal_only(chunk_of_block(pos)),
-            Subject::Item(uuid) => unsaved_items.contains(&uuid),
+            Subject::Entity(uuid) => unsaved_entities.contains(&uuid),
             // A sign in a damaged chunk is in no file, like the blocks there.
             Subject::Container(pos) => {
                 store.is_journal_only(chunk_of_block(pos)) && store.sign(pos).is_some()
@@ -416,16 +416,15 @@ impl Game {
                 false
             }
         };
-        complete &= self.save_items(timestamp);
+        complete &= self.save_entity_files(timestamp);
         if complete && journaled.is_err() {
-            // Every block, container and item is in its chunk now; the journal's
+            // Every block, container and entity is in its chunk now; the journal's
             // old player records must not outlive the files written next.
             complete = self.empty_journal();
         }
         for player in self.players.values() {
             complete &= self.save_player(player);
         }
-        complete &= self.save_animals();
         let level = LevelData {
             seed: self.seed,
             world_age: self.tick,

@@ -155,7 +155,7 @@ fn empty_game(
             packet: None,
             damaged: false,
             saved: false,
-            items: Vec::new(),
+            entities: Vec::new(),
         });
     }
     let config = Arc::new(ServerConfig::with_registries(

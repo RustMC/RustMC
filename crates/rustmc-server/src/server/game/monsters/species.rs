@@ -10,9 +10,13 @@
 //! `creeper=32`, `arrow=6`) and sound names from Official Java 26.3
 //! `reports/registries.json`; bounds and damage values from minecraft.wiki.
 
+use std::collections::BTreeMap;
+
 use super::ARROW_ENTITY_TYPE;
 use crate::server::ProtocolIds;
 use crate::server::game::combat::Difficulty;
+use crate::server::game::entity_files::ChunkPos;
+use crate::storage::nbt::Tag;
 
 /// Supported Overworld hostile monster species.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -32,6 +36,16 @@ impl MonsterKind {
             Self::Skeleton => "Skeleton",
             Self::Spider => "Spider",
             Self::Creeper => "Creeper",
+        }
+    }
+
+    /// Its name in the entity-type registry.
+    pub fn entity_id_name(self) -> &'static str {
+        match self {
+            Self::Zombie => "minecraft:zombie",
+            Self::Skeleton => "minecraft:skeleton",
+            Self::Spider => "minecraft:spider",
+            Self::Creeper => "minecraft:creeper",
         }
     }
 
@@ -214,6 +228,10 @@ pub(in crate::server::game) struct Monster {
     pub ambient_ticks: u32,
     pub moved: bool,
     pub meta_dirty: bool,
+    /// The tags it was read with; RustMC's own values replace theirs.
+    pub other: BTreeMap<String, Tag>,
+    /// The chunk whose entity file has it.
+    pub saved_in: Option<ChunkPos>,
 }
 
 impl Monster {
@@ -256,6 +274,8 @@ impl Monster {
             ambient_ticks: 200,
             moved: false,
             meta_dirty: false,
+            other: BTreeMap::new(),
+            saved_in: None,
         }
     }
 }

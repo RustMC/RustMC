@@ -4,12 +4,13 @@
 //! player leaves. After a crash the world has to continue where it was, and a
 //! placed block, the chest next to it and the inventory they came from have to
 //! agree, or items are doubled or lost.
-//! Done: one file for blocks, containers, players and items on the ground; the
+//! Done: one file for blocks, containers, players, items on the ground, animals
+//! and monsters; the
 //! records of a tick end with a commit record and are written and synced in one
 //! go, so a tick is replayed whole or not at all; a write that failed is
 //! repeated from the same place, so half a record never stands before a good
 //! one; compaction to the newest record of each block, container, player and
-//! item; taking over the two journals of earlier versions.
+//! entity; taking over the two journals of earlier versions.
 //!
 //! Sources: RustMC's own format. A record is its kind (1 byte), x, y and z (4
 //! each), the length of its content (4), the content and a CRC-32 of all of
@@ -36,8 +37,8 @@ const KIND_PLAYER: u8 = 3;
 /// Ends the records of one tick; records after the last one are dropped.
 const KIND_COMMIT: u8 = 4;
 const KIND_BLOCK: u8 = 5;
-const KIND_ITEM: u8 = 6;
-/// The names in the content of a record of [`KIND_ITEM`].
+const KIND_ENTITY: u8 = 6;
+/// The names in the content of a record of [`KIND_ENTITY`].
 const ENTITY: &str = "Entity";
 const SAVED_IN: &str = "SavedIn";
 const UUID_BYTES: usize = 16;
@@ -72,8 +73,8 @@ pub enum Edit {
         uuid: [u8; UUID_BYTES],
         tag: Tag,
     },
-    /// An item on the ground of `chunk` as of this tick, or that it is gone.
-    Item {
+    /// An entity of `chunk` as of this tick, or that it is gone.
+    Entity {
         uuid: [u8; UUID_BYTES],
         chunk: (i32, i32),
         /// The chunk whose entity file has it, which can be another one.
@@ -89,23 +90,23 @@ pub enum Subject {
     Block((i32, i32, i32)),
     Container((i32, i32, i32)),
     Player([u8; UUID_BYTES]),
-    Item([u8; UUID_BYTES]),
+    Entity([u8; UUID_BYTES]),
 }
 
 impl Edit {
-    /// The block of the change; none for a player or an item.
+    /// The block of the change; none for a player or an entity.
     pub const fn pos(&self) -> Option<(i32, i32, i32)> {
         match self {
             Self::Block(edit) => Some((edit.x, edit.y, edit.z)),
             Self::Set { pos, .. } | Self::Remove { pos } => Some(*pos),
-            Self::Player { .. } | Self::Item { .. } => None,
+            Self::Player { .. } | Self::Entity { .. } => None,
         }
     }
 
     /// The chunks that have to be loaded to apply the change.
     pub fn chunks(&self) -> impl Iterator<Item = (i32, i32)> {
         let (first, second) = match self {
-            Self::Item {
+            Self::Entity {
                 chunk, saved_in, ..
             } => (Some(*chunk), *saved_in),
             other => (other.pos().map(chunk_of_block), None),
@@ -132,7 +133,7 @@ impl Edit {
                 write_root(tag, &mut content);
                 encode_record(KIND_PLAYER, (0, 0, 0), &content, out)
             }
-            Self::Item {
+            Self::Entity {
                 uuid,
                 chunk,
                 saved_in,
@@ -147,7 +148,7 @@ impl Edit {
                 }
                 let mut content = uuid.to_vec();
                 write_root(&Tag::Compound(root), &mut content);
-                encode_record(KIND_ITEM, (chunk.0, 0, chunk.1), &content, out)
+                encode_record(KIND_ENTITY, (chunk.0, 0, chunk.1), &content, out)
             }
         }
     }
@@ -218,11 +219,11 @@ impl<'a> Record<'a> {
         match self.kind {
             KIND_BLOCK => Ok(Subject::Block(self.pos)),
             KIND_SET | KIND_REMOVE => Ok(Subject::Container(self.pos)),
-            KIND_PLAYER | KIND_ITEM => {
+            KIND_PLAYER | KIND_ENTITY => {
                 let uuid = *self.content.first_chunk().ok_or_else(unknown)?;
                 Ok(match self.kind {
                     KIND_PLAYER => Subject::Player(uuid),
-                    _ => Subject::Item(uuid),
+                    _ => Subject::Entity(uuid),
                 })
             }
             _ => Err(unknown()),
@@ -242,7 +243,7 @@ impl<'a> Record<'a> {
                 pos: self.pos,
                 tag: tag(nbt)?,
             }),
-            (KIND_ITEM, content) => {
+            (KIND_ENTITY, content) => {
                 let (uuid, nbt) = content.split_first_chunk().ok_or_else(unknown)?;
                 let Tag::Compound(mut root) = tag(nbt)? else {
                     return Err(unknown());
@@ -255,7 +256,7 @@ impl<'a> Record<'a> {
                     Some(_) => return Err(unknown()),
                     None => None,
                 };
-                Ok(Edit::Item {
+                Ok(Edit::Entity {
                     uuid: *uuid,
                     chunk: (self.pos.0, self.pos.2),
                     saved_in,

@@ -24,7 +24,7 @@ client ─ TCP ─ connection thread ─ intents ─> game loop (one thread, 20 
 - **Storage** (`storage`) reads and writes Minecraft's own file formats. The
   blocks, containers, inventories and items on the ground that change in a
   tick go into one journal together, so after a crash they agree and at most
-  the tick in progress is lost. Animals are only in the saves so far.
+  the tick in progress is lost. Of an animal or monster the journal has what happened to it, not every step.
 - **Rules from data** (`recipes`, `loot`, `item`): what the official data files
   define is read from them instead of being written into the code.
 
