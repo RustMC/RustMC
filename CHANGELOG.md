@@ -7,6 +7,7 @@
 - New players, and players who died, appear spread over the 21 by 21 blocks around it, as on the official server, instead of all on one block. Compasses point at it.
 - A damaged ban list, for example after a slip while editing it, stops the start with a message that names the file, as on the official server. Before, everybody on it could join again. Entries that cannot be read, and a damaged whitelist, are kept in a file ending in `.damaged` before the next change replaces them.
 - `/tp` takes a direction after the place: a rotation, `facing` a place, or `facing entity` a player. Without one, players keep looking where they look. Whole numbers for x and z mean the middle of the block, as on the official server, also for `/summon`.
+- Less memory while players explore: about 100 MB less after one long flight, and 700 MB less with eight players flying in different directions.
 - A [guide](docs/HOSTING.md) shows how to run a server as a service, update it, back it up, keep it safe, and what it stores about players.
 - Chat arrives as messages of the player who wrote them, as on the official server: a click on the name starts a whisper command, the mouse over it shows the player, and players can hide or block somebody. `/say` has its own look too.
 - Chat is signed: the server checks that a message really is from the account it names, and passes the signature on, so the game no longer marks it as not secure. `enforce-secure-profile` is `true` by default, as on the official server.

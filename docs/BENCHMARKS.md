@@ -383,3 +383,23 @@ What this does not show:
   to build what it draws.
 - RustMC has no simulation distance; the Java servers used 5, SteelMC and
   Pumpkin their defaults.
+
+## Memory while exploring (23 December 2026)
+
+Creative flights at 180 blocks a second through a new world (seed 2026, view
+distance 12), on the development computer. Memory is that of the whole server
+process. One run each, so differences of a few percent mean nothing.
+
+| | Before | After |
+| --- | --- | --- |
+| One player, 20 seconds: at the end | 687 MB | 589 MB |
+| One player: highest | 688 MB | 590 MB |
+| One player: CPU time | 26.9 s | 26.6 s |
+| Eight players in different directions, 14 seconds: at the end | 3,903 MB | 3,195 MB |
+| Eight players: CPU time per chunk | 7.5 ms | 7.7 ms |
+
+Workers now make every chunk in the same buffers and keep exact copies, and the
+empty sky above a chunk is not kept. 3,125 chunks in five places were sent byte for
+byte as before. A smaller store of climate values (1,024 chunks instead of 4,096)
+would save another 50 MB for one player, but with eight it made each chunk cost 60%
+more CPU time, so it was left alone.

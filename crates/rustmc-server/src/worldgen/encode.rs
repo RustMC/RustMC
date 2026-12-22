@@ -119,9 +119,14 @@ pub fn encode(
     scratch.sections.clear();
     scratch.entities.clear();
     scratch.entity_count = 0;
-    let sections = cells.as_chunks::<SECTION_CELLS>().0;
+    // The sections above the last one given are sky.
+    let sections = cells
+        .as_chunks::<SECTION_CELLS>()
+        .0
+        .iter()
+        .chain(std::iter::repeat(&[AIR; SECTION_CELLS]));
     let biomes = biomes.as_chunks::<SECTION_BIOMES>().0;
-    for (index, (cells, biomes)) in sections.iter().zip(biomes).enumerate() {
+    for (index, (cells, biomes)) in sections.zip(biomes).enumerate() {
         if section(blocks, cells, biomes, scratch) {
             let first = (
                 x * CHUNK_SIDE,

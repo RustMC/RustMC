@@ -109,10 +109,12 @@ fn official_worlds_have_the_same_decoration() {
                 });
             }
             let around: Vec<&Decoration> = near(cx, cz, 1).map(|at| &done[&at]).collect();
-            let ours = merge(
+            let mut ours = Vec::new();
+            merge(
                 &table,
                 &grounds[&(cx, cz)],
                 std::array::from_fn(|i| around[i]),
+                &mut ours,
             );
             assert_eq!(ours.len(), CELLS);
             for (index, ours) in ours.into_iter().enumerate() {

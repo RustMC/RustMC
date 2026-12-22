@@ -125,6 +125,7 @@ impl Relight {
             &mut self.packets,
             &mut body,
         );
+        body.shrink_to_fit();
         Some(Arc::new(Packet {
             id: LEVEL_CHUNK_WITH_LIGHT,
             body,
