@@ -207,3 +207,9 @@ fn new_worlds_spawn_where_the_official_server_puts_them() {
         assert_eq!((x >> 4, z >> 4), chunk, "seed {seed}");
     }
 }
+
+#[test]
+fn kept_pieces_follow_the_players_within_a_limit() {
+    let kept: Vec<usize> = [0, 1, 2, 8, 15, 16, usize::MAX].map(kept_for).to_vec();
+    assert_eq!(kept, [1_024, 1_024, 1_536, 4_608, 8_192, 8_192, 8_192]);
+}

@@ -291,6 +291,17 @@ impl<T: Clone> Schedule<T> {
             piece.idle_since = self.clock;
         }
         self.idle.push_back((self.clock, need));
+        self.drop_oldest();
+    }
+
+    /// Changes how many unused pieces are kept.
+    pub fn set_keep(&mut self, keep: usize) {
+        self.keep = keep;
+        self.drop_oldest();
+    }
+
+    /// Drops unused pieces until no more than allowed are left.
+    fn drop_oldest(&mut self) {
         while self.idle.len() > self.keep {
             let Some((since, need)) = self.idle.pop_front() else {
                 return;
