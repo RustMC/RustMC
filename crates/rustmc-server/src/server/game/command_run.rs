@@ -25,7 +25,7 @@ use crate::net::identity::offline_uuid;
 use crate::server::access::ip_bans::{ip_text, parse_ip};
 use crate::server::access::{DEFAULT_BAN_REASON, Terms};
 use crate::server::connection::{ConnectionId, Outgoing};
-use crate::server::join::{GameMode, abilities, ability, set_time, teleport};
+use crate::server::join::{GameMode, abilities, ability, set_time};
 use crate::server::launch::properties;
 use crate::server::log;
 use crate::server::world::view::chunk_of;
@@ -42,6 +42,7 @@ const TICKS_PER_DAY: u64 = crate::commands::TICKS_PER_DAY;
 
 type Outcome = Result<String, String>;
 
+mod teleport;
 #[cfg(test)]
 mod tests;
 
@@ -56,10 +57,7 @@ impl Game {
             }
             Command::List => Ok(self.list()),
             Command::Say(text) => {
-                let line = format!("[{}] {text}", self.name_of(sender));
-                if let Some(packet) = super::chat::system_message(&line) {
-                    self.broadcast(packet);
-                }
+                self.say(sender, &text);
                 Ok(String::new())
             }
             Command::GameMode { mode, target } => {
@@ -239,87 +237,6 @@ impl Game {
             .handle
             .send(Outgoing::Packet(abilities(mode, player.flying)));
         self.announce_game_mode(id);
-    }
-
-    fn teleport_command(
-        &mut self,
-        sender: Sender,
-        targets: Option<TargetSelector>,
-        destination: &Destination,
-    ) -> Outcome {
-        let targets = match &targets {
-            Some(selector) => self.resolve_targets(sender, selector)?,
-            None => vec![self.sender_player(sender)?],
-        };
-        let mut rotation = None;
-        let position = match destination {
-            Destination::Player(selector) => {
-                let to = self.resolve_targets(sender, selector)?;
-                let [only] = to.as_slice() else {
-                    return Err(
-                        "Only one player is allowed, but the selector allows more".to_owned()
-                    );
-                };
-                let to = self.players.get(only).ok_or("No player was found")?;
-                rotation = Some((to.yaw, to.pitch));
-                to.position
-            }
-            Destination::Position(coordinates) => {
-                let origin = match sender {
-                    Sender::Player(id) => self.players.get(&id).map(|p| p.position),
-                    Sender::Console => None,
-                };
-                if !coordinates.is_absolute() && origin.is_none() {
-                    return Err("The console can only use absolute coordinates".to_owned());
-                }
-                let [x, y, z] = origin.unwrap_or_default();
-                let (x, y, z) = coordinates.resolve((x, y, z));
-                [x, y, z]
-            }
-        };
-        if !in_world(position) {
-            return Err("Cannot teleport outside the world".to_owned());
-        }
-        let mut names = Vec::new();
-        for id in targets {
-            // Going to a player also means looking the way they do.
-            if let Some((yaw, pitch)) = rotation
-                && let Some(player) = self.players.get_mut(&id)
-            {
-                (player.yaw, player.pitch) = (yaw, pitch);
-            }
-            self.teleport_player(id, position);
-            names.push(self.name_of(Sender::Player(id)));
-        }
-        Ok(format!(
-            "Teleported {} to {:.2}, {:.2}, {:.2}",
-            names.join(", "),
-            position[0],
-            position[1],
-            position[2]
-        ))
-    }
-
-    /// Moves a player and makes their client follow.
-    pub(super) fn teleport_player(&mut self, id: ConnectionId, position: [f64; 3]) {
-        let Some(player) = self.players.get_mut(&id) else {
-            return;
-        };
-        player.next_teleport_id = player.next_teleport_id.wrapping_add(1);
-        let teleport_id = player.next_teleport_id;
-        player.awaiting_teleport = Some(teleport_id);
-        player.position = position;
-        player.moved = true;
-        player.health.reset_fall();
-        player.handle.send(Outgoing::Packet(teleport(
-            teleport_id,
-            position,
-            player.yaw,
-            player.pitch,
-        )));
-        for out in player.view.recenter(chunk_of(position[0], position[2])) {
-            player.handle.send(out);
-        }
     }
 
     fn give(

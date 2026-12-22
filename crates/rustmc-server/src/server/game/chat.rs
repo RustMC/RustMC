@@ -3,12 +3,14 @@
 //!
 //! Why: chat and commands are how players talk to each other and to the
 //! server; both pass through the game loop so they see one consistent world.
-//! Done: chat relayed as system chat with the sender's name; chat with
-//! illegal characters kicks; commands from Chat Command and Signed Chat
-//! Command; console lines run at the highest permission level; replies to
-//! the sender (or the console log); each command logged.
+//! Done: chat relayed as messages of the player, `/say` in its own chat type;
+//! what each player wants to see; chat with illegal characters or too much of it
+//! kicks;
+//! commands from Chat Command and Signed Chat Command; console lines run at
+//! the highest permission level; replies to the sender (or the console log);
+//! each command logged.
 //! TODO: signed chat (the join packet does not enforce secure chat, so messages
-//! are relayed unsigned), chat type registry formatting.
+//! are relayed unsigned).
 //!
 //! Sources: minecraft.wiki `Java Edition protocol/Packets` (Chat Message,
 //! Chat Command, Signed Chat Command, System Chat Message, Entity Event),
@@ -16,30 +18,39 @@
 //! characters), `Entity statuses` (24 to 28 set a player's permission level 0
 //! to 4).
 
+mod spam;
+
 use std::sync::Arc;
 
-use super::Game;
 use super::command_run::UNKNOWN_PLAYER;
 use super::commands::{self, required_level};
+use super::{Game, Player};
 use crate::java_packets::play::clientbound;
 use crate::java_wire::read_varint;
 use crate::net::framing::Packet;
 use crate::protocol::chat::{
-    ChatCommandPacket, ChatComponent, ChatPacket, SignedChatCommandPacket, SystemChatMessagePacket,
-    broadcast_chat,
+    ChatCommandPacket, ChatComponent, ChatName, ChatPacket, PlayerChat, SignedChatCommandPacket,
+    SystemChatMessagePacket, chat_is_off, disguised_chat,
 };
 use crate::server::connection::{ConnectionId, Outgoing};
 use crate::server::log;
 use crate::server::ops::MAX_LEVEL;
 use crate::server::profiles::{Answer, Request};
 
-/// Why chat ends a connection.
-pub const ILLEGAL_CHAT: &str = "Illegal characters in chat";
+pub use spam::SpamCount;
+
+/// Why chat ends a connection, as a key the client translates.
+const ILLEGAL_CHAT: &str = "multiplayer.disconnect.illegal_characters";
+/// Why too much chat or too many commands end a connection.
+const SPAM: &str = "disconnect.spam";
 /// Why a malformed chat packet ends a connection.
 pub const MALFORMED_CHAT: &str = "Invalid packet";
 /// Entity status that sets a player's permission level 0; levels 1 to 4
 /// follow it.
 pub const OP_LEVEL_STATUS_BASE: u8 = 24;
+/// Chat types: what a player types, and `/say`.
+const CHAT: &str = "minecraft:chat";
+const SAY: &str = "minecraft:say_command";
 /// The name `say` and logs use for the console.
 pub const CONSOLE_NAME: &str = "Server";
 
@@ -79,26 +90,105 @@ fn no_permission(name: &str) -> String {
     format!("You do not have permission to use /{name}")
 }
 
+impl Player {
+    /// Shows a System Chat Message, unless they turned all chat off.
+    pub(super) fn tell(&self, message: Packet) {
+        if self.chat_mode.shows_system() {
+            self.handle.send(Outgoing::Packet(message));
+        }
+    }
+}
+
 impl Game {
     /// Chat Message: relayed to every player.
     pub(super) fn chat(&mut self, id: ConnectionId, body: &[u8]) -> Result<(), &'static str> {
         let message = ChatPacket::decode_payload(body).map_err(|_| MALFORMED_CHAT)?;
         if is_illegal(&message.message) {
-            return Err(ILLEGAL_CHAT);
+            self.remove_player_translated(id, ILLEGAL_CHAT);
+            return Ok(());
         }
         let Some(player) = self.players.get(&id) else {
             return Ok(());
         };
-        let name = player.profile.name.clone();
-        log::event("chat", &[("name", &name), ("message", &message.message)]);
-        if let Some(packet) = broadcast_chat(&name, &message.message)
-            .ok()
-            .as_ref()
-            .and_then(packet_of)
-        {
-            self.broadcast(packet);
+        if !player.chat_mode.shows_system() {
+            if let Ok(body) = chat_is_off() {
+                player.handle.send(Outgoing::Packet(Packet {
+                    id: clientbound::SYSTEM_CHAT,
+                    body,
+                }));
+            }
+            return Ok(());
         }
+        let profile = player.profile.clone();
+        log::event(
+            "chat",
+            &[("name", &profile.name), ("message", &message.message)],
+        );
+        let Some(kind) = self.dynamic_ids.chat_type_id(CHAT) else {
+            return Ok(());
+        };
+        let chat = PlayerChat {
+            name: &profile.name,
+            uuid: &profile.uuid,
+            text: &message.message,
+            timestamp: message.timestamp,
+            salt: message.salt,
+            kind,
+        };
+        for player in self.players.values_mut() {
+            if player.chat_mode.shows_players()
+                && let Ok(body) = chat.body(player.chat_index)
+            {
+                player.chat_index = player.chat_index.wrapping_add(1);
+                player.handle.send(Outgoing::Packet(Packet {
+                    id: clientbound::PLAYER_CHAT,
+                    body,
+                }));
+            }
+        }
+        let limit = self.config.chat_spam_threshold_seconds;
+        self.stop_spam(id, limit, |player| &mut player.chat_spam);
         Ok(())
+    }
+
+    /// Counts a message or command just handled and disconnects its player if
+    /// that was too much. Operators may write as much as they like.
+    fn stop_spam(
+        &mut self,
+        id: ConnectionId,
+        limit: i32,
+        count: impl Fn(&mut Player) -> &mut SpamCount,
+    ) {
+        let Some(player) = self.players.get_mut(&id) else {
+            return;
+        };
+        if !count(player).allows(limit) && self.level_of(Sender::Player(id)) == 0 {
+            self.remove_player_translated(id, SPAM);
+        }
+    }
+
+    /// `/say`: `text` to everyone, from the sender.
+    pub(super) fn say(&self, sender: Sender, text: &str) {
+        let Some(kind) = self.dynamic_ids.chat_type_id(SAY) else {
+            return;
+        };
+        let from = match sender {
+            Sender::Console => ChatName::Plain(CONSOLE_NAME),
+            Sender::Player(id) => match self.players.get(&id) {
+                Some(player) => ChatName::Player {
+                    name: &player.profile.name,
+                    uuid: &player.profile.uuid,
+                },
+                None => return,
+            },
+        };
+        if let Ok(body) = disguised_chat(text, kind, from) {
+            let packet = Packet {
+                id: clientbound::DISGUISED_CHAT,
+                body,
+            };
+            self.broadcast_to(packet, |player| player.chat_mode.shows_players());
+        }
     }
 
     /// Chat Command and Signed Chat Command.
@@ -118,9 +208,12 @@ impl Game {
                 .command
         };
         if is_illegal(&command) {
-            return Err(ILLEGAL_CHAT);
+            self.remove_player_translated(id, ILLEGAL_CHAT);
+            return Ok(());
         }
         self.run_command(Sender::Player(id), &command);
+        let limit = self.config.command_spam_threshold_seconds;
+        self.stop_spam(id, limit, |player| &mut player.command_spam);
         Ok(())
     }
 
@@ -245,7 +338,7 @@ impl Game {
                 if let Some(player) = self.players.get(&id) {
                     for line in text.lines() {
                         if let Some(packet) = system_message(line) {
-                            player.handle.send(Outgoing::Packet(packet));
+                            player.tell(packet);
                         }
                     }
                 }
@@ -253,10 +346,19 @@ impl Game {
         }
     }
 
+    /// Shows a System Chat Message to every player who wants to see those.
+    pub(super) fn tell_all(&self, message: Packet) {
+        self.broadcast_to(message, |player| player.chat_mode.shows_system());
+    }
+
     /// Sends one packet to every player.
     pub(super) fn broadcast(&self, packet: Packet) {
+        self.broadcast_to(packet, |_| true);
+    }
+
+    fn broadcast_to(&self, packet: Packet, wants: impl Fn(&Player) -> bool) {
         let shared = Arc::new(packet);
-        for player in self.players.values() {
+        for player in self.players.values().filter(|player| wants(player)) {
             player.handle.send(Outgoing::Shared(Arc::clone(&shared)));
         }
     }

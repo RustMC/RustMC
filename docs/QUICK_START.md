@@ -43,6 +43,8 @@ save and quit.
 | `difficulty` | `easy` | `peaceful`, `easy`, `normal` or `hard` |
 | `white-list` | `false` | Only players on the [whitelist](COMMANDS.md), and operators, may join |
 | `enforce-whitelist` | `false` | Turning the whitelist on also disconnects players who are not on it |
+| `chat-spam-threshold-seconds` | `10` | Players who send about this many messages at once are disconnected, except operators; `0` is no limit |
+| `command-spam-threshold-seconds` | `10` | The same for commands |
 | `view-distance` | `10` | In chunks, 2 to 32 |
 | `level-name` | `world` | The folder of the world |
 | `level-seed` | | A number or a word; empty is random. Only for a new world |

@@ -106,6 +106,7 @@ fn empty_game(
 "minecraft:dimension_type" = ["minecraft:overworld"]
 "minecraft:worldgen/biome" = ["minecraft:plains"]
 "minecraft:damage_type" = ["minecraft:generic"]
+"minecraft:chat_type" = ["minecraft:chat", "minecraft:say_command"]
 "minecraft:world_clock" = ["minecraft:overworld"]
 "#,
     )
