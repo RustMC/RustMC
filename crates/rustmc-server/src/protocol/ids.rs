@@ -51,6 +51,7 @@ const REGISTRY_ENCHANTMENT: &str = "minecraft:enchantment";
 const REGISTRY_TRIM_PATTERN: &str = "minecraft:trim_pattern";
 const REGISTRY_TRIM_MATERIAL: &str = "minecraft:trim_material";
 const REGISTRY_INSTRUMENT: &str = "minecraft:instrument";
+const REGISTRY_DAMAGE_TYPE: &str = "minecraft:damage_type";
 
 /// Errors encountered while loading or validating `reports/registries.json`.
 #[derive(Debug)]
@@ -537,11 +538,12 @@ pub struct DynamicRegistryIds {
     trim_patterns: DynamicLookup,
     trim_materials: DynamicLookup,
     instruments: DynamicLookup,
+    damage_types: DynamicLookup,
 }
 
 impl DynamicRegistryIds {
     /// Extracts synced network IDs for `minecraft:enchantment`,
-    /// `minecraft:trim_pattern`, `minecraft:trim_material`, and
+    /// `minecraft:trim_pattern`, `minecraft:trim_material`, `minecraft:damage_type` and
     /// `minecraft:instrument` from `manifest`.
     #[must_use]
     pub fn from_manifest(manifest: &RegistryManifest) -> Self {
@@ -550,7 +552,14 @@ impl DynamicRegistryIds {
             trim_patterns: DynamicLookup::from_manifest(manifest, REGISTRY_TRIM_PATTERN),
             trim_materials: DynamicLookup::from_manifest(manifest, REGISTRY_TRIM_MATERIAL),
             instruments: DynamicLookup::from_manifest(manifest, REGISTRY_INSTRUMENT),
+            damage_types: DynamicLookup::from_manifest(manifest, REGISTRY_DAMAGE_TYPE),
         }
+    }
+
+    /// Returns the synced `minecraft:damage_type` network ID for `name`.
+    #[must_use]
+    pub fn damage_type_id(&self, name: &str) -> Option<u32> {
+        self.damage_types.id(name)
     }
 
     /// Returns the synced `minecraft:enchantment` network ID for `name`.

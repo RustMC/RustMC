@@ -21,7 +21,7 @@ Minecraft Java 26.3 client, no mods needed.
 | **World** | The Overworld with biomes, caves, ores, trees, plants and light. About 98% of blocks match worlds made by the official server ([how it is measured](docs/PARITY.md)) |
 | **Building** | Breaking and placing blocks; doors, trapdoors, gates, levers and buttons; flowing water and lava; falling sand and gravel |
 | **Items** | The full inventory, crafting with the recipe book, chests, barrels and furnaces |
-| **Survival** | Tools that wear out, hunger and food, experience, armor slots, fall damage, death and respawning |
+| **Survival** | Tools that wear out, hunger and food, experience, armor slots, fall damage, lava, fire, drowning and suffocation, death and respawning |
 | **Mobs** | Cows, pigs, sheep and chickens; zombies, skeletons, spiders and creepers |
 | **Multiplayer** | Players chat and see each other move, sneak, swing, hold items and wear armor. Offline mode works; online mode is built but not yet tried with a real account |
 | **Running it** | `server.properties`, operators, a whitelist, player bans and [commands](docs/COMMANDS.md). Worlds and players are saved in Minecraft's own file formats |

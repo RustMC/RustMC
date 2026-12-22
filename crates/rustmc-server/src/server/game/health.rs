@@ -1,5 +1,4 @@
-//! Health: fall, void and starvation damage, natural regeneration, death and
-//! respawn.
+//! Health: fall and void damage, natural regeneration, death and respawn.
 //!
 //! Why: Survival needs danger and its consequence; the server owns health
 //! so a client cannot ignore damage.
@@ -9,9 +8,8 @@
 //! regeneration and difficulty-dependent starving (in `hunger`); death with
 //! the respawn screen, a death message to everyone and the inventory dropped;
 //! respawn at the world spawn with full health; persistence in `player.dat`.
-//! TODO: damage from lava, fire, drowning and suffocation; translated death
-//! messages (the English text is sent). Damage by mobs and players, and armor,
-//! are in `combat`.
+//! TODO: translated death messages (the English text is sent). Damage by mobs
+//! and players is in `combat`; lava, fire, water and harmful blocks in `harm`.
 //!
 //! Sources: minecraft.wiki `Health`, `Damage` (fall damage: distance fallen
 //! minus the 3-block safe fall distance), `Void` (4 damage every 10 ticks
@@ -23,6 +21,7 @@ use std::sync::Arc;
 
 use super::Game;
 use super::chat::system_message;
+use super::harm::{Body, Hazard};
 use crate::chunk_adapter::OVERWORLD_MIN_Y as MIN_Y;
 use crate::java_packets::play::clientbound;
 use crate::java_wire::{put_nbt_text, put_varint, read_varint};
@@ -33,7 +32,9 @@ use crate::server::join::{
     GameMode, abilities, chunk_cache_center, respawn, set_time, teleport, wait_for_chunks,
 };
 use crate::server::world::view::{View, chunk_of};
-use crate::storage::players::{FULL_FOOD, FULL_HEALTH, PlayerData, START_SATURATION};
+use crate::storage::players::{
+    FULL_AIR, FULL_FOOD, FULL_HEALTH, NOT_BURNING, PlayerData, START_SATURATION,
+};
 
 /// Blocks a player can fall without damage.
 pub const SAFE_FALL_DISTANCE: f64 = 3.0;
@@ -50,9 +51,8 @@ pub const ACTION_RESPAWN: u32 = 0;
 /// What killed a player, for the death message.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Cause {
-    Fall,
-    Void,
-    Starve,
+    /// Something that is not a creature.
+    World(Hazard),
     Mob(&'static str),
     Arrow(&'static str),
     Explosion(&'static str),
@@ -63,9 +63,7 @@ impl Cause {
     /// Vanilla's English death message.
     fn message(&self, name: &str) -> String {
         match self {
-            Self::Fall => format!("{name} fell from a high place"),
-            Self::Void => format!("{name} fell out of the world"),
-            Self::Starve => format!("{name} starved to death"),
+            Self::World(hazard) => hazard.message(name),
             Self::Mob(mob) => format!("{name} was slain by {mob}"),
             Self::Arrow(mob) => format!("{name} was shot by {mob}"),
             Self::Explosion(mob) => format!("{name} was blown up by {mob}"),
@@ -91,6 +89,12 @@ pub struct Health {
     /// Highest point of the current fall, while airborne.
     fall_peak: Option<f64>,
     pub dead: bool,
+    /// Ticks of breath left; below 0 while drowning.
+    pub air: i32,
+    /// Ticks left burning when above 0.
+    pub fire: i32,
+    /// The room the player took up last tick.
+    pub(super) body: Body,
 }
 
 impl Default for Health {
@@ -107,6 +111,9 @@ impl Default for Health {
             last_sent_sat_zero: true,
             fall_peak: None,
             dead: false,
+            air: FULL_AIR,
+            fire: NOT_BURNING,
+            body: Body::Standing,
         }
     }
 }
@@ -141,6 +148,9 @@ impl Health {
             last_sent_sat_zero: true,
             fall_peak: (saved.fall_distance > 0.0).then_some(y + saved.fall_distance),
             dead: saved.health <= 0.0,
+            air: saved.air,
+            fire: saved.fire,
+            body: Body::Standing,
         }
     }
 
@@ -204,7 +214,7 @@ impl Game {
             .health
             .moved(y, on_ground, takes_damage(player.game_mode));
         if let Some(damage) = damage {
-            self.damage(id, damage, Cause::Fall);
+            self.hurt_by_world(id, damage, Hazard::Fall);
         }
     }
 
@@ -390,7 +400,7 @@ impl Game {
             }
         }
         for id in void_hurt {
-            self.damage(id, VOID_DAMAGE, Cause::Void);
+            self.hurt_by_world(id, VOID_DAMAGE, Hazard::Void);
         }
         for (id, amount) in starve_hurt {
             self.apply_starve_damage(id, amount);

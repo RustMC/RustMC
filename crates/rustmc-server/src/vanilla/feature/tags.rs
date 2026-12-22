@@ -244,6 +244,22 @@ impl BlockTags {
             ("minecraft:blocks_motion", &SOLID),
             ("minecraft:blocks_fluid_flow", &SOLID),
             (
+                "minecraft:causes_suffocation",
+                &[
+                    "minecraft:stone",
+                    "minecraft:glass",
+                    "minecraft:oak_leaves",
+                    "minecraft:oak_slab",
+                    "minecraft:lectern",
+                ],
+            ),
+            ("minecraft:impermeable", &["minecraft:glass"]),
+            ("minecraft:leaves", &["minecraft:oak_leaves"]),
+            (
+                "minecraft:campfires",
+                &["minecraft:campfire", "minecraft:soul_campfire"],
+            ),
+            (
                 "minecraft:replaceable",
                 &["minecraft:short_grass", "minecraft:snow"],
             ),

@@ -164,6 +164,7 @@ impl Game {
             self.play_combat_sound(target_pos, "minecraft:item.shield.block", 1.0, 1.0);
             if let Some(p) = self.players.get_mut(&target_id) {
                 p.hurt_ticks = PLAYER_HURT_IMMUNITY_TICKS;
+                p.last_hurt = raw_damage;
             }
             return false;
         }
@@ -171,6 +172,7 @@ impl Game {
         let final_damage = damage_after_armor(raw_damage, defense, toughness);
         if let Some(p) = self.players.get_mut(&target_id) {
             p.hurt_ticks = PLAYER_HURT_IMMUNITY_TICKS;
+            p.last_hurt = raw_damage;
         }
 
         let dx = target_pos[0] - source_pos[0];

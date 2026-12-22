@@ -33,6 +33,7 @@ mod explosion;
 mod falling;
 mod fluids;
 mod furnaces;
+mod harm;
 mod health;
 mod hunger;
 mod inventory;
@@ -170,6 +171,8 @@ struct Player {
     seen: HashSet<i32>,
     health: health::Health,
     hurt_ticks: u32,
+    /// The damage of the hit that `hurt_ticks` protects from.
+    last_hurt: f32,
     xp: xp::PlayerXp,
     /// Creative-mode drop spam counter (decreases by 1 per tick).
     creative_drop_spam: u32,
@@ -520,6 +523,7 @@ impl Game {
                 sprinting: false,
                 health: health::Health::restored(&data, position[1]),
                 hurt_ticks: 0,
+                last_hurt: 0.0,
                 xp: xp::PlayerXp::from_data(&data),
                 recorded: persist::Recorded::of(&data.inventory),
                 inventory: data.inventory,
@@ -696,6 +700,7 @@ impl Game {
         self.tick_furnaces();
         self.tick_open_windows();
         self.tick_health();
+        self.tick_harm();
         if tick.is_multiple_of(self.config.autosave_interval_seconds * TICKS_PER_SECOND) {
             self.save_all();
         }

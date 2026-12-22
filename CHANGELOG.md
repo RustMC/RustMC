@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Lava, fire, campfires, magma blocks and cactus hurt, players drown under water and suffocate inside blocks, with the timing of the official server. Armor helps where it does there, water puts out a burning player, and air and fire are saved.
+- Falling, the void and starving now show the hurt effect, and a second hit within half a second counts only by what it adds.
 - A saved chunk is read from its file once. What its chests and furnaces hold comes with it from the chunk workers, so the game no longer opens the file again during a tick.
 - Animals and monsters are kept in the entity files of the world, in the official format. The herds of a world from the official server appear, those of RustMC are there when it opens the world, and a crash no longer loses them. Tags RustMC does not use, such as names, are kept. Animals in `animals.json` move over at the first start, and that file becomes `animals.json.old`.
 - Animals and monsters rest while no player has their chunk in view.

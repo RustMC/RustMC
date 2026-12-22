@@ -50,6 +50,7 @@ next version" are in the development branch but in no release yet.
 ## Survival
 
 - [x] Health, fall damage, death and respawning
+- [x] Lava, fire, drowning, suffocation, magma blocks, cactus and campfires
 - [x] Mined blocks drop items, and you pick them up
 - [x] The whole inventory, armor slots, off hand and throwing items
 - [x] Faster and slower tools that wear out (in the next version)

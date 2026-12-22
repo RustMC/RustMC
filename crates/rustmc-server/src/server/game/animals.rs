@@ -27,7 +27,7 @@
 
 mod packets;
 mod persist;
-mod physics;
+pub(super) mod physics;
 mod species;
 
 use std::collections::BTreeMap;

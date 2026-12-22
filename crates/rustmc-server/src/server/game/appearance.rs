@@ -10,8 +10,8 @@
 //! - `Set Entity Data` (101) carries only the entries that changed, in index
 //!   order, to the player and to everyone who sees them; a player who comes
 //!   into view, and the player itself at join, get every entry that differs
-//!   from its default. Entries: index 0 entity flags (Byte, `0x02`
-//!   crouching), 6 pose (Pose: 0 standing, 5 crouching), 9 health (Float),
+//!   from its default. Entries: index 0 entity flags (Byte, `0x01`
+//!   burning, `0x02` crouching), 1 air (VarInt), 6 pose (Pose: 0 standing, 5 crouching), 9 health (Float),
 //!   15 main arm (HumanoidArm: 0 left, 1 right), 16 skin parts (Byte).
 //! - The crouching flag changes when the input arrives; the pose follows on
 //!   the next tick and stays standing while flying.
@@ -43,23 +43,27 @@ use crate::protocol::ids::{DynamicRegistryIds, ProtocolIds};
 use crate::protocol::slot::encode_slot;
 use crate::server::connection::{ConnectionId, Outgoing};
 use crate::server::items::SwingAnimation;
+use crate::storage::players::FULL_AIR;
 use crate::world::inventory::{
     CHEST_SLOT, FEET_SLOT, HEAD_SLOT, LEGS_SLOT, OFF_HAND_SLOT, PlayerInventory,
 };
 
 /// Entity data indices and serializer ids of a player on Java 26.3.
 const META_ENTITY_FLAGS: u8 = 0;
+const META_AIR: u8 = 1;
 const META_POSE: u8 = 6;
 const META_HEALTH: u8 = 9;
 const META_MAIN_HAND: u8 = 15;
 const META_SKIN_PARTS: u8 = 16;
 const TYPE_BYTE: u8 = 0;
+const TYPE_VARINT: u8 = 1;
 const TYPE_FLOAT: u8 = 3;
 const TYPE_POSE: u8 = 20;
 const TYPE_HUMANOID_ARM: u8 = 42;
 const META_END: u8 = 0xFF;
 
-/// Entity flags bit of a crouching entity.
+/// Entity flags bits of a burning and of a crouching entity.
+const FLAG_ON_FIRE: u8 = 0x01;
 const FLAG_CROUCHING: u8 = 0x02;
 /// Pose ids.
 pub(super) const POSE_STANDING: u8 = 0;
@@ -103,6 +107,7 @@ impl Hand {
 #[derive(Debug, Clone, Copy)]
 pub struct PlayerEntityData {
     flags: u8,
+    air: i32,
     pose: u8,
     health: f32,
     main_hand: u8,
@@ -114,6 +119,7 @@ impl PlayerEntityData {
     /// equal to it are left out when a player is first sent.
     pub const DEFAULTS: Self = Self {
         flags: 0,
+        air: FULL_AIR,
         pose: POSE_STANDING,
         health: 1.0,
         main_hand: MAIN_HAND_RIGHT,
@@ -124,6 +130,7 @@ impl PlayerEntityData {
     pub fn of(player: &Player) -> Self {
         Self {
             flags: entity_flags(player),
+            air: player.health.air,
             pose: player.pose,
             health: player.health.health.max(0.0),
             main_hand: player.main_hand,
@@ -139,6 +146,10 @@ impl PlayerEntityData {
         let start = body.len();
         if self.flags != base.flags {
             body.extend([META_ENTITY_FLAGS, TYPE_BYTE, self.flags]);
+        }
+        if self.air != base.air {
+            body.extend([META_AIR, TYPE_VARINT]);
+            put_varint(self.air as u32, &mut body);
         }
         if self.pose != base.pose {
             body.extend([META_POSE, TYPE_POSE]);
@@ -169,7 +180,13 @@ impl PlayerEntityData {
 /// The entity flags byte of `player`. Every flag RustMC tracks is set here,
 /// so that sending one change never clears another.
 fn entity_flags(player: &Player) -> u8 {
-    if player.sneaking { FLAG_CROUCHING } else { 0 }
+    let crouching = if player.sneaking { FLAG_CROUCHING } else { 0 };
+    let burning = if player.health.fire > 0 {
+        FLAG_ON_FIRE
+    } else {
+        0
+    };
+    crouching | burning
 }
 
 /// The pose `player` takes on the next tick: crouching while sneaking on
@@ -429,6 +446,7 @@ mod tests {
 
     const ALL: PlayerEntityData = PlayerEntityData {
         flags: FLAG_CROUCHING,
+        air: FULL_AIR,
         pose: POSE_CROUCHING,
         health: 15.0,
         main_hand: 0,

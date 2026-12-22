@@ -32,8 +32,9 @@
 //! Creative bucket fill, empty, waterlog and drain via Use Item.
 //!
 //! TODO: Nether lava rules (delay 10, drop-off 1), sponges, bubble columns,
-//! swimming/drowning/lava damage, snow melting, and `/gamerule` command wiring
-//! (the rules live on `Game` and default to 26.3 values).
+//! swimming, snow melting, and `/gamerule` command wiring
+//! (the rules live on `Game` and default to 26.3 values). What fluids do to a
+//! player is in `harm`.
 //!
 //! Sources: official 26.3 block tags `minecraft:blocks_fluid_flow`,
 //! `minecraft:washed_away_by_fluids`, `minecraft:blocks_motion` and
