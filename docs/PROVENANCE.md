@@ -51,8 +51,10 @@ page of its own in `docs/provenance`, so that changes do not collide.
 | [Inventory and crafting](provenance/inventory-and-crafting.md) | Inventory clicks and thrown items; Crafting recipes; Items held at death; Clicks in the 2x2 crafting grid; Crafting table window and recipe book |
 | [Chests, barrels and furnaces](provenance/containers.md) | Chests and barrels; Furnaces, smokers, and blast furnaces; Fuels and chest lids from the data |
 | **Players and mobs** | |
+| [Chat](provenance/chat.md) | How messages are sent, and who gets them |
 | [Visible players](provenance/visible-players.md) | Visible players: sneak, swing, equipment and skin layers |
 | [Whitelist and bans](provenance/whitelist-and-bans.md) | Whitelist; bans of players and addresses |
+| [Commands](provenance/commands.md) | Teleporting with a direction |
 | [World spawn](provenance/world-spawn.md) | Where a new world starts players, how they are spread, and where compasses point |
 | [Block support](provenance/block-support.md) | What holds torches, rails, signs, doors, carpets and plants, and what falls without it |
 | [Harmful blocks and fluids](provenance/harmful-blocks.md) | Lava, fire, drowning, suffocation, magma, cactus and campfires |

@@ -1,5 +1,4 @@
-//! Text components: colors, JSON and NBT encodings, and the chat
-//! broadcast helper.
+//! Text components: colors, and JSON and NBT encodings.
 //!
 //! Why: Minecraft sends text as a structure with colors, as JSON while logging
 //! in and as NBT afterwards.
@@ -336,11 +335,6 @@ impl ChatComponent {
         Self::text(text).with_color(color)
     }
 
-    /// Format a sender prefix and message, e.g. `<Player> hello`.
-    pub fn player_message(sender: &str, message: &str) -> Self {
-        Self::text(format!("<{sender}> {message}"))
-    }
-
     /// Set the color for this component.
     pub fn with_color(mut self, color: ChatColor) -> Self {
         self.color = Some(color);
@@ -424,14 +418,6 @@ impl fmt::Display for ChatComponent {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}", self.to_json())
     }
-}
-
-/// Create a system chat broadcast packet for a player message `<sender> message`.
-pub fn broadcast_chat(
-    sender: &str,
-    message: &str,
-) -> Result<SystemChatMessagePacket, ProtocolError> {
-    SystemChatMessagePacket::chat(ChatComponent::player_message(sender, message))
 }
 
 // ============================================================================
