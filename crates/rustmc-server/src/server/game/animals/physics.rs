@@ -191,12 +191,12 @@ pub(super) fn step_animal<F, G>(
     };
 
     // Blend knockback decay with AI steering.
-    let vx = if animal.hurt_ticks > 4 {
+    let vx = if animal.protection.is_knocked() {
         animal.velocity[0] * 0.85
     } else {
         desired_vel[0]
     };
-    let vz = if animal.hurt_ticks > 4 {
+    let vz = if animal.protection.is_knocked() {
         animal.velocity[2] * 0.85
     } else {
         desired_vel[1]

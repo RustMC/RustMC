@@ -21,29 +21,22 @@ use crate::protocol::entity_spawn::{
     pose,
 };
 
-const META_FLAGS: u8 = 0;
 const META_POSE: u8 = 6;
 const META_HEALTH: u8 = 9;
 /// Creeper swell direction (`-1` idle, `1` swelling), verified index 16 (`0x10`) VarInt.
 const META_CREEPER_SWELL: u8 = 16;
 
-const META_TYPE_BYTE: u32 = 0;
 const META_TYPE_VARINT: u32 = 1;
 const META_TYPE_FLOAT: u32 = 3;
 const META_TYPE_POSE: u32 = 20;
 
-const FLAG_ON_FIRE: u8 = 0x01;
 const PATH_LINEAR: u32 = 0;
 
 /// Encodes `Set Entity Data` for a hostile monster matching Official 26.3.
 pub(super) fn monster_metadata_packet(mob: &Monster) -> Packet {
     let mut body = Vec::new();
     put_varint(mob.entity_id as u32, &mut body);
-    if mob.on_fire || mob.fire_changed {
-        body.push(META_FLAGS);
-        put_varint(META_TYPE_BYTE, &mut body);
-        body.push(if mob.on_fire { FLAG_ON_FIRE } else { 0 });
-    }
+    mob.exposure.put_entries(&mob.shown, &mut body);
     if mob.dying_ticks.is_some() {
         body.push(META_POSE);
         put_varint(META_TYPE_POSE, &mut body);
@@ -218,7 +211,7 @@ mod tests {
             &[0x09, 0x03, 0x41, 0xa0, 0x00, 0x00, 0xff]
         );
         // Burning zombie: 00 00 01 09 03 41 a0 00 00 ff
-        zombie.on_fire = true;
+        zombie.exposure.fire = 160;
         assert_eq!(
             &monster_metadata_packet(&zombie).body[1..],
             &[0x00, 0x00, 0x01, 0x09, 0x03, 0x41, 0xa0, 0x00, 0x00, 0xff]

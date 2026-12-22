@@ -405,3 +405,45 @@ fn an_explosion_hurts_a_monster_before_blocks_break() {
     drop((hunter, server));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_zombie_that_falls_from_eight_blocks_loses_five_health() {
+    let dir = temp_dir();
+    std::fs::create_dir_all(&dir).expect("dir");
+    let base_y = crate::server::world::flat::SURFACE_Y;
+    let server = start_monster_server(&dir, base_y);
+    let mut hunter = join_playing(server.address, "Hunter");
+    receive_until(&mut hunter, play::clientbound::CHUNK_BATCH_FINISHED);
+    send_command(&mut hunter, "time set midnight");
+    send_command(
+        &mut hunter,
+        &format!("summon zombie 10.5 {} 0.5", base_y + 8),
+    );
+
+    let zombie = |seen: &[Packet]| added_entities(seen, ZOMBIE_TYPE).first().copied();
+    let of_zombie = |seen: &[Packet], id| -> Option<Vec<u8>> {
+        let eid = zombie(seen)?;
+        seen.iter()
+            .filter(|packet| packet.id == id)
+            .find_map(|packet| {
+                let (other, length) = read_varint(&packet.body).ok()??;
+                (other as i32 == eid).then(|| packet.body[length..].to_vec())
+            })
+    };
+    // 5 of 20 health is gone, in the entry for health. It arrives after the hit.
+    let mut left = vec![9, 3];
+    left.extend(15.0f32.to_be_bytes());
+    let is_left = |packet: &Packet| {
+        packet.id == play::clientbound::SET_ENTITY_DATA
+            && packet.body.windows(left.len()).any(|bytes| bytes == left)
+    };
+    let mut seen = Vec::new();
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    while !seen.iter().any(is_left) && std::time::Instant::now() < deadline {
+        seen.extend(collect_for(&mut hunter, Duration::from_millis(200)));
+    }
+    assert!(seen.iter().any(is_left), "15 health left");
+    let damage = of_zombie(&seen, play::clientbound::DAMAGE_EVENT).expect("the fall hurts");
+    // No attacker and no place it came from.
+    assert_eq!(damage[damage.len() - 3..], [0, 0, 0]);
+}

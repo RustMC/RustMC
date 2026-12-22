@@ -25,9 +25,9 @@ use super::super::Game;
 use super::super::animals::physics::is_passable_block;
 use super::super::falling::split_state;
 use super::super::fluids::FluidKind;
-use super::super::health::{Health, takes_damage};
+use super::super::health::takes_damage;
 use super::{
-    GROUND_DEPTH, HALF_WIDTH, Hazard, STANDING_HEIGHT, away_squared, cells, fluid_in, short,
+    Exposure, GROUND_DEPTH, Hazard, STANDING, Shape, away_squared, cells, fluid_in, short,
 };
 use crate::server::connection::ConnectionId;
 use crate::vanilla::feature::BlockTags;
@@ -83,29 +83,37 @@ impl Ground {
     }
 }
 
-/// The ground below a player who landed at `position`: of the columns that
+/// The ground below a body that landed at `position`: of the columns that
 /// hold them, the one nearest to their middle.
 fn ground<'a>(
     [x, y, z]: [f64; 3],
+    half_width: f64,
     tags: &BlockTags,
     state_at: impl Fn(i32, i32, i32) -> Option<&'a str>,
 ) -> Ground {
     let below = (y - GROUND_DEPTH).floor() as i32;
     let feet = y.floor() as i32;
     let holds = |cx, cy, cz| state_at(cx, cy, cz).is_some_and(|state| !is_passable_block(state));
-    cells(x - HALF_WIDTH, x + HALF_WIDTH)
-        .flat_map(|cx| cells(z - HALF_WIDTH, z + HALF_WIDTH).map(move |cz| (cx, cz)))
+    cells(x - half_width, x + half_width)
+        .flat_map(|cx| cells(z - half_width, z + half_width).map(move |cz| (cx, cz)))
         .filter(|&(cx, cz)| holds(cx, below, cz) || holds(cx, feet, cz))
         .min_by(|a, b| away_squared((x, z), *a).total_cmp(&away_squared((x, z), *b)))
         .and_then(|(cx, cz)| state_at(cx, below, cz))
         .map_or(Ground::Hard, |state| Ground::of(state, tags))
 }
 
-/// Whether the body of a player at `position` touches something that ends a fall.
-fn is_held<'a>([x, y, z]: [f64; 3], state_at: &impl Fn(i32, i32, i32) -> Option<&'a str>) -> bool {
-    cells(x - HALF_WIDTH, x + HALF_WIDTH).any(|cx| {
-        cells(z - HALF_WIDTH, z + HALF_WIDTH).any(|cz| {
-            cells(y, y + STANDING_HEIGHT).any(|cy| {
+/// Whether a body at `position` touches something that ends a fall.
+fn is_held<'a>(
+    [x, y, z]: [f64; 3],
+    shape: Shape,
+    state_at: &impl Fn(i32, i32, i32) -> Option<&'a str>,
+) -> bool {
+    let Shape {
+        half_width, height, ..
+    } = shape;
+    cells(x - half_width, x + half_width).any(|cx| {
+        cells(z - half_width, z + half_width).any(|cz| {
+            cells(y, y + height).any(|cy| {
                 state_at(cx, cy, cz).is_some_and(|state| {
                     matches!(short(state), "cobweb" | "sweet_berry_bush")
                         || matches!(fluid_in(state), Some((FluidKind::Water, level))
@@ -146,21 +154,37 @@ fn passes_brake<'a>(
 fn new_start<'a>(
     from: [f64; 3],
     to: [f64; 3],
+    shape: Shape,
     tags: &BlockTags,
     state_at: impl Fn(i32, i32, i32) -> Option<&'a str>,
 ) -> Option<f64> {
-    if is_held(from, &state_at) || is_held(to, &state_at) {
+    if is_held(from, shape, &state_at) || is_held(to, shape, &state_at) {
         Some(to[1])
     } else {
         passes_brake(from, to, tags, &state_at).then_some(from[1])
     }
 }
 
-impl Health {
-    /// Halves the fall so far of a player in lava at height `y`.
-    pub(super) fn slow_fall(&mut self, y: f64) {
-        self.fall_peak = self.fall_peak.map(|peak| y + (peak - y) * HALF);
+/// Follows the fall of a mob that moved `from` one place `to` another; the hit
+/// when it ends.
+pub(super) fn mob_fall<'a>(
+    exposure: &mut Exposure,
+    (from, to): ([f64; 3], [f64; 3]),
+    on_ground: bool,
+    shape: Shape,
+    tags: &BlockTags,
+    state_at: impl Fn(i32, i32, i32) -> Option<&'a str>,
+) -> Option<(f32, Hazard)> {
+    if from[1] <= to[1] && exposure.fall_distance(to[1]) <= 0.0 {
+        exposure.reset_fall();
+        return None;
     }
+    let start = new_start(from, to, shape, tags, &state_at);
+    if start.is_some() {
+        exposure.reset_fall();
+    }
+    let distance = exposure.moved(start.unwrap_or(from[1]), to[1], on_ground, true)?;
+    ground(to, shape.half_width, tags, state_at).damage(distance)
 }
 
 impl Game {
@@ -180,12 +204,12 @@ impl Game {
             let state = self.store.block(x, y, z)?;
             self.source.tables.state_name(state)
         };
-        let falling = from[1] > to[1] || player.health.fall_distance(to[1]) > 0.0;
+        let falling = from[1] > to[1] || player.health.exposure.fall_distance(to[1]) > 0.0;
         let new_start = falling
-            .then(|| new_start(from, to, &self.block_tags, state_at))
+            .then(|| new_start(from, to, STANDING, &self.block_tags, state_at))
             .flatten();
         let ground = if falling && on_ground {
-            ground(to, &self.block_tags, state_at)
+            ground(to, STANDING.half_width, &self.block_tags, state_at)
         } else {
             Ground::Hard
         };
@@ -193,9 +217,9 @@ impl Game {
             return;
         };
         if new_start.is_some() {
-            player.health.reset_fall();
+            player.health.exposure.reset_fall();
         }
-        let distance = player.health.moved(
+        let distance = player.health.exposure.moved(
             new_start.unwrap_or(from[1]),
             to[1],
             on_ground,

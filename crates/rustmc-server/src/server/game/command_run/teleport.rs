@@ -171,7 +171,7 @@ impl Game {
         player.yaw = normalize_yaw(yaw.apply(player.yaw));
         player.pitch = pitch.apply(player.pitch).clamp(-STEEPEST, STEEPEST);
         player.moved = true;
-        player.health.reset_fall();
+        player.health.exposure.reset_fall();
         player.handle.send(Outgoing::Packet(teleport_turning(
             teleport_id,
             position,

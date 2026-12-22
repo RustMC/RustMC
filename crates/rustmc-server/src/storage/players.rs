@@ -51,7 +51,7 @@ const EQUIPMENT: [(u8, &str); 5] = [
 ];
 
 /// The tag of a player's frost.
-const FROZEN_TAG: &str = "TicksFrozen";
+pub const FROZEN_TAG: &str = "TicksFrozen";
 /// RustMC's own tag for unreadable stacks that found no free slot.
 const WITHOUT_ROOM: &str = "rustmc:stacks_without_room";
 
