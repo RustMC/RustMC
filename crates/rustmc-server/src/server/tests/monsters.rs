@@ -272,7 +272,8 @@ fn zombie_skeleton_creeper_peaceful_and_pvp_combat_work_end_to_end() {
 
     // 2. Summon Skeleton 7 blocks away -> spawns with bow `SET_EQUIPMENT` & shoots an Arrow!
     send_command(&mut hunter, &format!("summon skeleton 7.5 {base_y} 0.5"));
-    let pkts = collect_until(&mut hunter, Duration::from_secs(10), |seen| {
+    // Only until the first arrow: more of them would kill the player.
+    let pkts = collect_until(&mut hunter, Duration::from_millis(100), |seen| {
         !added_entities(seen, ARROW_TYPE).is_empty()
     });
     let skel_eid = pkts
@@ -314,8 +315,8 @@ fn zombie_skeleton_creeper_peaceful_and_pvp_combat_work_end_to_end() {
     let before = pkts;
 
     // 3. Summon Creeper 1.8 blocks away -> swells (`10 01 01`), primes, explodes with 82-byte `EXPLODE` (36)!
-    // The skeleton goes first: on a slow runner its arrows killed the player
-    // before the creeper was done, and creepers leave the dead alone.
+    // The skeleton goes first: its arrows could kill the player, and creepers
+    // leave the dead alone.
     send_command(&mut hunter, "difficulty peaceful");
     send_command(&mut hunter, "difficulty normal");
     send_command(&mut hunter, &format!("summon creeper 2.0 {base_y} 0.5"));
