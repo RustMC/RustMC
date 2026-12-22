@@ -340,9 +340,11 @@ impl Game {
     /// because those columns are never saved.
     fn empty_journal(&mut self) -> bool {
         let store = &self.store;
+        let unsaved_items = self.items_not_in_files();
         let emptied = self.journal.retain(|subject| match subject {
             Subject::Block(pos) => store.is_journal_only(chunk_of_block(pos)),
-            Subject::Container(_) | Subject::Player(_) | Subject::Item(_) => false,
+            Subject::Item(uuid) => unsaved_items.contains(&uuid),
+            Subject::Container(_) | Subject::Player(_) => false,
         });
         if let Err(error) = &emptied {
             log::event("journal_reset_failed", &[("error", error)]);

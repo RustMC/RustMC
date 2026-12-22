@@ -148,6 +148,16 @@ impl Game {
         edits
     }
 
+    /// Items a save had to leave out, because the chunk they were dropped in
+    /// is still being loaded. Only the journal has them.
+    pub(in crate::server::game) fn items_not_in_files(&self) -> BTreeSet<[u8; 16]> {
+        self.drops
+            .values()
+            .filter(|item| self.item_work.is_unsaved(item.chunk()))
+            .map(|item| item.item.uuid)
+            .collect()
+    }
+
     /// Writes the items that are not in the entity files yet; `false` if
     /// that failed.
     pub(in crate::server::game) fn save_items(&mut self, timestamp: u32) -> bool {
@@ -186,3 +196,6 @@ impl Game {
         true
     }
 }
+
+#[cfg(test)]
+mod tests;
