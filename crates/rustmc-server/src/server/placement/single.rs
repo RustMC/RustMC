@@ -270,6 +270,11 @@ pub(super) fn apply_single_block_properties(
         props.insert("axis".to_owned(), request.face.axis().to_owned());
     }
 
+    // Leaves a player places never decay.
+    if props.contains_key("persistent") && tags.contains("minecraft:leaves", block) {
+        props.insert("persistent".to_owned(), "true".to_owned());
+    }
+
     if is_slab(block, props, tables, tags) {
         props.insert(
             "type".to_owned(),

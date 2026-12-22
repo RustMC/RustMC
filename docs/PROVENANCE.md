@@ -59,3 +59,33 @@ page of its own in `docs/provenance`, so that changes do not collide.
 | [Explosions](provenance/explosions.md) | Blast resistance of every block; which blocks break and what they drop |
 | **Bedrock Edition** | |
 | [Bedrock Edition](provenance/bedrock.md) | Bedrock session packets; Bedrock batch framing; Bedrock chunk packets |
+
+## Block neighbour connections (17 and 22 December 2026)
+
+Measured against the official 26.3 server with the block states of
+`reports/blocks.json` and the block tags of the official data:
+
+- **Side faces.** Fences, walls, panes and bars join a block with a full side
+  face: full blocks, `composter`, `mud`, `soul_sand`, double slabs and 8 layers
+  of snow, and one side of stairs, doors, open trapdoors, shelves, extended
+  pistons and piston heads, by their direction. Leaves, shulker boxes,
+  `barrier`, melons, pumpkins and chorus plants are never joined.
+- **Families.** Wooden fences join each other; a nether brick fence only its
+  own kind. Bars and panes join each other and walls. All of them join a fence
+  gate that stands across their direction. A gate beside a wall is lowered
+  (`in_wall`).
+- **Walls.** A joined side is `tall` when the block above covers it. The post
+  (`up`) stands under blocks of `#minecraft:wall_post_override`, under a wall
+  with a post, where the sides do not form a straight line or a cross, and under
+  a block that rests on the middle without a tall straight line below it.
+- **Stairs.** The shape follows the stairs in front first, then behind, of the
+  same half, unless stairs facing the same way stand on the other side.
+- **Leaves** that a player places are `persistent=true`.
+- **Verification (22 December).** The same clicks went to both servers: 54
+  chosen cases and 250 random placements and breaks in a 5x3x5 space (seed
+  202611), all 75 cells compared after each step. 304 checks, 0 differences.
+- **Every block.** The official server set each block beside a fence (4,304
+  shapes) and on a wall joined on all four sides (14,576 shapes), and RustMC's
+  rules were run over the saved world: 0 differences. This found 443 wall cases
+  that the chosen ones had missed: what a block covers often depends on the way
+  it faces.

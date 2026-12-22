@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fences, walls, glass panes, bars, fence gates and stairs take the shape that their
+  neighbours give them, as on the official server. Leaves placed by players stay.
 - Monsters that players leave behind go away as on the official server: at once beyond 128 blocks, and by chance after 30 seconds with nobody within 32. One with `PersistenceRequired` stays.
 - Lava, fire, campfires, magma blocks and cactus hurt, players drown under water and suffocate inside blocks, with the timing of the official server. Armor helps where it does there, water puts out a burning player, and air and fire are saved.
 - Falling, the void and starving now show the hurt effect, and a second hit within half a second counts only by what it adds.

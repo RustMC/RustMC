@@ -19,7 +19,7 @@ Minecraft Java 26.3 client, no mods needed.
 | Area | What you can do |
 | --- | --- |
 | **World** | The Overworld with biomes, caves, ores, trees, plants and light. About 98% of blocks match worlds made by the official server ([how it is measured](docs/PARITY.md)) |
-| **Building** | Breaking and placing blocks; doors, trapdoors, gates, levers and buttons; flowing water and lava; falling sand and gravel |
+| **Building** | Breaking and placing blocks; fences, walls and panes that connect; doors, trapdoors, gates, levers and buttons; flowing water and lava; falling sand and gravel |
 | **Items** | The full inventory, crafting with the recipe book, chests, barrels and furnaces |
 | **Survival** | Tools that wear out, hunger and food, experience, armor slots, fall damage, lava, fire, drowning and suffocation, death and respawning |
 | **Mobs** | Cows, pigs, sheep and chickens; zombies, skeletons, spiders and creepers |
