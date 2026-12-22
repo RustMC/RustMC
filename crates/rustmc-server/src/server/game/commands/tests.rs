@@ -248,3 +248,18 @@ fn the_ban_list_is_shown_whole_or_by_kind() {
     }
     assert!(parse("banlist everything").is_err());
 }
+
+#[test]
+fn the_signed_part_of_a_command_is_its_message() {
+    for (line, signed) in [
+        ("say hi there", Some(("message", "hi there"))),
+        ("kick Steve too loud", Some(("reason", "too loud"))),
+        ("ban Steve too loud", Some(("reason", "too loud"))),
+        ("ban-ip 10.0.0.7 too loud", Some(("reason", "too loud"))),
+        ("ban-ip 10.0.0.7", None),
+        ("list", None),
+        ("tp @s 1 2 3", None),
+    ] {
+        assert_eq!(message_argument(line), signed, "{line}");
+    }
+}

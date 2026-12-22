@@ -105,6 +105,8 @@ pub struct ServerConfig {
     pub whitelist: bool,
     /// When true, `/whitelist on` or `reload` kicks non-whitelisted online players.
     pub enforce_whitelist: bool,
+    /// In online mode, whether players without a chat key cannot chat.
+    pub enforce_secure_profile: bool,
     /// Seconds' worth of chat a player may write at once before they are
     /// disconnected; 0 or less is no limit.
     pub chat_spam_threshold_seconds: i32,
@@ -173,6 +175,7 @@ impl ServerConfig {
             ops_file: PathBuf::from(DEFAULT_OPS_FILE),
             whitelist: false,
             enforce_whitelist: false,
+            enforce_secure_profile: true,
             chat_spam_threshold_seconds: DEFAULT_SPAM_THRESHOLD_SECONDS,
             command_spam_threshold_seconds: DEFAULT_SPAM_THRESHOLD_SECONDS,
             whitelist_file: PathBuf::from(DEFAULT_WHITELIST_FILE),
@@ -202,7 +205,7 @@ pub fn default_workers() -> usize {
         .clamp(*GENERATION_WORKERS.start(), *GENERATION_WORKERS.end())
 }
 
-const KEYS: [&str; 33] = [
+const KEYS: [&str; 34] = [
     "worldgen_data",
     "bind_address",
     "port",
@@ -224,6 +227,7 @@ const KEYS: [&str; 33] = [
     "ops_file",
     "whitelist",
     "enforce_whitelist",
+    "enforce_secure_profile",
     "chat_spam_threshold_seconds",
     "command_spam_threshold_seconds",
     "whitelist_file",
@@ -341,6 +345,11 @@ pub fn parse_server(value: &toml::Value) -> Result<ServerConfig, String> {
         config.enforce_whitelist = value
             .as_bool()
             .ok_or_else(|| "`server.enforce_whitelist` must be true or false".to_owned())?;
+    }
+    if let Some(value) = table.get("enforce_secure_profile") {
+        config.enforce_secure_profile = value
+            .as_bool()
+            .ok_or_else(|| "`server.enforce_secure_profile` must be true or false".to_owned())?;
     }
     config.chat_spam_threshold_seconds = integer(
         table,

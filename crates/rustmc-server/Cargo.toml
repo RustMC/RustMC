@@ -20,5 +20,6 @@ rsa = { version = "=0.10.0", features = ["pkcs1v15"] }
 aes = "=0.9.4"
 cfb8 = "=0.9.1"
 sha1 = "=0.11.0"
+base64 = "=0.23.1"
 getrandom = { version = "=0.4.4", features = ["sys_rng"] }
 ureq = { version = "=3.5.2", default-features = false, features = ["rustls"] }

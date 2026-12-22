@@ -30,10 +30,11 @@ use crate::server::join::GameMode;
 use crate::storage::region_file::replace_atomically;
 
 /// The keys RustMC uses, with the official defaults.
-const DEFAULTS: [(&str, &str); 15] = [
+const DEFAULTS: [(&str, &str); 16] = [
     ("chat-spam-threshold-seconds", "10"),
     ("command-spam-threshold-seconds", "10"),
     ("difficulty", "easy"),
+    ("enforce-secure-profile", "true"),
     ("enforce-whitelist", "false"),
     ("gamemode", "survival"),
     ("level-name", "world"),
@@ -316,6 +317,10 @@ pub fn apply(
         .to_ascii_lowercase()
         .parse()
         .map_err(|_| "enforce-whitelist must be true or false".to_owned())?;
+    config.enforce_secure_profile = get("enforce-secure-profile")
+        .to_ascii_lowercase()
+        .parse()
+        .map_err(|_| "enforce-secure-profile must be true or false".to_owned())?;
     let any = i32::MIN..=i32::MAX;
     config.chat_spam_threshold_seconds = number(properties, "chat-spam-threshold-seconds", &any)?;
     config.command_spam_threshold_seconds =

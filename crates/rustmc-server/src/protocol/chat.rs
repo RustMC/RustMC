@@ -154,7 +154,9 @@ pub use packets::*;
 mod component;
 pub use component::*;
 mod player;
-pub use player::{ChatName, PlayerChat, chat_is_off, disguised_chat};
+mod signing;
+pub use player::{ChatName, PlayerChat, Signed, chat_refused, disguised_chat};
+pub use signing::{SessionUpdate, Signature, SignatureMemory, SignedBody};
 
 #[cfg(test)]
 mod tests;

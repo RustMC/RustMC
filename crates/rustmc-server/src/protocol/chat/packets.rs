@@ -8,8 +8,7 @@ use super::*;
 /// The last-seen acknowledgment tail of `chat` and `chat_command_signed`.
 ///
 /// These fields are mandatory, including when a message carries no signature.
-/// RustMC never sends signed `player_chat` messages, so they are parsed for
-/// framing and retained but not validated against a last-seen list.
+/// `server/game/chat/seen.rs` checks them against what the player was sent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct LastSeenUpdate {
     /// Message Count: messages seen since the client's last chat packet.
@@ -51,7 +50,7 @@ pub struct ChatPacket {
     /// Signature salt.
     pub salt: i64,
     /// Fixed-size signature, absent for unsigned messages.
-    pub signature: Option<[u8; SIGNATURE_LENGTH]>,
+    pub signature: Option<Signature>,
     /// Mandatory acknowledgment tail.
     pub last_seen: LastSeenUpdate,
 }
@@ -67,7 +66,7 @@ impl ChatPacket {
             0 => (None, rest),
             1 => {
                 let (signature, rest) = read_signature(rest)?;
-                (Some(signature), rest)
+                (Some(Signature::new(signature)), rest)
             }
             other => {
                 return Err(ProtocolError::Malformed(format!(
@@ -117,7 +116,7 @@ impl ChatCommandPacket {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ArgumentSignature {
     pub name: String,
-    pub signature: [u8; SIGNATURE_LENGTH],
+    pub signature: Signature,
 }
 
 /// Serverbound `chat_command_signed` packet (`0x08`).
@@ -158,7 +157,7 @@ impl SignedChatCommandPacket {
             let (signature, after) = read_signature(&rest[consumed..])?;
             argument_signatures.push(ArgumentSignature {
                 name: name.to_string(),
-                signature,
+                signature: Signature::new(signature),
             });
             rest = after;
         }
