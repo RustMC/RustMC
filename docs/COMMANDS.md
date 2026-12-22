@@ -15,9 +15,9 @@ on minecraft.wiki.
 | `help` | 0 | none | Lists the commands the sender may use |
 | `version`, `ver` | 0 | none | RustMC's version and commit, the Minecraft version, how long the server has run, its tick speed, and players and chunks loaded |
 | `list` | 0 | none | Players online and the limit |
-| `say` | 2 | a message | Sends `[sender] message` to everyone |
+| `say` | 2 | a message | Shows the message as `[sender] message` to everyone |
 | `gamemode` | 2 | a mode (name, abbreviation or 0 to 3), optionally a target | Changes the game mode; abilities and the tab list follow |
-| `tp`, `teleport` | 2 | a location or a player, optionally targets first | Teleports; `~` is relative to the sender, `^` is refused, the console needs absolute coordinates |
+| `tp`, `teleport` | 2 | a location or a player, optionally targets first; with targets, after the location also a rotation, `facing <location>` or `facing entity <player> [eyes\|feet]` | Teleports; `~` is relative to the sender, `^` is refused, the console needs absolute coordinates |
 | `give` | 2 | targets, an item and optionally a count (1 to 6,400) | Adds stacks of the item's vanilla stack size; what does not fit is reported, not dropped |
 | `time` | 2 | `set` (ticks, `d`/`s`/`t` units, or `day`, `noon`, `night`, `midnight`), `add`, `query daytime`/`gametime`/`day` | Changes or reports the day clock; every client is updated |
 | `difficulty` | 2 | optionally `peaceful`, `easy`, `normal` or `hard` | Reports or changes the world difficulty |

@@ -14,6 +14,7 @@
 use super::super::net::framing::Packet;
 use crate::java_packets::play::clientbound;
 use crate::java_wire::{pack_block_position, put_varint};
+use crate::protocol::movement::normalize_yaw;
 use crate::registry_manifest::RegistryManifest;
 
 /// The only dimension the playable server runs.
@@ -259,8 +260,41 @@ pub fn wait_for_chunks() -> Packet {
     }
 }
 
+/// How one angle of a teleported player changes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Turn {
+    To(f32),
+    /// From where the client looks when the packet arrives.
+    By(f32),
+}
+
+impl Turn {
+    /// The same turn within half a circle.
+    pub fn wrapped(self) -> Self {
+        match self {
+            Self::To(degrees) => Self::To(normalize_yaw(degrees)),
+            Self::By(degrees) => Self::By(normalize_yaw(degrees)),
+        }
+    }
+
+    /// The angle afterwards of a player who has `now`.
+    pub fn apply(self, now: f32) -> f32 {
+        match self {
+            Self::To(degrees) => degrees,
+            Self::By(degrees) => now + degrees,
+        }
+    }
+}
+
 /// Synchronize Player Position with absolute coordinates.
 pub fn teleport(teleport_id: u32, position: [f64; 3], yaw: f32, pitch: f32) -> Packet {
+    teleport_turning(teleport_id, position, [Turn::To(yaw), Turn::To(pitch)])
+}
+
+/// Like [`teleport`], with yaw and pitch that may count from the client's own.
+pub fn teleport_turning(teleport_id: u32, position: [f64; 3], turns: [Turn; 2]) -> Packet {
+    /// The flags that make yaw and pitch relative.
+    const RELATIVE: [u32; 2] = [0x08, 0x10];
     let mut body = Vec::new();
     put_varint(teleport_id, &mut body);
     for value in position {
@@ -269,9 +303,18 @@ pub fn teleport(teleport_id: u32, position: [f64; 3], yaw: f32, pitch: f32) -> P
     for velocity in [0f64; 3] {
         body.extend(velocity.to_be_bytes());
     }
-    body.extend(yaw.to_be_bytes());
-    body.extend(pitch.to_be_bytes());
-    body.extend(0u32.to_be_bytes()); // every field absolute
+    let mut flags = 0;
+    for (turn, relative) in turns.into_iter().zip(RELATIVE) {
+        let degrees = match turn {
+            Turn::To(degrees) => degrees,
+            Turn::By(degrees) => {
+                flags |= relative;
+                degrees
+            }
+        };
+        body.extend(degrees.to_be_bytes());
+    }
+    body.extend(flags.to_be_bytes());
     Packet {
         id: clientbound::PLAYER_POSITION,
         body,
