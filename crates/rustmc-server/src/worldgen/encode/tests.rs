@@ -12,7 +12,7 @@ use crate::chunk_adapter::{
 use crate::java_wire::read_varint;
 use crate::storage::nbt::{Tag, parse_network};
 use crate::storage::signs::{Sign, SignKind};
-use crate::worldgen::chunk::{CELLS, HEIGHT};
+use crate::worldgen::chunk::{CELLS, HEIGHT, without_sky};
 use crate::worldgen::light::fixture::*;
 use crate::worldgen::light::{LightScratch, light};
 
@@ -202,6 +202,26 @@ fn round_trip(
         }
     }
     decoded
+}
+
+#[test]
+fn a_chunk_without_its_sky_gives_the_same_packet() {
+    let blocks = table(12);
+    let scratch = &mut EncodeScratch::new(&blocks, BIOMES);
+    let cells = terrain(2, 5);
+    let short = without_sky(&cells);
+    assert!(short.len() < cells.len());
+    let light = lit(&blocks, &cells);
+    let [full, short] = [cells, short].map(|cells| {
+        let mut body = Vec::new();
+        let (signs, shown) = (Signs::new(), Default::default());
+        let biomes = biome_pattern(3);
+        encode(
+            &blocks, 1, 2, &cells, &biomes, &signs, &shown, &light, scratch, &mut body,
+        );
+        body
+    });
+    assert!(full == short);
 }
 
 fn biome_pattern(kinds: u16) -> Vec<u16> {
