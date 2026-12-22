@@ -8,6 +8,8 @@
 - A [guide](docs/HOSTING.md) shows how to run a server as a service, update it, back it up, keep it safe, and what it stores about players.
 - Chat arrives as messages of the player who wrote them, as on the official server: a click on the name starts a whisper command, the mouse over it shows the player, and players can hide or block somebody. `/say` has its own look too.
 - Chat is signed: the server checks that a message really is from the account it names, and passes the signature on, so the game no longer marks it as not secure. `enforce-secure-profile` is `true` by default, as on the official server.
+- IP bans: `/ban-ip`, `/pardon-ip` and `/banlist ips`, saved in `banned-ips.json` in the official format, so a list from an official server can be used. Everybody who plays from a banned address is disconnected at once.
+- The end of a timed ban is shown to the banned player in the way the official server writes it.
 - The chat setting of each player counts: with "Commands Only" or "Hidden" they no longer get chat, and with "Hidden" they are told that they cannot chat.
 - Players who flood the chat or send too many commands at once are disconnected, with the official limits and the settings `chat-spam-threshold-seconds` and `command-spam-threshold-seconds`.
 - The log now also says when the server itself disconnected a player, and why.

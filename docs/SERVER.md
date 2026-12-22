@@ -74,6 +74,7 @@ underscores (`online-mode` becomes `online_mode`).
 | `command_spam_threshold_seconds` | `10` | The same for commands, with their own count. |
 | `whitelist_file` | `whitelist.json` | Whitelist in vanilla's format. |
 | `banned_players_file` | `banned-players.json` | Player bans in vanilla's format. |
+| `banned_ips_file` | `banned-ips.json` | Address bans in vanilla's format. |
 | `autosave_interval_seconds` | `300` | Seconds between saves, 10 to 3,600; edits in between are kept by the journal. |
 | `generation_workers` | cores minus one | Chunk generation threads, 1 to 64. |
 | `session_server` | Mojang's | Session server base URL for online mode. |

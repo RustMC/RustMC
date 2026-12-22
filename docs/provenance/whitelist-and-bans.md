@@ -39,3 +39,36 @@ and raw login probes:
   https://api.minecraftservices.com/minecraft/profile/lookup/name/<name>`
   answers `{"id", "name"}` with 200, and 404 for a name nobody has. The words of
   the replies for a failed lookup and an unsaved whitelist switch are RustMC's.
+
+## Address bans (22 December 2026)
+
+Measured on the official Java 26.3 server with its console, a test operator and
+test players; the same steps are in `server/tests/access.rs`:
+
+- **File.** `banned-ips.json` holds `{"ip", "created", "source", "expires",
+  "reason"?}` like the list of players. Version 6 addresses are written in full
+  (`0:0:0:0:0:0:0:5`).
+- **Order at login.** Banned name, then whitelist, then banned address.
+  Operators pass the whitelist but not an address ban.
+- **Messages.** `multiplayer.disconnect.banned_ip.reason` at login, with
+  `multiplayer.disconnect.banned_ip.expiration` for a timed ban, and
+  `multiplayer.disconnect.ip_banned` for those who are playing. The one who bans
+  their own address gets the reply first and is disconnected too.
+- **Dates in messages** read `2027-01-05 at 10:00:00 GMT+05:30`; a server in the
+  zone UTC writes `UTC`, one in London in winter `GMT`. The bans of players use
+  the same form, which corrects what RustMC sent before.
+- **Replies** of `ban-ip`, `pardon-ip` and `banlist`, with a valid address, a
+  player, nonsense and an address that is or is not banned.
+
+The same 21 steps (commands, joins and a player who is banned while playing) were
+then run on both servers: replies, messages at login, the message in the game and
+the saved file are the same.
+
+Not the same:
+
+- `ban-ip` and `pardon-ip` also take version 6 addresses; the official commands
+  stop at the colon.
+- An entry of the file that is not an address is skipped and logged; the
+  official server lists it, although it can match nobody.
+- `banlist` shows bans in the order they were made; the official order varies.
+- Other operators are not told about commands, for no command yet.

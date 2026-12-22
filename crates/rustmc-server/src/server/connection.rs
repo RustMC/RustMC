@@ -228,7 +228,7 @@ fn read_loop(
     events: &SyncSender<Event>,
 ) -> Result<(), String> {
     let mut decoder = FrameDecoder::new(config.max_packet_bytes);
-    let mut login = Some(Login::new(context));
+    let mut login = Some(Login::new(context, handle.peer.ip()));
     let deadline = Instant::now() + Duration::from_millis(config.login_timeout_ms);
     let mut rate = RateLimit::new(config.read_bytes_per_second);
     let mut buffer = [0u8; READ_CHUNK];
