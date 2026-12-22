@@ -4,11 +4,12 @@
 //! Why: multiplayer needs every client to know who is online and where the
 //! players it can see are; the game loop is the only place that knows both.
 //! Done: Player Info Update for every player (the joining one included) and
-//! Player Info Remove on leaving; a player's entity is spawned for a viewer
+//! Player Info Remove on leaving, with a line in the chat; a player's entity is spawned for a viewer
 //! while the viewer has the chunk it stands in and removed otherwise;
 //! position, rotation and head rotation sent once per tick for players that
 //! moved.
-//! TODO: the latency shown in the tab list; sprinting, swimming and gliding
+//! TODO: the old name of a player who changed it, in the line about joining;
+//! the latency shown in the tab list; sprinting, swimming and gliding
 //! poses. Sneaking, swings, equipment and skin layers are in `appearance`.
 //!
 //! Sources: minecraft.wiki `Java Edition protocol/Packets` for 26.3, protocol
@@ -23,6 +24,8 @@ use super::{Game, Player};
 use crate::java_packets::play::clientbound;
 use crate::java_wire::put_varint;
 use crate::net::framing::Packet;
+use crate::net::identity::GameProfile;
+use crate::protocol::chat::player_notice;
 use crate::protocol::entity_spawn::{
     EntitySpawnAngles, RemoveEntitiesPacket, SpawnEntityPacket, angle_to_byte,
 };
@@ -46,6 +49,19 @@ const JOIN_ACTIONS: u8 = PlayerInfoAction::ADD_PLAYER
 
 /// Entity Position Sync path type for a plain position (wiki: 0 = Linear).
 const PATH_LINEAR: u32 = 0;
+
+/// What the chat says when a player comes or goes, as keys the client
+/// translates.
+const JOINED: &str = "multiplayer.player.joined";
+const LEFT: &str = "multiplayer.player.left";
+
+fn notice(text: &str, profile: &GameProfile) -> Option<Packet> {
+    let body = player_notice(text, &profile.name, &profile.uuid).ok()?;
+    Some(Packet {
+        id: clientbound::SYSTEM_CHAT,
+        body,
+    })
+}
 
 impl Game {
     /// The tab-list entry for one player.
@@ -81,8 +97,16 @@ impl Game {
     }
 
     /// Announces a player who just joined: everyone learns about them, and
-    /// they learn about everyone (themselves included).
+    /// they learn about everyone (themselves included). Only the others are
+    /// told in the chat.
     pub(super) fn announce(&mut self, id: ConnectionId) {
+        if let Some(player) = self.players.get(&id)
+            && let Some(notice) = notice(JOINED, &player.profile)
+        {
+            self.broadcast_to(notice, |other| {
+                other.entity_id != player.entity_id && other.chat_mode.shows_system()
+            });
+        }
         let Some(entry) = self.info_entry(id) else {
             return;
         };
@@ -131,11 +155,14 @@ impl Game {
         }
     }
 
-    /// Tells the remaining players that `uuid` (entity `entity_id`) left.
-    pub(super) fn depart(&mut self, uuid: [u8; 16], entity_id: i32) {
+    /// Tells the remaining players that this player (entity `entity_id`) left.
+    pub(super) fn depart(&mut self, profile: &GameProfile, entity_id: i32) {
+        if let Some(notice) = notice(LEFT, profile) {
+            self.tell_all(notice);
+        }
         let mut body = Vec::new();
         put_varint(1, &mut body);
-        body.extend(uuid);
+        body.extend(profile.uuid);
         let removed = Arc::new(Packet {
             id: clientbound::PLAYER_INFO_REMOVE,
             body,

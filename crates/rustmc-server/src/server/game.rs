@@ -827,7 +827,7 @@ impl Game {
         let player = self.players.remove(&id)?;
         self.save_player(&player);
         self.online.store(self.players.len(), Ordering::Relaxed);
-        self.depart(player.profile.uuid, player.entity_id);
+        self.depart(&player.profile, player.entity_id);
         Some(player)
     }
 

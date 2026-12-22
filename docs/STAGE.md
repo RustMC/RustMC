@@ -65,7 +65,7 @@ Version 0.3.0 for Minecraft Java 26.3. Last updated 22 December 2026.
 
 ## Playing together
 
-- [x] Chat
+- [x] Chat, with a line when somebody joins or leaves
 - [x] [Commands](COMMANDS.md), suggested while you type
 - [x] See other players move
 - [x] See them sneak, swing an arm, hold items and wear armor, with their skin layers

@@ -461,7 +461,8 @@ impl Game {
         self.broadcast_to(packet, |_| true);
     }
 
-    fn broadcast_to(&self, packet: Packet, wants: impl Fn(&Player) -> bool) {
+    /// Sends one packet to every player who `wants` it.
+    pub(super) fn broadcast_to(&self, packet: Packet, wants: impl Fn(&Player) -> bool) {
         let shared = Arc::new(packet);
         for player in self.players.values().filter(|player| wants(player)) {
             player.handle.send(Outgoing::Shared(Arc::clone(&shared)));

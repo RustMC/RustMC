@@ -51,6 +51,15 @@ Nine players wrote at different speeds, and with other values in
 - 0 and -1 turn a limit off. Operators have none. What a player writes while
   their own chat is off is not counted.
 
+## Joining and leaving
+
+When a player joins, the others get a yellow System Chat Message
+`multiplayer.player.joined` with the player's name, before the packets that show
+the player. The joining player gets none. When a player leaves, is kicked or logs
+in a second time, it is `multiplayer.player.left`, also before the other packets.
+Nothing is said when the server stops. Who has chat set to "Hidden" does not get
+them.
+
 ## Signed chat
 
 For this the official server ran with a stand-in for the account service on the
@@ -125,5 +134,7 @@ official server sent it. Not the same yet:
   RustMC asks at the start and once a day, and every five minutes after a failure.
 - Without the service the setting `enforce-secure-profile` has no effect; the
   official server was only seen without the service in offline mode.
+- A player whose name changed since the last visit should be announced with
+  `multiplayer.player.joined.renamed` and the old name.
 - `/me` and `/msg` do not exist.
 - The names in replies to commands are plain text.

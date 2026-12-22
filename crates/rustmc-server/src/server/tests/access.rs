@@ -16,7 +16,7 @@ fn send_command(client: &mut Client, command: &str) {
 fn next_system_chat(client: &mut Client) -> String {
     loop {
         let packet = client.receive();
-        if packet.id == play::clientbound::SYSTEM_CHAT {
+        if packet.id == play::clientbound::SYSTEM_CHAT && !says_that_player(&packet, "", "") {
             // NBT TAG_String (0x08) + u16 length + UTF-8 bytes + overlay bool
             assert_eq!(packet.body.first().copied(), Some(0x08));
             let len = u16::from_be_bytes([packet.body[1], packet.body[2]]) as usize;

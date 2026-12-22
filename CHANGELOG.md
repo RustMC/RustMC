@@ -14,6 +14,7 @@
 - IP bans: `/ban-ip`, `/pardon-ip` and `/banlist ips`, saved in `banned-ips.json` in the official format, so a list from an official server can be used. Everybody who plays from a banned address is disconnected at once.
 - The server checks how players move, by the limits of the official server: moves into or through walls and moves that are too far are undone, and players who hover in Survival or move twice in a tick are disconnected.
 - The end of a timed ban is shown to the banned player in the way the official server writes it.
+- The chat says in yellow when a player joins or leaves.
 - The chat setting of each player counts: with "Commands Only" or "Hidden" they no longer get chat, and with "Hidden" they are told that they cannot chat.
 - Players who flood the chat or send too many commands at once are disconnected, with the official limits and the settings `chat-spam-threshold-seconds` and `command-spam-threshold-seconds`.
 - The Pterodactyl egg installs again. It needs no packages any more, which Debian had stopped serving for the panel's image.
