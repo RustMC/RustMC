@@ -31,6 +31,8 @@ enum Parser {
     OnePlayer,
     Profile,
     Location,
+    Rotation,
+    Anchor,
     Item,
     Message,
     GameMode,
@@ -47,6 +49,8 @@ impl Parser {
             Self::Players | Self::OnePlayer => 6,
             Self::Profile => 7,
             Self::Location => 10,
+            Self::Rotation => 29,
+            Self::Anchor => 38,
             Self::Item => 14,
             Self::Message => 20,
             Self::GameMode => 42,
@@ -63,7 +67,13 @@ impl Parser {
             Self::OnePlayer => body.push(PLAYERS_ONLY | SINGLE),
             // The least number of ticks.
             Self::Time => body.extend(0i32.to_be_bytes()),
-            Self::Profile | Self::Location | Self::Item | Self::Message | Self::GameMode => {}
+            Self::Profile
+            | Self::Location
+            | Self::Rotation
+            | Self::Anchor
+            | Self::Item
+            | Self::Message
+            | Self::GameMode => {}
         }
     }
 }
@@ -103,15 +113,27 @@ impl Node {
 }
 
 fn teleport(name: &'static str) -> Node {
-    let to = || {
-        [
+    let destination = || argument("destination", Parser::OnePlayer, vec![]);
+    let anchor = argument("facingAnchor", Parser::Anchor, vec![]);
+    let entity = argument("facingEntity", Parser::OnePlayer, vec![anchor]).or_end();
+    let facing = vec![
+        word("entity", vec![entity]),
+        argument("facingLocation", Parser::Location, vec![]),
+    ];
+    let look = vec![
+        argument("rotation", Parser::Rotation, vec![]),
+        word("facing", facing),
+    ];
+    let place = argument("location", Parser::Location, look).or_end();
+    let targets = argument("targets", Parser::Players, vec![place, destination()]);
+    word(
+        name,
+        vec![
             argument("location", Parser::Location, vec![]),
-            argument("destination", Parser::OnePlayer, vec![]),
-        ]
-    };
-    let [location, destination] = to();
-    let targets = argument("targets", Parser::Players, to().into());
-    word(name, vec![location, destination, targets])
+            destination(),
+            targets,
+        ],
+    )
 }
 
 /// Every command, in the order `help` lists them.
@@ -313,6 +335,8 @@ mod tests {
             Some(Parser::Message) => "some words",
             Some(Parser::GameMode) => "creative",
             Some(Parser::Time) => "5d",
+            Some(Parser::Rotation) => "~ -30.5",
+            Some(Parser::Anchor) => "eyes",
         };
         let typed = format!("{typed} {example}");
         if node.runs {

@@ -433,7 +433,7 @@ impl Game {
         if let Some(player) = self.players.get(&actor) {
             player.acknowledge(sequence);
             if kept && let Some(message) = system_message(HOLDS_UNREAD_STACKS) {
-                player.handle.send(Outgoing::Packet(message));
+                player.tell(message);
             }
             if !changed && let Some(current) = current {
                 player

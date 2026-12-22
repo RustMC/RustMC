@@ -20,6 +20,8 @@ use crate::net::session_server::{MOJANG_PROFILE_SERVER, MOJANG_SESSION_SERVER};
 pub const DEFAULT_PORT: u16 = 25565;
 /// Vanilla's default `max-players`.
 pub const DEFAULT_MAX_PLAYERS: usize = 20;
+/// The official limit for chat and for commands.
+const DEFAULT_SPAM_THRESHOLD_SECONDS: i32 = 10;
 /// Vanilla's default `network-compression-threshold`.
 pub const DEFAULT_COMPRESSION_THRESHOLD: usize = 256;
 /// Vanilla's default `view-distance`.
@@ -102,6 +104,11 @@ pub struct ServerConfig {
     pub whitelist: bool,
     /// When true, `/whitelist on` or `reload` kicks non-whitelisted online players.
     pub enforce_whitelist: bool,
+    /// Seconds' worth of chat a player may write at once before they are
+    /// disconnected; 0 or less is no limit.
+    pub chat_spam_threshold_seconds: i32,
+    /// The same for commands.
+    pub command_spam_threshold_seconds: i32,
     /// The whitelist file, in vanilla's `whitelist.json` format.
     pub whitelist_file: PathBuf,
     /// The player-ban file, in vanilla's `banned-players.json` format.
@@ -163,6 +170,8 @@ impl ServerConfig {
             ops_file: PathBuf::from(DEFAULT_OPS_FILE),
             whitelist: false,
             enforce_whitelist: false,
+            chat_spam_threshold_seconds: DEFAULT_SPAM_THRESHOLD_SECONDS,
+            command_spam_threshold_seconds: DEFAULT_SPAM_THRESHOLD_SECONDS,
             whitelist_file: PathBuf::from(DEFAULT_WHITELIST_FILE),
             banned_players_file: PathBuf::from(DEFAULT_BANNED_PLAYERS_FILE),
             properties_file: None,
@@ -189,7 +198,7 @@ pub fn default_workers() -> usize {
         .clamp(*GENERATION_WORKERS.start(), *GENERATION_WORKERS.end())
 }
 
-const KEYS: [&str; 30] = [
+const KEYS: [&str; 32] = [
     "worldgen_data",
     "bind_address",
     "port",
@@ -211,6 +220,8 @@ const KEYS: [&str; 30] = [
     "ops_file",
     "whitelist",
     "enforce_whitelist",
+    "chat_spam_threshold_seconds",
+    "command_spam_threshold_seconds",
     "whitelist_file",
     "banned_players_file",
     "autosave_interval_seconds",
@@ -326,6 +337,18 @@ pub fn parse_server(value: &toml::Value) -> Result<ServerConfig, String> {
             .as_bool()
             .ok_or_else(|| "`server.enforce_whitelist` must be true or false".to_owned())?;
     }
+    config.chat_spam_threshold_seconds = integer(
+        table,
+        "chat_spam_threshold_seconds",
+        config.chat_spam_threshold_seconds,
+        &(i32::MIN..=i32::MAX),
+    )?;
+    config.command_spam_threshold_seconds = integer(
+        table,
+        "command_spam_threshold_seconds",
+        config.command_spam_threshold_seconds,
+        &(i32::MIN..=i32::MAX),
+    )?;
     if let Some(file) = text(table, "whitelist_file")? {
         if file.is_empty() {
             return Err("`server.whitelist_file` must not be empty".to_owned());
