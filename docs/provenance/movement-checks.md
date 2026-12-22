@@ -44,6 +44,13 @@ came out the same but hovering with levitation, which RustMC does not have. Move
 that are sent in one go can fall into two server ticks; then both servers accept
 some they would undo otherwise.
 
+The real 26.3 client then played a course on RustMC: it walked, sprinted, jumped,
+swam, crawled, climbed and sneaked past stairs, slabs, doors, fences, walls,
+panes, bars, water, ice, slime and ladders, and through a field of random blocks
+for a minute. No move on the course was undone. One was undone after a teleport
+to a place that was not generated yet: the client falls for one tick there, and
+was put back where it should be.
+
 ## Not the same
 
 - Only blocks whose shape is known exactly stop a player: whole blocks, stairs,
