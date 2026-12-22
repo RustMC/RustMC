@@ -84,6 +84,31 @@ and it also sends it to other players, who see no difference from it.
 Leather armor is the item tag `freeze_immune_wearables` of the official data.
 Mobs are not covered: [issue 287](https://github.com/RustMC/RustMC/issues/287).
 
+## Falls
+
+Recorded on 23 December 2026. A player with 1,024 health was put 16 blocks above
+a floor and sent the moves of a falling client, landing on or in each of these:
+
+| Where the fall ends | Damage |
+| --- | --- |
+| Stone and other blocks | the distance less 3, rounded down: 13 from 16 blocks, 3 from 6.99, 1 from 4.25, 0 from 3.5 |
+| Hay, honey | a fifth of that: 2 from 15 blocks, 1 from 9, 0 from 4 |
+| Bed | half the distance counts: 4 from 15.4 blocks |
+| Slime, sneaking or not | none |
+| Tip of a dripstone that points up | `(distance + 2.5 - 3) * 2`, damage type `stalagmite`: 29 from 15.3 blocks, 9 from 5, 3 from 2, 1 from 1 |
+| Base of a dripstone | as stone |
+| Water of any depth, seagrass, waterlogged slab, cobweb, berry bush | none, also when the body only touches them from the side |
+| Powder snow, ladder, vines, scaffolding | none when the feet are in them; from the side no difference |
+| A cobweb or ladder 8 blocks above the floor | 2 and 5: the fall counts anew from where the body leaves the web, or from the last step that began on the ladder |
+| Lava three blocks deep | the distance so far is halved every tick in lava |
+
+At an edge the block nearest to the middle of the player counts, and under a
+carpet the block below it (0.2 below the feet).
+
+The same 30 falls were then made on both servers in the same world, and the
+damage compared. Which blocks end a fall for the feet is the block tag
+`fall_damage_resetting`.
+
 ## Read, not measured
 
 - A player who does not fit standing crouches, and one who does not fit

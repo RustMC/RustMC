@@ -1,5 +1,6 @@
 //! What the world itself does to a player: lava, fire, water, walls, hot or
-//! sharp blocks, and the cold of powder snow (`freeze`).
+//! sharp blocks, the cold of powder snow (`freeze`) and the end of a fall
+//! (`landing`).
 //!
 //! Why: survival has to be dangerous, and the server owns health, air and the
 //! burning timer, so a client cannot ignore any of them.
@@ -32,6 +33,7 @@
 use std::sync::Arc;
 
 mod freeze;
+mod landing;
 
 pub use freeze::Pace;
 
@@ -102,6 +104,8 @@ const WATER_PLANTS: [&str; 4] = ["kelp", "kelp_plant", "seagrass", "tall_seagras
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Hazard {
     Fall,
+    /// A fall onto the tip of a dripstone.
+    Stalagmite,
     Void,
     Starve,
     Drown,
@@ -120,6 +124,7 @@ impl Hazard {
     pub fn damage_type(self) -> &'static str {
         match self {
             Self::Fall => "minecraft:fall",
+            Self::Stalagmite => "minecraft:stalagmite",
             Self::Void => "minecraft:out_of_world",
             Self::Starve => "minecraft:starve",
             Self::Drown => "minecraft:drown",
@@ -154,6 +159,7 @@ impl Hazard {
     pub fn message(self, name: &str) -> String {
         match self {
             Self::Fall => format!("{name} fell from a high place"),
+            Self::Stalagmite => format!("{name} was impaled on a stalagmite"),
             Self::Void => format!("{name} fell out of the world"),
             Self::Starve => format!("{name} starved to death"),
             Self::Drown => format!("{name} drowned"),
@@ -521,6 +527,9 @@ impl Game {
             let Some(player) = self.players.get_mut(&id) else {
                 continue;
             };
+            if at.in_lava {
+                player.health.slow_fall(position[1]);
+            }
             let mut harmed = Harmed::default();
             if vulnerable {
                 player.health.body = next_body.unwrap_or(body);
