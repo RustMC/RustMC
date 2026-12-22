@@ -4,7 +4,7 @@
 //! rather than a fixed block enum. Sections that hold a single state (open
 //! air, solid rock) keep one value instead of 4,096.
 //! Done: reads, writes with section promotion, conversion to the chunk
-//! adapter's column for encoding.
+//! adapter's column for encoding; the text of its signs.
 //! TODO: palette compression of mixed sections in memory (a full section costs
 //! 8 KiB).
 
@@ -12,6 +12,8 @@ use crate::chunk_adapter::{
     CHUNK_BIOMES, CHUNK_SIDE, EncodeError, OVERWORLD_HEIGHT, OVERWORLD_MIN_Y, SECTION_CELLS,
     SECTION_HEIGHT, SECTIONS, VanillaChunk,
 };
+
+use crate::storage::signs::{Sign, Signs};
 
 /// Highest buildable Y (exclusive) in the overworld.
 pub const MAX_Y: i32 = OVERWORLD_MIN_Y + OVERWORLD_HEIGHT as i32;
@@ -45,7 +47,7 @@ pub struct SavedTick {
 }
 
 /// One 16x384x16 column.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Column {
     pub x: i32,
     pub z: i32,
@@ -53,6 +55,7 @@ pub struct Column {
     biomes: Vec<u32>,
     block_ticks: Vec<SavedTick>,
     fluid_ticks: Vec<SavedTick>,
+    signs: Signs,
 }
 
 fn cell(x: usize, local_y: usize, z: usize) -> usize {
@@ -69,6 +72,7 @@ impl Column {
             biomes: vec![biome; CHUNK_BIOMES],
             block_ticks: Vec::new(),
             fluid_ticks: Vec::new(),
+            signs: Signs::new(),
         }
     }
 
@@ -229,6 +233,25 @@ impl Column {
     pub fn set_ticks(&mut self, block_ticks: Vec<SavedTick>, fluid_ticks: Vec<SavedTick>) {
         self.block_ticks = block_ticks;
         self.fluid_ticks = fluid_ticks;
+    }
+
+    /// What is written on the signs in this column. A sign without an entry is
+    /// blank.
+    pub fn signs(&self) -> &Signs {
+        &self.signs
+    }
+
+    /// Replaces what is written on the signs in this column.
+    pub fn set_signs(&mut self, signs: Signs) {
+        self.signs = signs;
+    }
+
+    /// Replaces or removes what is known about the sign at `pos`.
+    pub fn set_sign(&mut self, pos: (i32, i32, i32), sign: Option<Sign>) {
+        match sign {
+            Some(sign) => self.signs.insert(pos, sign),
+            None => self.signs.remove(&pos),
+        };
     }
 
     /// The full column in the chunk adapter's layout, for encoding.

@@ -9,8 +9,8 @@
 //! iron doors and trapdoors left closed to hand clicks, sneak bypass via
 //! `Player Input`, sound packets with actor exclusion matching vanilla.
 //! TODO: redstone signals, and arrows that press wooden buttons. Chests,
-//! crafting tables and furnaces open through `chests`, `crafting_table` and
-//! `furnaces`.
+//! crafting tables, furnaces and signs open through `chests`, `crafting_table`,
+//! `furnaces` and `signs`.
 //!
 //! Sources: minecraft.wiki `Java Edition protocol/Packets` (Player Input,
 //! Sound Effect); all block families, sound names, volumes, pitches, actor
@@ -410,6 +410,7 @@ impl Game {
         if self.try_open_crafting_table(id, action.pos, action.sequence, base)
             || self.try_open_furnace(id, action.pos, action.sequence, base)
             || self.try_open_container(id, action.pos, action.sequence, base, props)
+            || self.try_use_sign(id, action, base, props)
         {
             return true;
         }

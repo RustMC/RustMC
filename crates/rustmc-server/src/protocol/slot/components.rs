@@ -73,51 +73,34 @@ pub(super) fn decode_text_component(
     input: &[u8],
     component_name: &'static str,
 ) -> Result<(TextComponent, usize), SlotError> {
-    let (tag, consumed) = read_anonymous_network_nbt(input).map_err(|err| match err {
-        BlockEntityError::UnexpectedEof => SlotError::Truncated,
-        BlockEntityError::Malformed(msg) => SlotError::InvalidTextComponent {
-            component: component_name,
-            reason: msg,
-        },
-        _ => SlotError::InvalidTextComponent {
-            component: component_name,
-            reason: "invalid network NBT in text component",
-        },
+    let refuse = |reason| SlotError::InvalidTextComponent {
+        component: component_name,
+        reason,
+    };
+    let (tag, consumed) = parse_network(input).map_err(|error| match error {
+        NetworkNbtError::Truncated => SlotError::Truncated,
+        NetworkNbtError::Malformed => refuse("invalid network NBT in text component"),
     })?;
-    match tag {
-        NbtTag::String(text) => Ok((TextComponent::Literal(text), consumed)),
-        NbtTag::Compound(entries) => {
-            if entries.len() != 1 {
-                return Err(SlotError::InvalidTextComponent {
-                    component: component_name,
-                    reason: "text component compound must contain only `text` or `translate`",
-                });
-            }
-            let (key, value) = &entries[0];
-            match (key.as_str(), value) {
-                ("text", NbtTag::String(text)) => {
-                    Ok((TextComponent::Literal(text.clone()), consumed))
-                }
-                ("translate", NbtTag::String(tr_key)) => Ok((
-                    TextComponent::Translatable {
-                        key: tr_key.clone(),
-                    },
-                    consumed,
-                )),
-                ("text" | "translate", _) => Err(SlotError::InvalidTextComponent {
-                    component: component_name,
-                    reason: "text component field value must be a TAG_String",
-                }),
-                _ => Err(SlotError::InvalidTextComponent {
-                    component: component_name,
-                    reason: "unsupported field in text component compound",
-                }),
-            }
+    let entries = match tag {
+        Some(Tag::String(text)) => return Ok((TextComponent::Literal(text), consumed)),
+        Some(Tag::Compound(entries)) => entries,
+        _ => {
+            return Err(refuse(
+                "text component root tag must be TAG_Compound or TAG_String",
+            ));
         }
-        _ => Err(SlotError::InvalidTextComponent {
-            component: component_name,
-            reason: "text component root tag must be TAG_Compound or TAG_String",
-        }),
+    };
+    let mut entries = entries.into_iter();
+    let (Some((key, value)), None) = (entries.next(), entries.next()) else {
+        return Err(refuse(
+            "text component compound must contain only `text` or `translate`",
+        ));
+    };
+    match (key.as_str(), value) {
+        ("text", Tag::String(text)) => Ok((TextComponent::Literal(text), consumed)),
+        ("translate", Tag::String(key)) => Ok((TextComponent::Translatable { key }, consumed)),
+        ("text" | "translate", _) => Err(refuse("text component field value must be a TAG_String")),
+        _ => Err(refuse("unsupported field in text component compound")),
     }
 }
 

@@ -40,6 +40,7 @@ mod movement;
 mod players;
 mod reach;
 mod recipe_book;
+mod signs;
 mod stats;
 mod ticks;
 mod use_block;
@@ -205,6 +206,7 @@ pub struct Game {
     recipes: Option<Recipes>,
     drops: HashMap<i32, drops::Dropped>,
     item_work: drops::persist::ItemWork,
+    sign_writers: signs::SignWriters,
     animals: HashMap<i32, animals::Animal>,
     falling: BTreeMap<i32, falling::FallingBlock>,
     resting_heights: falling::heights::RestingHeights,
@@ -293,6 +295,7 @@ impl Game {
             recipes: rules.recipes,
             drops: HashMap::new(),
             item_work: drops::persist::ItemWork::default(),
+            sign_writers: signs::SignWriters::default(),
             animals: HashMap::new(),
             falling: BTreeMap::new(),
             resting_heights: Default::default(),
@@ -567,6 +570,7 @@ impl Game {
                 Some(self.recipe_book_change_settings(id, body))
             }
             serverbound::RECIPE_BOOK_SEEN_RECIPE => Some(self.recipe_book_seen_recipe(id, body)),
+            serverbound::SIGN_UPDATE => Some(self.sign_update(id, body)),
             serverbound::USE_ITEM => Some(self.use_item(id, body)),
             serverbound::INTERACT => Some(self.interact_entity(id, body)),
             serverbound::ATTACK => Some(self.attack_entity(id, body)),
@@ -677,6 +681,7 @@ impl Game {
         self.tick_consuming();
         self.tick_scheduled();
         self.tick_falling();
+        self.tick_sign_writers();
         self.tick_drops();
         self.tick_xp_orbs();
         self.tick_animals();

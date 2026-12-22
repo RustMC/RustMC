@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- You can write on signs. Placing or using a sign opens the editor on the side you stand at, dyes, glow ink, ink sacs and honeycomb work, and the text is saved in the format of the official server and survives a crash.
+- Chunks list their chests, signs, heads, banners and other block entities as on the official server, so they are there for players who join later. The food on a campfire or the pattern of a banner is not shown yet.
 - Items on the ground stay there after a restart and after a crash, in the entity files of the official server. Before, they were gone. They do not grow older while nobody is near.
 - Items from another version or a modded server that RustMC cannot read are no longer lost. Nothing can be put into their slots, and a chest, barrel or furnace that holds one does not break; the player is told why.
 - After a crash, blocks, chests, furnaces and inventories are as they were at the end of the last tick, all together. Before, a placed block could stay while its item was back in the inventory, and a stack on the cursor or in a crafting grid was lost.

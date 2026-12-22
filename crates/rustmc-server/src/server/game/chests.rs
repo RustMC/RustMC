@@ -43,6 +43,7 @@ use crate::storage::containers::{
     CONTAINER_SLOTS, ContainerData, entity_id_for_block, read_container_entity,
 };
 use crate::storage::journal::Edit;
+use crate::storage::signs::Sign;
 use crate::storage::world_files::StorageError;
 use crate::vanilla::feature::BlockTags;
 use crate::world::container::Layout;
@@ -286,6 +287,12 @@ impl Game {
         for edit in edits {
             if let Edit::Player { uuid, tag } = edit {
                 self.source.files.write_player_file(uuid, tag)?;
+                continue;
+            }
+            if let Edit::Set { pos, tag } = edit
+                && let Some((_, sign)) = Sign::read(tag)
+            {
+                self.replay_sign(*pos, sign);
                 continue;
             }
             if self.replay_furnace_edit(edit)? {

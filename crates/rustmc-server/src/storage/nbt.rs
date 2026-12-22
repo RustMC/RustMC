@@ -74,18 +74,49 @@ pub fn parse_root(bytes: &[u8]) -> Result<Tag, String> {
     Ok(Tag::Compound(cur.compound(1)?))
 }
 
+/// Why a tag in a packet cannot be read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NetworkNbtError {
+    /// The input ends before the tag does.
+    Truncated,
+    Malformed,
+}
+
+/// Reads a tag as packets carry it, its type followed by its content, and says
+/// how many bytes it took. `Ok(None)` is the end tag, which stands for nothing.
+pub fn parse_network(bytes: &[u8]) -> Result<(Option<Tag>, usize), NetworkNbtError> {
+    let mut reader = Reader::new(bytes);
+    let tag = match reader.u8() {
+        Ok(0) => Ok(None),
+        Ok(kind) => reader.payload(kind, 1).map(Some),
+        Err(error) => Err(error),
+    };
+    match tag {
+        Ok(tag) => Ok((tag, reader.pos)),
+        Err(_) if reader.ran_out => Err(NetworkNbtError::Truncated),
+        Err(_) => Err(NetworkNbtError::Malformed),
+    }
+}
+
 struct Reader<'a> {
     bytes: &'a [u8],
     pos: usize,
+    /// Something longer than the rest of the input was asked for.
+    ran_out: bool,
 }
 
 impl<'a> Reader<'a> {
     fn new(bytes: &'a [u8]) -> Self {
-        Self { bytes, pos: 0 }
+        Self {
+            bytes,
+            pos: 0,
+            ran_out: false,
+        }
     }
     fn take(&mut self, n: usize) -> Result<&'a [u8], String> {
         let end = self.pos.checked_add(n).ok_or("length overflow")?;
         if end > self.bytes.len() {
+            self.ran_out = true;
             return Err("unexpected end of NBT input".to_string());
         }
         let slice = &self.bytes[self.pos..end];
@@ -146,7 +177,8 @@ impl<'a> Reader<'a> {
                 if inner == 0 && len > 0 {
                     return Err("empty list element type with entries".to_string());
                 }
-                let mut items = Vec::with_capacity(len.min(1 << 16));
+                // An entry takes a byte or more; clients send lists too.
+                let mut items = Vec::with_capacity(len.min(self.bytes.len() - self.pos));
                 for _ in 0..len {
                     items.push(self.anonymous(inner, depth + 1)?);
                 }
@@ -274,6 +306,12 @@ pub fn write_root(compound: &Tag, out: &mut Vec<u8>) {
     write_payload(compound, out);
 }
 
+/// Appends a tag as packets carry it: its type, then its content.
+pub fn write_network(tag: &Tag, out: &mut Vec<u8>) {
+    out.push(tag_kind(tag));
+    write_payload(tag, out);
+}
+
 pub fn write_payload(tag: &Tag, out: &mut Vec<u8>) {
     match tag {
         Tag::Byte(v) => out.extend_from_slice(&v.to_be_bytes()),
@@ -290,22 +328,8 @@ pub fn write_payload(tag: &Tag, out: &mut Vec<u8>) {
             write_text(v, out);
         }
         Tag::List(items) => {
-            let kind = match items.first() {
-                Some(Tag::Byte(_)) => 1,
-                Some(Tag::Short(_)) => 2,
-                Some(Tag::Int(_)) => 3,
-                Some(Tag::Long(_)) => 4,
-                Some(Tag::Float(_)) => 5,
-                Some(Tag::Double(_)) => 6,
-                Some(Tag::ByteArray(_)) => 7,
-                Some(Tag::String(_)) => 8,
-                Some(Tag::Compound(_)) => 10,
-                Some(Tag::IntArray(_)) => 11,
-                Some(Tag::LongArray(_)) => 12,
-                Some(Tag::List(_)) => 9,
-                // An empty list still has its element type and length.
-                None => 0,
-            };
+            // An empty list still has its element type and length.
+            let kind = items.first().map_or(0, tag_kind);
             out.push(kind);
             out.extend_from_slice(&(items.len() as i32).to_be_bytes());
             for item in items {

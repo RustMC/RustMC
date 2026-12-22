@@ -31,6 +31,7 @@ use super::containers::{ContainerData, merge_block_entities, read_block_entities
 use super::furnaces::{FurnaceData, merge_furnace_block_entities, read_furnace_block_entities};
 use super::nbt::{Tag, compound, parse_root, write_root};
 use super::region_file::{REGION_SIDE, compress, read_chunk, replace_atomically, save_chunks};
+use super::signs::merge_signs;
 use crate::chunk_adapter::RegistryTables;
 use crate::net::identity::uuid_text;
 use crate::server::world::column::Column;
@@ -295,6 +296,7 @@ impl WorldFiles {
             };
             let mut merged =
                 merge_chunk(self.stored_chunk_tags(&path, column.x, column.z)?, modelled);
+            merge_signs(&mut merged, column.signs());
             if let Some(ref view) = entities {
                 if view.container_chunks.contains(&(column.x, column.z)) {
                     merge_block_entities(&mut merged, column.x, column.z, view.containers);

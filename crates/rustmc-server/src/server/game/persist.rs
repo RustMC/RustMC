@@ -43,6 +43,7 @@ type BlockPos = (i32, i32, i32);
 pub(super) struct JournalWork {
     containers: BTreeSet<BlockPos>,
     furnaces: BTreeSet<BlockPos>,
+    signs: BTreeSet<BlockPos>,
     players: BTreeSet<ConnectionId>,
     /// A record is missing from the journal and no save made up for it yet.
     unsaved_problem: bool,
@@ -149,6 +150,11 @@ impl Game {
                 self.store.set_block(edit.x, edit.y, edit.z, edit.state);
             }
         }
+        for edit in edits {
+            if let Edit::Block(edit) = edit {
+                self.forget_lost_sign((edit.x, edit.y, edit.z));
+            }
+        }
         self.replay_container_edits(edits)?;
         if !edits.is_empty() {
             log::event("journal_recovered", &[("edits", &edits.len())]);
@@ -234,6 +240,11 @@ impl Game {
         self.journal_work.players.extend(actor);
     }
 
+    /// Notes that what is written on a sign changed this tick.
+    pub(super) fn note_sign_change(&mut self, pos: BlockPos) {
+        self.journal_work.signs.insert(pos);
+    }
+
     /// Adds this tick's container changes and the files of players whose
     /// items changed to the journal and makes the tick durable.
     fn flush_journal(&mut self) -> Result<(), String> {
@@ -266,6 +277,14 @@ impl Game {
                 None => Edit::Remove { pos },
             });
         }
+        // A sign that was broken needs no record: its text is not used without
+        // the block.
+        for &pos in &work.signs {
+            if let Some(sign) = self.store.sign(pos) {
+                let tag = sign.tag(pos);
+                edits.push(Edit::Set { pos, tag });
+            }
+        }
         for id in &work.players {
             let Some(player) = self.players.get(id) else {
                 continue;
@@ -285,6 +304,7 @@ impl Game {
         }
         self.journal_work.containers.clear();
         self.journal_work.furnaces.clear();
+        self.journal_work.signs.clear();
         self.journal_work.players.clear();
         // The journal keeps a tick that it cannot write and tries again.
         self.journal.sync().map_err(|error| error.to_string())?;

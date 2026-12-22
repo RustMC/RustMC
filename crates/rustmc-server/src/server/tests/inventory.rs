@@ -281,7 +281,7 @@ fn a_creative_player_fills_the_crafting_grid_directly() {
 }
 
 /// Copies a world as a crash would leave it: with whatever is on the disk.
-fn copy_world(from: &std::path::Path, to: &std::path::Path) {
+pub(super) fn copy_world(from: &std::path::Path, to: &std::path::Path) {
     std::fs::create_dir_all(to).expect("dir");
     for entry in std::fs::read_dir(from).expect("read") {
         let entry = entry.expect("entry");
