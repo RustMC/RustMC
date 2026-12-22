@@ -5,6 +5,9 @@
 - A new world starts players on land, at the place the official server chooses for the same seed, and no longer in the middle of an ocean. The place is saved with the world. Worlds from 0.3.0 and earlier keep theirs, and a world of the official server uses its own.
 - New players, and players who died, appear spread over the 21 by 21 blocks around it, as on the official server, instead of all on one block. Compasses point at it.
 - A [guide](docs/HOSTING.md) shows how to run a server as a service, update it, back it up, keep it safe, and what it stores about players.
+- Chat arrives as messages of the player who wrote them, as on the official server: a click on the name starts a whisper command, the mouse over it shows the player, and players can hide or block somebody. `/say` has its own look too. Chat is not signed yet, so the game marks it as such.
+- The chat setting of each player counts: with "Commands Only" or "Hidden" they no longer get chat, and with "Hidden" they are told that they cannot chat.
+- Players who flood the chat or send too many commands at once are disconnected, with the official limits and the settings `chat-spam-threshold-seconds` and `command-spam-threshold-seconds`.
 
 ## 0.3.0 for Minecraft Java 26.3 (22 December 2026)
 

@@ -718,6 +718,7 @@ mod tests {
              \"minecraft:dimension_type\" = [\"minecraft:overworld\"]\n\
              \"minecraft:worldgen/biome\" = [\"minecraft:plains\"]\n\
              \"minecraft:damage_type\" = [\"minecraft:generic\"]\n\
+             \"minecraft:chat_type\" = [\"minecraft:chat\", \"minecraft:say_command\"]\n\
              \"minecraft:world_clock\" = [\"minecraft:overworld\"]\n\
              \"minecraft:enchantment\" = [{}]\n",
             names.join(", ")

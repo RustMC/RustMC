@@ -55,10 +55,7 @@ impl Game {
             }
             Command::List => Ok(self.list()),
             Command::Say(text) => {
-                let line = format!("[{}] {text}", self.name_of(sender));
-                if let Some(packet) = super::chat::system_message(&line) {
-                    self.broadcast(packet);
-                }
+                self.say(sender, &text);
                 Ok(String::new())
             }
             Command::GameMode { mode, target } => {

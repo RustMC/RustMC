@@ -397,7 +397,8 @@ impl Game {
     }
 
     /// Handles play-phase `client_information` (14): records the skin
-    /// layers and main arm; the next tick's sync sends what changed.
+    /// layers, main arm and chat setting; the next tick's sync sends what others
+    /// can see of them.
     pub(super) fn client_information(
         &mut self,
         id: ConnectionId,
@@ -407,6 +408,7 @@ impl Game {
         if let Some(player) = self.players.get_mut(&id) {
             player.skin_parts = settings.skin_parts;
             player.main_hand = settings.main_hand;
+            player.chat_mode = settings.chat_mode;
         }
         Ok(())
     }

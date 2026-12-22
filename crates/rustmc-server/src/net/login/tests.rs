@@ -363,6 +363,23 @@ fn client_information_decodes_like_the_official_server() {
         let odd = parse_client_settings(&client_information(0x7f, hand)).expect("hand");
         assert_eq!(odd.main_hand, MAIN_HAND_LEFT);
     }
+    // Chat settings outside 0 to 2 start again from the other end.
+    for (id, mode) in [
+        (0, ChatMode::Full),
+        (1, ChatMode::CommandsOnly),
+        (2, ChatMode::Hidden),
+        (3, ChatMode::Full),
+        (4, ChatMode::CommandsOnly),
+        (u32::MAX, ChatMode::Hidden),
+    ] {
+        let mut body = Vec::new();
+        put_string("en_us", &mut body);
+        body.push(6);
+        put_varint(id, &mut body);
+        body.extend_from_slice(&[1, 0x7f, 1, 0, 1, 0]);
+        let settings = parse_client_settings(&body).expect("chat setting");
+        assert_eq!(settings.chat_mode, mode, "{id}");
+    }
     // It disconnects for a short body and for one byte too many.
     let full = client_information(0x7f, 1);
     for cut in 0..full.len() {
