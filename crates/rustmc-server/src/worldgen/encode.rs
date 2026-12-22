@@ -5,10 +5,9 @@
 //! table per thread instead of being sorted or hashed, single-state sections
 //! and rows are recognised first, and nothing is allocated per section.
 //! Done: three heightmaps, section counts, block and biome containers, block
-//! entities with the text of signs, sky and block light with masks.
-//! TODO: what other block entities show, such as the food on a campfire, the
-//! creature in a spawner or the pattern of a banner; they are listed without
-//! data (#252).
+//! entities with what they show, sky and block light with masks.
+//! What they show comes from the signs and, for the other kinds, from
+//! `storage::shown`.
 //! Sources: the field layout of RustMC's `crate::chunk_adapter`, which a 26.3
 //! client accepts; minecraft.wiki `Java Edition protocol/Chunk format`
 //! (fetched 2026-12-16) for the section counts: the fluid count includes
@@ -31,6 +30,7 @@ use crate::chunk_adapter::{
 };
 use crate::java_wire::put_varint;
 use crate::storage::nbt::write_network;
+use crate::storage::shown::Shown;
 use crate::storage::signs::Signs;
 use crate::vanilla::feature::HeightmapKind;
 
@@ -91,7 +91,7 @@ impl EncodeScratch {
 ///
 /// `cells` are all blocks in [`super::chunk::cell`] order and `biomes` the
 /// network ids in [`super::chunk::biome_cell`] order. `signs` is what is
-/// written on the signs among them.
+/// written on the signs among them, `shown` what other block entities show.
 #[allow(clippy::too_many_arguments)]
 pub fn encode(
     blocks: &BlockTable,
@@ -100,6 +100,7 @@ pub fn encode(
     cells: &[State],
     biomes: &[u16],
     signs: &Signs,
+    shown: &Shown,
     light: &ChunkLight,
     scratch: &mut EncodeScratch,
     out: &mut Vec<u8>,
@@ -127,7 +128,7 @@ pub fn encode(
                 index as i32 * SECTION_SIDE + MIN_Y,
                 z * CHUNK_SIDE,
             );
-            block_entities(blocks, cells, first, signs, scratch);
+            block_entities(blocks, cells, first, signs, shown, scratch);
         }
     }
     put_varint(scratch.sections.len() as u32, out);
@@ -209,6 +210,7 @@ fn block_entities(
     cells: &[State; SECTION_CELLS],
     first: (i32, i32, i32),
     signs: &Signs,
+    shown: &Shown,
     scratch: &mut EncodeScratch,
 ) {
     let out = &mut scratch.entities;
@@ -222,8 +224,13 @@ fn block_entities(
         out.push((x << 4 | z) as u8);
         out.extend_from_slice(&(y as i16).to_be_bytes());
         put_varint(kind, out);
-        match signs.get(&(first.0 + x, y, first.2 + z)) {
-            Some(sign) => write_network(&sign.client_tag(), out),
+        let at = (first.0 + x, y, first.2 + z);
+        let tag = match signs.get(&at) {
+            Some(sign) => Some(sign.client_tag()),
+            None => shown.tag(at),
+        };
+        match tag {
+            Some(tag) => write_network(&tag, out),
             None => out.push(NO_DATA),
         }
         scratch.entity_count += 1;

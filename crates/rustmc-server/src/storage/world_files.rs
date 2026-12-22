@@ -335,6 +335,8 @@ impl WorldFiles {
             };
             let mut merged =
                 merge_chunk(self.stored_chunk_tags(&path, column.x, column.z)?, modelled);
+            // Before the containers, which write their own entries anew.
+            column.shown().drop_replaced(&mut merged);
             merge_signs(&mut merged, column.signs());
             if let Some(ref view) = entities {
                 if view.container_chunks.contains(&(column.x, column.z)) {

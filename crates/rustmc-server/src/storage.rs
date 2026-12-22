@@ -16,5 +16,6 @@ pub mod nbt;
 pub mod players;
 pub mod region;
 pub mod region_file;
+pub mod shown;
 pub mod signs;
 pub mod world_files;

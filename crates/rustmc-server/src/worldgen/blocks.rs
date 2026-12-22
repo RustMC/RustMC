@@ -13,6 +13,7 @@
 //! `Light` (emission and opacity), `Heightmap`, `Opacity`.
 
 mod entities;
+pub(crate) use entities::block_entity_type;
 
 use std::collections::HashMap;
 use std::path::Path;

@@ -20,6 +20,7 @@ use super::schedule::{Schedule, Stage, Task};
 use super::terrain::{Terrain, TerrainWorker};
 use crate::server::world::column::SavedTick;
 use crate::storage::nbt::Tag;
+use crate::storage::shown::Shown;
 use crate::storage::signs::Signs;
 use crate::vanilla::feature::BlockTags;
 
@@ -56,6 +57,8 @@ pub struct Saved {
     pub block_ticks: Vec<SavedTick>,
     pub fluid_ticks: Vec<SavedTick>,
     pub signs: Signs,
+    /// What the other block entities of the saved chunk show.
+    pub shown: Shown,
     /// What is in its chests, furnaces and the like, for the game to read.
     pub block_entities: Arc<[Tag]>,
 }
@@ -85,6 +88,8 @@ pub struct Finished {
     pub block_ticks: Vec<SavedTick>,
     pub fluid_ticks: Vec<SavedTick>,
     pub signs: Signs,
+    /// As in [`Saved::shown`].
+    pub shown: Shown,
     /// As in [`Saved::block_entities`].
     pub block_entities: Arc<[Tag]>,
     pub damaged: bool,
@@ -102,6 +107,7 @@ impl Finished {
             block_ticks: saved.block_ticks,
             fluid_ticks: saved.fluid_ticks,
             signs: saved.signs,
+            shown: saved.shown,
             block_entities: saved.block_entities,
             damaged: false,
             saved: true,
@@ -345,6 +351,7 @@ fn perform(
                 &own.cells,
                 &own.biomes,
                 &own.signs,
+                &own.shown,
                 &lit,
                 packets,
                 &mut packet,
@@ -384,6 +391,7 @@ fn finish(shared: &Shared, x: i32, z: i32, inputs: &[Piece]) -> Option<Finished>
         block_ticks: Vec::new(),
         fluid_ticks: Vec::new(),
         signs: Signs::new(),
+        shown: Shown::default(),
         block_entities: Arc::default(),
         damaged,
         saved: false,
