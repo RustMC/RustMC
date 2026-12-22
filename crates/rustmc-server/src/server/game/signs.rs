@@ -238,9 +238,20 @@ impl Game {
     /// Brings back what a journal record says is written on a sign, if the
     /// sign is still there.
     pub(super) fn replay_sign(&mut self, pos: BlockPos, sign: Sign) {
-        if self.sign_kind(pos) == Some(sign.kind) {
-            self.store.set_sign(pos, Some(sign));
+        if self.sign_kind(pos) != Some(sign.kind) {
+            return;
         }
+        self.store.set_sign(pos, Some(sign));
+        // Compaction keeps only the newest record of a place, so what says
+        // that a chest was there and is gone may have made room for this one.
+        let chunk = chunk_of_block(pos);
+        if self.store.is_journal_only(chunk) {
+            return;
+        }
+        self.ensure_chunk_containers(chunk);
+        self.containers.blocks.remove(&pos);
+        self.ensure_chunk_furnaces(chunk);
+        self.furnaces.blocks.remove(&pos);
     }
 
     /// Drops the text of a sign whose block a replayed edit took away.

@@ -313,7 +313,6 @@ impl ChunkStore {
         if let Some(stored) = self.columns.get_mut(&chunk_of_block(pos)) {
             stored.column.set_sign(pos, sign);
             stored.packet = None;
-            stored.edited = true;
         }
         self.mark_dirty(pos.0, pos.2);
     }

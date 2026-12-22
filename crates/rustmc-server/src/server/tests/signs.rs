@@ -7,8 +7,10 @@
 use super::*;
 use crate::java_wire::{pack_block_position, put_string};
 use crate::server::world::flat::SURFACE_Y;
+use crate::storage::journal::{BlockEdit, Edit, Journal};
 use crate::storage::nbt::{Tag, parse_network};
-use crate::storage::signs::Signs;
+use crate::storage::signs::{Sign, SignKind, Signs};
+use crate::storage::world_files::WorldFiles;
 
 const SIGN: (i32, i32, i32) = (2, SURFACE_Y, 0);
 const SIGN_TYPE: u32 = 7;
@@ -22,7 +24,8 @@ fn sign_table() -> serde_json::Value {
         table["block_states"][name] = (first + rotation).into();
     }
     table["block_states"]["minecraft:oak_sign"] = first.into();
-    table["block_state_count"] = (first + 16).into();
+    table["block_states"]["minecraft:chest"] = (first + 16).into();
+    table["block_state_count"] = (first + 17).into();
     table
 }
 
@@ -110,10 +113,35 @@ fn editor_opened(client: &mut Client) -> bool {
     }
 }
 
-fn saved_signs(world: &std::path::Path) -> Signs {
+fn sign_tables() -> crate::chunk_adapter::RegistryTables {
     let table = sign_table().to_string();
-    let tables = crate::chunk_adapter::RegistryTables::from_provisioned(&table).expect("tables");
-    let column = crate::storage::world_files::WorldFiles::new(world)
+    crate::chunk_adapter::RegistryTables::from_provisioned(&table).expect("tables")
+}
+
+fn written_sign() -> Sign {
+    let mut sign = Sign::blank(SignKind::Sign);
+    let empty = String::new;
+    sign.front
+        .write(["Hi".to_owned(), empty(), empty(), empty()]);
+    sign
+}
+
+/// The journal records of a sign that was placed at [`SIGN`] and written on.
+fn sign_records(tables: &crate::chunk_adapter::RegistryTables) -> [Edit; 2] {
+    let (x, y, z) = SIGN;
+    let state = tables.state("minecraft:oak_sign").expect("sign").id;
+    [
+        Edit::Block(BlockEdit { x, y, z, state }),
+        Edit::Set {
+            pos: SIGN,
+            tag: written_sign().tag(SIGN),
+        },
+    ]
+}
+
+fn saved_signs(world: &std::path::Path) -> Signs {
+    let tables = sign_tables();
+    let column = WorldFiles::new(world)
         .load_column(0, 0, &tables)
         .expect("load")
         .expect("saved");
@@ -234,5 +262,86 @@ fn a_player_who_walked_away_can_no_longer_write() {
     drop((writer, server));
     let signs = saved_signs(&dir.join("world"));
     assert!(!signs[&SIGN].front.has_text());
+    drop(guard);
+}
+
+#[test]
+fn a_chest_that_a_sign_replaced_does_not_come_back_after_a_crash() {
+    use crate::storage::containers::ContainerData;
+    use crate::storage::world_files::BlockEntitySaveView;
+    let dir = temp_dir();
+    let guard = TempDir(dir.clone());
+    let tables = sign_tables();
+    let files = WorldFiles::new(&dir.join("world"));
+    let chest = tables.state("minecraft:chest").expect("chest").id;
+    let mut column = crate::server::world::column::Column::filled(0, 0, tables.air_state(), 0);
+    column.set(SIGN.0 as usize, SIGN.1, SIGN.2 as usize, chest);
+    let mut data = ContainerData::empty("minecraft:chest");
+    data.slots[0] = crate::item::ItemStack::try_new("minecraft:stone", 5, 64).ok();
+    let view = BlockEntitySaveView {
+        containers: &std::collections::BTreeMap::from([(SIGN, data)]),
+        container_chunks: &std::collections::HashSet::from([(0, 0)]),
+        furnaces: &Default::default(),
+        furnace_chunks: &Default::default(),
+    };
+    files
+        .save_columns_with_block_entities([&column], &tables, 0, 0, Some(view))
+        .expect("save");
+    // The record that the chest is gone was compacted away.
+    let (mut journal, _) = Journal::open(&files.journal_directory()).expect("journal");
+    for edit in sign_records(&tables) {
+        journal.append(&edit).expect("append");
+    }
+    journal.sync().expect("sync");
+    drop(journal);
+
+    drop(start_with_signs(&dir));
+    let chests = files.load_chunk_containers(0, 0, |_| Some(64));
+    assert_eq!(chests.expect("load").len(), 0);
+    assert_eq!(
+        saved_signs(&dir.join("world")),
+        Signs::from([(SIGN, written_sign())])
+    );
+    drop(guard);
+}
+
+#[test]
+fn a_sign_in_a_damaged_chunk_stays_in_the_journal() {
+    let dir = temp_dir();
+    let guard = TempDir(dir.clone());
+    let tables = sign_tables();
+    let files = WorldFiles::new(&dir.join("world"));
+    let column = crate::server::world::column::Column::filled(0, 0, tables.air_state(), 0);
+    files.save_columns([&column], &tables, 0, 0).expect("save");
+    let region = dir.join("world/dimensions/minecraft/overworld/region/r.0.0.mca");
+    let mut bytes = std::fs::read(&region).expect("region");
+    // Past the two header sectors, the length and the compression type.
+    let start = 2 * 4096 + 5;
+    bytes[start..start + 16].fill(0xff);
+    std::fs::write(&region, &bytes).expect("damage");
+    let records = sign_records(&tables);
+    let (mut journal, _) = Journal::open(&files.journal_directory()).expect("journal");
+    for edit in &records {
+        journal.append(edit).expect("append");
+    }
+    journal.sync().expect("sync");
+    drop(journal);
+
+    // Every start saves the world, which this chunk is left out of.
+    for _ in 0..2 {
+        let mut server = start_with_signs(&dir);
+        server
+            .shutdown
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        let ended = server.thread.take().expect("running").join();
+        ended.expect("no panic").expect("the server ran");
+        let (_, edits) = Journal::open(&files.journal_directory()).expect("journal");
+        assert_eq!(edits, records);
+    }
+    assert_eq!(
+        std::fs::read(&region).expect("region"),
+        bytes,
+        "left as it is"
+    );
     drop(guard);
 }

@@ -364,7 +364,11 @@ impl Game {
         let emptied = self.journal.retain(|subject| match subject {
             Subject::Block(pos) => store.is_journal_only(chunk_of_block(pos)),
             Subject::Item(uuid) => unsaved_items.contains(&uuid),
-            Subject::Container(_) | Subject::Player(_) => false,
+            // A sign in a damaged chunk is in no file, like the blocks there.
+            Subject::Container(pos) => {
+                store.is_journal_only(chunk_of_block(pos)) && store.sign(pos).is_some()
+            }
+            Subject::Player(_) => false,
         });
         if let Err(error) = &emptied {
             log::event("journal_reset_failed", &[("error", error)]);

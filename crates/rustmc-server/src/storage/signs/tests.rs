@@ -83,7 +83,7 @@ fn writing_replaces_filtered_text_and_keeps_the_other_side() {
         ("filtered_messages", Tag::List(vec![text("***"); 4])),
         ("color", text("red")),
     ]);
-    let mut side = SignSide::read(Some(&side));
+    let mut side = SignSide::read(Some(side));
     side.write([
         "new".to_owned(),
         String::new(),
@@ -105,7 +105,7 @@ fn damaged_text_is_read_as_a_blank_black_side() {
         ("messages", Tag::List(vec![text("too few")])),
         ("color", text("no color")),
     ]);
-    assert_eq!(SignSide::read(Some(&side)).tag(), SignSide::default().tag());
+    assert_eq!(SignSide::read(Some(side)).tag(), SignSide::default().tag());
     assert_eq!(SignSide::read(None), SignSide::default());
 }
 

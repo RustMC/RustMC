@@ -311,7 +311,13 @@ impl Game {
             let Some(pos) = edit.pos() else {
                 continue;
             };
-            self.try_ensure_chunk_containers(chunk_of_block(pos))?;
+            let chunk = chunk_of_block(pos);
+            if matches!(edit, Edit::Block(_)) && self.store.is_journal_only(chunk) {
+                // A damaged chunk has nothing to read, and a block needs nothing
+                // from it.
+                continue;
+            }
+            self.try_ensure_chunk_containers(chunk)?;
             match edit {
                 Edit::Set { pos, tag } => {
                     if let Some((_, data)) =

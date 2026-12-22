@@ -104,12 +104,12 @@ impl Default for SignSide {
 }
 
 impl SignSide {
-    fn read(tag: Option<&Tag>) -> Self {
+    fn read(tag: Option<Tag>) -> Self {
         let mut side = Self::default();
         let Some(Tag::Compound(tags)) = tag else {
             return side;
         };
-        side.other.clone_from(tags);
+        side.other = tags;
         if let Some(Tag::List(messages)) = side.other.remove("messages")
             && messages.len() == LINES
         {
@@ -200,12 +200,16 @@ impl Sign {
         let Tag::Compound(tags) = tag else {
             return None;
         };
+        let mut other = tags.clone();
+        for known in ["id", "x", "y", "z"] {
+            other.remove(known);
+        }
         let sign = Self {
             kind,
-            front: SignSide::read(tags.get("front_text")),
-            back: SignSide::read(tags.get("back_text")),
-            waxed: tag.get("is_waxed").and_then(Tag::as_i32) == Some(1),
-            other: tags.clone(),
+            front: SignSide::read(other.remove("front_text")),
+            back: SignSide::read(other.remove("back_text")),
+            waxed: other.remove("is_waxed").and_then(|tag| tag.as_i32()) == Some(1),
+            other,
         };
         Some((pos, sign))
     }
