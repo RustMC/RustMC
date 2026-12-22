@@ -79,7 +79,8 @@ fn teleport_takes_positions_players_and_targets() {
         Ok(Command::Teleport {
             targets: None,
             destination: Destination::Position(Coordinates3 {
-                x: Coordinate::Absolute(1.0),
+                // A whole number is the middle of the block.
+                x: Coordinate::Absolute(1.5),
                 y: Coordinate::Relative(2.0),
                 z: Coordinate::Absolute(-3.5),
             }),
@@ -93,6 +94,57 @@ fn teleport_takes_positions_players_and_targets() {
         })
     );
     assert!(parse("tp ^ ^ ^1").is_err(), "local coordinates are refused");
+}
+
+#[test]
+fn teleport_takes_a_direction_after_the_place() {
+    let look = |words: &str| match parse(&format!("tp @s 1.0 2 3.0 {words}")) {
+        Ok(Command::Teleport {
+            destination: Destination::Facing(at, look),
+            ..
+        }) => {
+            assert_eq!(at.resolve((0.0, 0.0, 0.0)), (1.0, 2.0, 3.0));
+            Some(look)
+        }
+        _ => None,
+    };
+    let steve = |eyes| {
+        Some(Look::Player {
+            target: TargetSelector::Named("Steve".to_owned()),
+            eyes,
+        })
+    };
+    assert_eq!(
+        look("-90 ~5"),
+        Some(Look::Rotation(
+            Coordinate::Absolute(-90.0),
+            Coordinate::Relative(5.0)
+        ))
+    );
+    let Some(Look::At(at)) = look("facing 0 4 0.0") else {
+        panic!("a place to face");
+    };
+    assert_eq!(at.resolve((0.0, 0.0, 0.0)), (0.5, 4.0, 0.0));
+    assert_eq!(look("facing entity Steve"), steve(false));
+    assert_eq!(look("facing entity Steve feet"), steve(false));
+    assert_eq!(look("facing entity Steve eyes"), steve(true));
+    for wrong in [
+        "90",
+        "a b",
+        "^ ^",
+        "NaN 0",
+        "1e300 0",
+        "0 inf",
+        "facing",
+        "facing entity",
+        "facing 1 2",
+        "facing entity Steve nose",
+        "0 0 0",
+    ] {
+        assert_eq!(look(wrong), None, "{wrong}");
+    }
+    // As on the official server, only with the players named before the place.
+    assert!(parse("tp 1 2 3 -90 0").is_err());
 }
 
 #[test]

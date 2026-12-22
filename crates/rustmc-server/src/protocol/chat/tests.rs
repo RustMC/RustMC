@@ -268,10 +268,6 @@ fn test_chat_component_json_serialization() {
         "{\"color\":\"red\",\"text\":\"Red text\"}"
     );
 
-    // Formatted sender message
-    let player_msg = ChatComponent::player_message("Alice", "Hello there");
-    assert_eq!(player_msg.to_json(), "{\"text\":\"<Alice> Hello there\"}");
-
     // Complex styled component with extra children
     let complex = ChatComponent::text("Prefix: ")
         .with_color(ChatColor::Gold)
@@ -282,13 +278,6 @@ fn test_chat_component_json_serialization() {
     assert!(json.contains("\"bold\":true"));
     assert!(json.contains("\"extra\":["));
     assert!(json.contains("\"color\":\"green\""));
-}
-
-#[test]
-fn test_broadcast_chat_helper() {
-    let packet = broadcast_chat("Bob", "testing 123").unwrap();
-    assert!(!packet.overlay);
-    assert_eq!(packet.content.text, "<Bob> testing 123");
 }
 
 #[test]

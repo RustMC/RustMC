@@ -81,7 +81,7 @@ use crate::loot::LootTables;
 use crate::net::crypto::random_bytes;
 use crate::net::framing::Packet;
 use crate::net::identity::{GameProfile, uuid_text};
-use crate::net::login::JoinRequest;
+use crate::net::login::{ChatMode, JoinRequest};
 use crate::protocol::ids::{DynamicRegistryIds, ProtocolIds};
 use crate::protocol::movement::AcceptTeleportation;
 use crate::recipes::Recipes;
@@ -127,6 +127,8 @@ struct Player {
     awaiting_teleport: Option<u32>,
     /// The id of the last teleport sent.
     next_teleport_id: u32,
+    /// Player Chat Messages sent to them so far.
+    chat_index: u32,
     position: [f64; 3],
     yaw: f32,
     pitch: f32,
@@ -139,6 +141,8 @@ struct Player {
     skin_parts: u8,
     /// Main arm (`0` left, `1` right), as the client last sent it.
     main_hand: u8,
+    /// Messages they want to see, as the client last sent it.
+    chat_mode: ChatMode,
     /// Pose others see; follows sneaking and flying one tick later.
     pose: u8,
     /// Entity data as last sent to this player and their viewers.
@@ -175,6 +179,8 @@ struct Player {
     /// The damage of the hit that `hurt_ticks` protects from.
     last_hurt: f32,
     xp: xp::PlayerXp,
+    chat_spam: chat::SpamCount,
+    command_spam: chat::SpamCount,
     /// Creative-mode drop spam counter (decreases by 1 per tick).
     creative_drop_spam: u32,
     /// Active Survival block-breaking state.
@@ -530,6 +536,7 @@ impl Game {
                 last_keepalive_tick: self.tick,
                 awaiting_teleport: Some(teleport_id),
                 next_teleport_id: teleport_id,
+                chat_index: 0,
                 position,
                 yaw: data.yaw,
                 pitch: data.pitch,
@@ -537,6 +544,7 @@ impl Game {
                 flying: data.flying,
                 sneaking: false,
                 skin_parts: join.settings.skin_parts,
+                chat_mode: join.settings.chat_mode,
                 main_hand: join.settings.main_hand,
                 pose: appearance::POSE_STANDING,
                 synced: appearance::PlayerEntityData::DEFAULTS,
@@ -560,6 +568,8 @@ impl Game {
                 on_ground: false,
                 moved: false,
                 seen: HashSet::new(),
+                chat_spam: chat::SpamCount::default(),
+                command_spam: chat::SpamCount::default(),
                 creative_drop_spam: 0,
                 digging: None,
                 consuming: None,
@@ -672,6 +682,8 @@ impl Game {
         let tick = self.tick;
         let mut dropped = Vec::new();
         for (id, player) in &mut self.players {
+            player.chat_spam.tick();
+            player.command_spam.tick();
             if player.keepalive.is_timed_out(tick) {
                 dropped.push((*id, reason::TIMED_OUT));
                 continue;
@@ -755,6 +767,7 @@ impl Game {
     /// Disconnects a player with `text`, saving their state first.
     fn remove_player(&mut self, id: ConnectionId, text: &str) {
         if let Some(player) = self.take_leaving_player(id) {
+            log_removed(&player, text);
             disconnect(&player.handle, text);
         }
     }
@@ -762,6 +775,7 @@ impl Game {
     /// Disconnects a player with a translated message, saving their state first.
     fn remove_player_translated(&mut self, id: ConnectionId, key: &str) {
         if let Some(player) = self.take_leaving_player(id) {
+            log_removed(&player, key);
             disconnect_translated(&player.handle, key);
         }
     }
@@ -814,6 +828,14 @@ fn disconnect_refused(handle: &ConnectionHandle, refusal: &super::access::Refusa
         }
         Err(_) => disconnect_translated(handle, "multiplayer.disconnect.banned"),
     }
+}
+
+/// Logs a player whom the server disconnected.
+fn log_removed(player: &Player, reason: &str) {
+    crate::server::log::event(
+        "player_left",
+        &[("name", &player.profile.name), ("reason", &reason)],
+    );
 }
 
 /// Like [`disconnect`], with a translation key the client shows in its own

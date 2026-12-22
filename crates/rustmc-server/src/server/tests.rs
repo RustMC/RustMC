@@ -38,12 +38,14 @@ use crate::net::configuration::known_packs;
 use crate::net::framing::{FrameDecoder, FrameEncoder, Packet};
 use crate::net::identity::{GameProfile, offline_uuid};
 use crate::net::session_server::VerifyError;
+use crate::protocol::chat::ChatComponent;
 
 const MANIFEST: &str = r#"version = "26.3"
 [registries]
 "minecraft:dimension_type" = ["minecraft:overworld"]
 "minecraft:worldgen/biome" = ["minecraft:plains"]
 "minecraft:damage_type" = ["minecraft:generic"]
+"minecraft:chat_type" = ["minecraft:chat", "minecraft:say_command"]
 "minecraft:world_clock" = ["minecraft:overworld"]
 "minecraft:enchantment" = ["minecraft:sharpness"]
 "#;
@@ -204,6 +206,9 @@ fn start_in_with(
     }
     let mut config = ServerConfig::with_registries(manifest, table, report);
     config.ops_file = dir.join("ops.json");
+    // Tests send commands faster than a person could.
+    config.chat_spam_threshold_seconds = 0;
+    config.command_spam_threshold_seconds = 0;
     config.whitelist_file = dir.join("whitelist.json");
     config.banned_players_file = dir.join("banned-players.json");
     // Every default-terrain block drops one cobblestone, so a test can mine
@@ -1005,8 +1010,50 @@ fn operators_run_commands_others_are_refused_and_chat_reaches_everyone() {
     put_varint(0, &mut chat); // message count
     chat.extend([0, 0, 0]); // acknowledged
     chat.push(0); // checksum
-    op.send(play::serverbound::CHAT, &chat);
-    assert!(next_message(&mut guest).contains("hello there"));
+    // Each player's messages are counted from 0, and the sender gets them too.
+    for index in 0..2 {
+        op.send(play::serverbound::CHAT, &chat);
+        for client in [&mut op, &mut guest] {
+            let heard = receive_until(client, play::clientbound::PLAYER_CHAT).body;
+            assert_eq!(heard[0], index);
+            assert_eq!(heard[1..17], admin);
+            // Its place among signed messages, no signature, and the text.
+            assert_eq!(heard[17..19], [0, 0]);
+            assert_eq!(
+                read_string(&heard[19..], 256).expect("text").0,
+                "hello there"
+            );
+        }
+    }
+
+    // Who wants to see only commands gets no chat, and who has it off cannot
+    // chat either.
+    let chat_setting = |mode| {
+        let mut body = Vec::new();
+        crate::java_wire::put_string("en_us", &mut body);
+        body.extend([8, mode, 1, 0x7f, 1, 0, 1, 0]);
+        body
+    };
+    guest.send(play::serverbound::CLIENT_INFORMATION, &chat_setting(1));
+    guest.send(play::serverbound::CHAT, &chat);
+    receive_until(&mut op, play::clientbound::PLAYER_CHAT);
+    run_command(&mut guest, "list");
+    let mut before = Vec::new();
+    while before.last() != Some(&play::clientbound::SYSTEM_CHAT) {
+        let packet = guest.receive();
+        answer_like_a_client(&mut guest, &packet);
+        before.push(packet.id);
+    }
+    assert!(!before.contains(&play::clientbound::PLAYER_CHAT));
+    guest.send(play::serverbound::CLIENT_INFORMATION, &chat_setting(2));
+    guest.send(play::serverbound::CHAT, &chat);
+    let refused = receive_until(&mut guest, play::clientbound::SYSTEM_CHAT).body;
+    assert!(
+        refused
+            .windows(21)
+            .any(|part| part == b"chat.disabled.options")
+    );
+    guest.send(play::serverbound::CLIENT_INFORMATION, &chat_setting(0));
 
     // Teleporting to a player takes their rotation as well.
     let mut turned = 135.0f32.to_be_bytes().to_vec();
@@ -1027,7 +1074,10 @@ fn operators_run_commands_others_are_refused_and_chat_reaches_everyone() {
     assert_eq!(rotation[4..], 5.0f32.to_be_bytes());
 
     run_command(&mut op, "say building now");
-    assert_eq!(next_message(&mut guest), "[Admin] building now");
+    let said = receive_until(&mut guest, play::clientbound::DISGUISED_CHAT).body;
+    let (text, rest) = ChatComponent::read_network_nbt(&said).expect("text");
+    assert_eq!(text.to_plain_text(), "building now");
+    assert_eq!(rest[0], 2, "the second chat type of the manifest");
 
     run_command(&mut op, "kick Guest");
     receive_until(&mut guest, play::clientbound::DISCONNECT);
@@ -1044,6 +1094,44 @@ fn operators_run_commands_others_are_refused_and_chat_reaches_everyone() {
         thread::sleep(Duration::from_millis(20));
     }
     assert!(thread.join().expect("join").is_ok());
+}
+
+#[test]
+fn too_much_chat_or_too_many_commands_disconnect_a_player() {
+    // With a limit of one second the first message is already too much.
+    let server = start_in_with(&temp_dir(), false, None, |config| {
+        config.chat_spam_threshold_seconds = 1;
+        config.command_spam_threshold_seconds = 1;
+    });
+    let mut chat = Vec::new();
+    crate::java_wire::put_string("x", &mut chat);
+    chat.extend_from_slice(&[0; 22]);
+    let mut command = Vec::new();
+    crate::java_wire::put_string("list", &mut command);
+    for (name, packet, body, answer) in [
+        (
+            "Chatter",
+            play::serverbound::CHAT,
+            chat,
+            play::clientbound::PLAYER_CHAT,
+        ),
+        (
+            "Commander",
+            play::serverbound::CHAT_COMMAND,
+            command,
+            play::clientbound::SYSTEM_CHAT,
+        ),
+    ] {
+        let mut player = join_playing(server.address, name);
+        receive_until(&mut player, play::clientbound::CHUNK_BATCH_FINISHED);
+        player.send(packet, &body);
+        receive_until(&mut player, answer);
+        let reason = receive_until(&mut player, play::clientbound::DISCONNECT).body;
+        assert!(
+            reason.windows(15).any(|part| part == b"disconnect.spam"),
+            "{name}"
+        );
+    }
 }
 
 #[test]

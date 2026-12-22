@@ -129,6 +129,7 @@ pub mod play {
         pub const CONTAINER_SET_SLOT: u32 = 20;
         pub const DAMAGE_EVENT: u32 = 25;
         pub const DISCONNECT: u32 = 32;
+        pub const DISGUISED_CHAT: u32 = 33;
         pub const ENTITY_EVENT: u32 = 34;
         pub const ENTITY_POSITION_SYNC: u32 = 35;
         pub const EXPLODE: u32 = 36;
@@ -143,9 +144,11 @@ pub mod play {
         pub const OPEN_SIGN_EDITOR: u32 = 61;
         pub const PLACE_GHOST_RECIPE: u32 = 64;
         pub const PLAYER_ABILITIES: u32 = 65;
+        pub const PLAYER_CHAT: u32 = 66;
         pub const PLAYER_COMBAT_KILL: u32 = 69;
         pub const PLAYER_INFO_REMOVE: u32 = 70;
         pub const PLAYER_INFO_UPDATE: u32 = 71;
+        pub const PLAYER_LOOK_AT: u32 = 72;
         pub const PLAYER_POSITION: u32 = 73;
         pub const RECIPE_BOOK_ADD: u32 = 75;
         pub const RECIPE_BOOK_SETTINGS: u32 = 77;
