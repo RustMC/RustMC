@@ -89,6 +89,8 @@ pub const PICKUP_REACH_HORIZONTAL: f64 = 1.0;
 pub const PICKUP_REACH_VERTICAL: f64 = 0.5;
 /// Half the width (and the height) of an item entity's box.
 pub const ITEM_HALF_SIZE: f64 = 0.125;
+/// Height of an item's eyes, where explosions push it.
+pub const ITEM_EYE_HEIGHT: f64 = 0.2125;
 /// Item Entity metadata index holding the stack.
 pub const METADATA_ITEM: u8 = 8;
 /// Entity metadata type ID for a `Slot` (minecraft.wiki `Entity metadata`, 26.3).
@@ -481,6 +483,22 @@ impl Game {
                 }
             }
         }
+    }
+
+    /// Hurts and pushes an item in an explosion, which may destroy it.
+    pub(super) fn blast_item(&mut self, entity_id: i32, damage: f32, push: [f64; 3]) {
+        let Some(item) = self.drops.get_mut(&entity_id) else {
+            return;
+        };
+        if !item.item.hurt(damage) {
+            self.remove_drop(entity_id);
+            return;
+        }
+        for (speed, push) in item.item.velocity.iter_mut().zip(push) {
+            *speed += push;
+        }
+        item.resting = false;
+        self.item_work.note(entity_id, item.chunk());
     }
 
     fn remove_drop(&mut self, entity_id: i32) {

@@ -42,6 +42,7 @@ pub(super) use species::{Animal, AnimalTypeIds};
 pub use species::{AnimalKind, dye_color_of, weapon_damage, wool_item_of};
 
 use super::Game;
+use super::explosion::blast::Blast;
 use crate::chunk_adapter::StateKind;
 use crate::item::ItemStack;
 use crate::java_packets::play::clientbound;
@@ -374,19 +375,42 @@ impl Game {
             return Ok(());
         }
 
+        let pos = animal.position;
+        let grown = !animal.is_baby();
+        let dx = pos[0] - attacker_pos[0];
+        let dz = pos[2] - attacker_pos[2];
+        let len = (dx * dx + dz * dz).sqrt().max(0.001);
+        animal.velocity[0] = dx / len * KNOCKBACK_HORIZONTAL;
+        animal.velocity[1] = KNOCKBACK_VERTICAL;
+        animal.velocity[2] = dz / len * KNOCKBACK_HORIZONTAL;
+        if self.hurt_animal(entity_id, damage, attacker_eid, attacker_pos) && grown {
+            let xp = 1 + (self.random.next_int() % 3);
+            self.spawn_xp_orbs([pos[0], pos[1] + 0.5, pos[2]], xp);
+        }
+        Ok(())
+    }
+
+    /// Takes health from a living animal, with its sound, look, flight and, if
+    /// it is grown, drops. `from` is where the damage came from. Returns whether
+    /// it died.
+    fn hurt_animal(
+        &mut self,
+        entity_id: i32,
+        damage: f32,
+        attacker_eid: i32,
+        from: [f64; 3],
+    ) -> bool {
+        let Some(animal) = self.animals.get_mut(&entity_id) else {
+            return false;
+        };
         animal.health = (animal.health - damage).max(0.0);
         animal.hurt_ticks = HURT_IMMUNITY_TICKS;
-        let dx = animal.position[0] - attacker_pos[0];
-        let dz = animal.position[2] - attacker_pos[2];
+        let dx = animal.position[0] - from[0];
+        let dz = animal.position[2] - from[2];
         let len = (dx * dx + dz * dz).sqrt().max(0.001);
-        let nx = dx / len;
-        let nz = dz / len;
-        animal.velocity[0] = nx * KNOCKBACK_HORIZONTAL;
-        animal.velocity[1] = KNOCKBACK_VERTICAL;
-        animal.velocity[2] = nz * KNOCKBACK_HORIZONTAL;
         animal.on_ground = false;
         animal.panic_ticks = PANIC_TICKS;
-        animal.panic_dir = [nx, nz];
+        animal.panic_dir = [dx / len, dz / len];
         animal.wander_target = None;
         animal.moved = true;
         animal.meta_dirty = true;
@@ -410,13 +434,26 @@ impl Game {
             self.broadcast_animal_event(entity_id, ENTITY_EVENT_DEATH);
             if !was_baby {
                 self.drop_animal_loot(kind, wool_color, sheared, pos);
-                let xp = 1 + (self.random.next_int() % 3);
-                self.spawn_xp_orbs([pos[0], pos[1] + 0.5, pos[2]], xp);
             }
         } else {
             self.play_animal_sound(pos, kind.hurt_sound(), ANIMAL_SOUND_VOLUME, 1.0);
         }
-        Ok(())
+        killed
+    }
+
+    /// Hurts and pushes an animal in an explosion. It leaves no experience.
+    pub(super) fn blast_animal(&mut self, id: i32, damage: f32, push: [f64; 3], blast: &Blast) {
+        let Some(animal) = self.animals.get_mut(&id).filter(|animal| animal.is_alive()) else {
+            return;
+        };
+        for (speed, push) in animal.velocity.iter_mut().zip(push) {
+            *speed += push;
+        }
+        animal.on_ground = false;
+        animal.moved = true;
+        if animal.hurt_ticks == 0 {
+            self.hurt_animal(id, damage, blast.source, blast.center);
+        }
     }
 
     /// Ticks every animal's AI, breeding, grazing, egg laying, physics, natural

@@ -257,7 +257,7 @@ impl RestingHeights {
 
 /// The height above the floor of its cell at which a falling block comes to
 /// rest on the block state `key`; `None` when it falls through.
-fn resting_height(key: &str, tags: &BlockTags) -> Option<f64> {
+pub(in crate::server::game) fn resting_height(key: &str, tags: &BlockTags) -> Option<f64> {
     let (base, properties) = split_state(key);
     let name = base.strip_prefix("minecraft:").unwrap_or(base);
     let is = |block: &str| match block.strip_prefix('#') {

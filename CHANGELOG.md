@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Walls shield players from explosions, as much as the shape of their blocks does on the official server. Explosions now also hurt and push animals and monsters and destroy items and experience on the ground; nether stars withstand them. Zombies have their two points of armor.
 - Two chests placed next to each other become a double chest, and the half that stays is a chest of its own when the other breaks. Copper chests join too, whatever their age, and take the look of the younger one, as on the official server.
 - Creeper explosions break blocks by their blast resistance, measured for every block, and what they break drops as on the official server. What a chest or furnace holds falls out; before, it was gone. Doors, beds and tall plants lose both halves.
 - You can write on signs. Placing or using a sign opens the editor on the side you stand at, dyes, glow ink, ink sacs and honeycomb work, and the text is saved in the format of the official server and survives a crash.

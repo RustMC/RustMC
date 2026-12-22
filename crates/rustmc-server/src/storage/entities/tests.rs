@@ -193,3 +193,15 @@ fn a_damaged_chunk_is_an_error_and_the_next_save_replaces_it() {
     let expected = Some(vec![official()]);
     assert_eq!(files.load_entities(CHUNK).expect("load"), expected);
 }
+
+#[test]
+fn an_item_loses_whole_points_of_health() {
+    let stack = ItemStack::try_new("minecraft:stone", 1, 64).expect("an item");
+    let item = || GroundItem::new([1; 16], stack.clone(), [0.0; 3], [0.0; 3], 0);
+    // Recorded on the official server: 3.7 damage leaves 1 of 5, and 5.6 nothing.
+    let mut hurt = item();
+    assert!(hurt.hurt(3.7));
+    assert_eq!(hurt.tag().get("Health"), Some(&Tag::Short(1)));
+    assert!(!hurt.hurt(1.0));
+    assert!(!item().hurt(5.6));
+}

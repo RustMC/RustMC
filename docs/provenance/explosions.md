@@ -42,3 +42,33 @@ on RustMC, and 72 on the official server, in the same scene:
 | Beds | 0.64 | 0.67 |
 | Clay balls | 1.22 | 1.38 |
 | Chests | 0.31 | 0.32 |
+
+## Damage and push (22 December 2026)
+
+The minecraft.wiki page `Explosion` describes damage by distance and exposure. A
+creeper was set off near 369 bodies on the official 26.3 server, in the open and
+behind blocks, and the health and speed they had right after were read. Four were
+out of reach. For the other 365 the rule below gives the damage, but for one cow
+that also suffocated and 22 zombies that lost up to three points more, most of
+them burning in daylight. It gives the push of all but the 41 items, which had
+moved on by then, and one cow very close to the middle.
+
+- **Distance** counts from the middle of the explosion to the feet, against twice
+  the power. Past that, nothing happens.
+- **Exposure** is the share of a grid of points in the body, two and one more for
+  every block of width and height, with a free line to the middle. A cow has 36
+  points and a skeleton 45.
+- **Force** is `(1 - distance / reach) * exposure`. Damage is
+  `(force² + force) / 2 * 7 * reach + 1`, so one point is left behind a wall. The
+  push is the force, from the middle towards the eyes.
+- **Players** take half and one more on Easy, and half more on Hard. In Creative
+  they are pushed but not hurt; spectators are neither. Difficulty changes nothing
+  for animals.
+- **Shapes.** 198 of the cases stood behind 66 block states, from slabs to doors;
+  a test replays them from `server/game/explosion/shielded.txt`.
+- **Items and orbs** have 5 health and lose whole points: 3.7 damage leaves 1, and
+  5.6 destroys them. A nether star is pushed but keeps its 5.
+- **Loot.** Animals and monsters that an explosion kills drop loot, but no
+  experience.
+- **Eyes.** The direction of the push gave the height of the eyes of each kind,
+  also of young animals: 1.3 for a cow and 0.69 for a calf.

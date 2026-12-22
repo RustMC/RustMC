@@ -10,8 +10,8 @@
 //! sunlight burn; skeleton bow equipment + arrow shooting + strafing/retreat +
 //! sunlight burn; spider daylight neutrality + provocation + vertical wall
 //! climbing; creeper silent approach + 30-tick swell/cancel fuse + `EXPLODE`
-//! (`36`) packet with distance-scaled damage (blocks: `explosion`), and player
-//! knockback; natural night spawning (`24..48` blocks) & Peaceful despawning;
+//! (`36`) packet (what it does: `explosion`); natural night spawning
+//! (`24..48` blocks) & Peaceful despawning;
 //! player melee attacks with knockback, hurt frames, death animation, vanilla
 //! loot, and `5 XP` orb drops.
 //! TODO: charged creepers (lightning), spider jockeys, baby zombies, mob
@@ -43,7 +43,8 @@ use super::animals::{
     ATTACK_REACH, DEATH_REMOVE_TICKS, ENTITY_EVENT_DEATH, HURT_IMMUNITY_TICKS, box_clear,
     is_passable_block, weapon_damage,
 };
-use super::combat::Difficulty;
+use super::combat::{Difficulty, damage_after_armor};
+use super::explosion::blast::Blast;
 use super::health::{Cause, takes_damage};
 use crate::chunk_adapter::StateKind;
 use crate::item::ItemStack;
@@ -56,6 +57,8 @@ use crate::server::join::GameMode;
 use crate::server::world::column::MAX_Y;
 use crate::server::world::view::chunk_of;
 
+/// Players closer than this are told of an explosion.
+const EXPLOSION_SEEN_WITHIN: f64 = 64.0;
 const GRAVITY: f64 = 0.08;
 const JUMP_VELOCITY: f64 = 0.42;
 const WATER_BUOYANCY: f64 = 0.05;
@@ -162,8 +165,7 @@ impl Game {
         {
             return true;
         }
-        mob.health = (mob.health - damage).max(0.0);
-        mob.hurt_ticks = HURT_IMMUNITY_TICKS;
+        let pos = mob.position;
         mob.provoked_ticks = 600;
         let dx = mob.position[0] - attacker_pos[0];
         let dz = mob.position[2] - attacker_pos[2];
@@ -171,6 +173,28 @@ impl Game {
         mob.velocity[0] = dx / len * KNOCKBACK_HORIZONTAL;
         mob.velocity[1] = KNOCKBACK_VERTICAL;
         mob.velocity[2] = dz / len * KNOCKBACK_HORIZONTAL;
+        if self.hurt_monster(entity_id, damage, attacker_eid, attacker_pos) {
+            let at = [pos[0], pos[1] + 0.5, pos[2]];
+            self.spawn_xp_orbs(at, HOSTILE_XP_REWARD);
+        }
+        true
+    }
+
+    /// Takes health from a living monster, with its sound, look and drops.
+    /// `from` is where the damage came from. Returns whether it died.
+    fn hurt_monster(
+        &mut self,
+        entity_id: i32,
+        damage: f32,
+        attacker_eid: i32,
+        from: [f64; 3],
+    ) -> bool {
+        let Some(mob) = self.monsters.get_mut(&entity_id) else {
+            return false;
+        };
+        let damage = damage_after_armor(damage, mob.kind.armor(), 0.0);
+        mob.health = (mob.health - damage).max(0.0);
+        mob.hurt_ticks = HURT_IMMUNITY_TICKS;
         mob.on_ground = false;
         mob.moved = true;
         mob.meta_dirty = true;
@@ -182,17 +206,31 @@ impl Game {
             mob.dying_ticks = Some(DEATH_REMOVE_TICKS);
             mob.swelling = false;
         }
-        let hurt_yaw = (-dx).atan2(dz).to_degrees() as f32;
+        let hurt_yaw = (from[0] - pos[0]).atan2(pos[2] - from[2]).to_degrees() as f32;
         self.broadcast_monster_damage(entity_id, attacker_eid, hurt_yaw);
         if killed {
             self.play_monster_sound(pos, kind.death_sound(), 1.0, 1.0);
             self.broadcast_monster_event(entity_id, ENTITY_EVENT_DEATH);
             self.drop_monster_loot(kind, pos);
-            self.spawn_xp_orbs([pos[0], pos[1] + 0.5, pos[2]], HOSTILE_XP_REWARD);
         } else {
             self.play_monster_sound(pos, kind.hurt_sound(), 1.0, 1.0);
         }
-        true
+        killed
+    }
+
+    /// Hurts and pushes a monster in an explosion. It leaves no experience.
+    pub(super) fn blast_monster(&mut self, id: i32, damage: f32, push: [f64; 3], blast: &Blast) {
+        let Some(mob) = self.monsters.get_mut(&id).filter(|mob| mob.is_alive()) else {
+            return;
+        };
+        for (speed, push) in mob.velocity.iter_mut().zip(push) {
+            *speed += push;
+        }
+        mob.on_ground = false;
+        mob.moved = true;
+        if mob.hurt_ticks == 0 {
+            self.hurt_monster(id, damage, blast.source, blast.center);
+        }
     }
 
     /// Ticks every hostile monster, natural night spawning, arrows, and viewer sync.
@@ -424,9 +462,12 @@ impl Game {
 
     fn detonate_creeper(&mut self, creeper_eid: i32, center: [f64; 3]) {
         let radius = CREEPER_EXPLOSION_RADIUS;
-        let block_count = self.explode_blocks(center, radius) as i32;
-
-        // Send exact Official 26.3 EXPLODE (36) packet to nearby players + apply damage.
+        let (block_count, pushed) = self.explode(&Blast {
+            center,
+            power: radius,
+            source: creeper_eid,
+            source_name: "Creeper",
+        });
         let explode_ids = ExplodeIds {
             emitter: self
                 .ids
@@ -440,52 +481,14 @@ impl Game {
                 .unwrap_or(703),
         };
 
-        let player_ids: Vec<ConnectionId> = self.players.keys().copied().collect();
-        let blast_diam = f64::from(radius) * 2.0;
-        let diff_scale = match self.difficulty {
-            Difficulty::Easy => 0.5,
-            Difficulty::Normal => 1.0,
-            Difficulty::Hard => 1.5,
-            Difficulty::Peaceful => 0.0,
-        };
-        for pid in player_ids {
-            let Some(p) = self.players.get(&pid) else {
-                continue;
-            };
-            let dx = p.position[0] - center[0];
-            let dy = (p.position[1] + 0.9) - center[1];
-            let dz = p.position[2] - center[2];
-            let dist = (dx * dx + dy * dy + dz * dz).sqrt();
-            if dist > 64.0 {
-                continue;
-            }
-            let (knockback, raw_dmg) = if dist < blast_diam {
-                let exposure = (1.0 - dist / blast_diam).clamp(0.0, 1.0);
-                let len = dist.max(0.01);
-                let kb = [
-                    dx / len * exposure * 0.9,
-                    (dy / len * 0.5 + 0.5) * exposure * 0.9,
-                    dz / len * exposure * 0.9,
-                ];
-                let dmg =
-                    ((exposure * exposure + exposure) * 0.5 * 7.0 * blast_diam + 1.0) * diff_scale;
-                (Some(kb), dmg as f32)
-            } else {
-                (None, 0.0)
-            };
-            let pkt = explode_packet(center, radius, block_count, knockback, explode_ids);
-            if let Some(player) = self.players.get(&pid) {
-                player.handle.send(Outgoing::Packet(pkt));
-            }
-            if raw_dmg > 0.0 {
-                let _ = self.damage_player_from_entity(
-                    pid,
-                    raw_dmg,
-                    creeper_eid,
-                    center,
-                    knockback,
-                    Cause::Explosion("Creeper"),
-                );
+        for (id, player) in &self.players {
+            let square: f64 = (0..3)
+                .map(|axis| (player.position[axis] - center[axis]).powi(2))
+                .sum();
+            if square < EXPLOSION_SEEN_WITHIN * EXPLOSION_SEEN_WITHIN {
+                let push = pushed.get(id).copied();
+                let packet = explode_packet(center, radius, block_count as i32, push, explode_ids);
+                player.handle.send(Outgoing::Packet(packet));
             }
         }
     }

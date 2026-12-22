@@ -1,4 +1,4 @@
-//! Explosions: which blocks they break and what those drop.
+//! Explosions: which blocks they break, what those drop, and whom they hurt.
 //!
 //! Why: an explosion is held up by the blocks in its way, so a stone wall
 //! protects what is behind it, and what a broken chest holds must fall out
@@ -6,14 +6,17 @@
 //! Done: rays from the middle, each weakened by the blast resistance of what it
 //! passes; blocks broken as by hand, so windows close and contents drop; one
 //! drop in as many as the power is; both halves of doors, beds and tall
-//! plants; drops gathered into few stacks.
-//! TODO: walls that shield players, and damage to animals, monsters and items
-//! on the ground (#245); blocks that fall off when what holds them is gone,
+//! plants; drops gathered into few stacks; bodies hurt and pushed (`blast`),
+//! shielded by the shapes of blocks (`shapes`).
+//! TODO: blocks that fall off when what holds them is gone,
 //! such as torches; TNT, charged creepers and fire.
 //!
 //! Sources: minecraft.wiki `Explosion` (the rays); blast resistances, drops
 //! and packets measured on the official 26.3 server
 //! (docs/provenance/explosions.md).
+
+pub(super) mod blast;
+pub(super) mod shapes;
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::OnceLock;
@@ -21,8 +24,10 @@ use std::sync::OnceLock;
 use super::Game;
 use super::digging::{base_block_name, block_hardness, is_water_state};
 use crate::chunk_adapter::StateKind;
+use crate::server::connection::ConnectionId;
 use crate::server::placement;
 use crate::vanilla::random::RandomSource;
+use blast::Blast;
 
 type BlockPos = (i32, i32, i32);
 
@@ -156,9 +161,16 @@ impl Drops {
 }
 
 impl Game {
+    /// An explosion: bodies first, as the blocks it breaks still shield them.
+    /// Returns how many positions it reached and how players are pushed.
+    pub(super) fn explode(&mut self, blast: &Blast) -> (usize, HashMap<ConnectionId, [f64; 3]>) {
+        let pushed = self.blast_bodies(blast);
+        (self.explode_blocks(blast.center, blast.power), pushed)
+    }
+
     /// Breaks the blocks an explosion of `power` at `center` reaches. Returns
     /// how many positions it reached, which clients are told.
-    pub(super) fn explode_blocks(&mut self, center: [f64; 3], power: f32) -> usize {
+    fn explode_blocks(&mut self, center: [f64; 3], power: f32) -> usize {
         let (store, tables) = (&self.store, &self.source.tables);
         let obstacle_at = |(x, y, z): BlockPos| {
             let Some(state) = store.block(x, y, z) else {

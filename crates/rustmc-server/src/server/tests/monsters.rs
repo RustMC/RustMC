@@ -376,3 +376,32 @@ fn zombie_skeleton_creeper_peaceful_and_pvp_combat_work_end_to_end() {
     drop(server);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn an_explosion_hurts_a_monster_before_blocks_break() {
+    let dir = temp_dir();
+    std::fs::create_dir_all(&dir).expect("dir");
+    let base_y = crate::server::world::flat::SURFACE_Y;
+    let server = start_monster_server(&dir, base_y);
+    let mut hunter = join_playing(server.address, "Hunter");
+    receive_until(&mut hunter, play::clientbound::CHUNK_BATCH_FINISHED);
+    send_command(&mut hunter, "time set midnight");
+    send_command(&mut hunter, &format!("summon creeper 2.0 {base_y} 0.5"));
+    send_command(&mut hunter, &format!("summon spider 4.5 {base_y} 0.5"));
+    let is_explosion = |p: &Packet| p.id == play::clientbound::EXPLODE;
+    let pkts = collect_until(&mut hunter, Duration::from_secs(10), |seen| {
+        seen.iter().any(is_explosion)
+    });
+    let spider = added_entities(&pkts, SPIDER_TYPE)[0];
+    let hurt = pkts.iter().position(|p| {
+        p.id == play::clientbound::DAMAGE_EVENT
+            && read_varint(&p.body).expect("id").expect("id").0 == spider as u32
+    });
+    let explosion = pkts.iter().position(is_explosion).expect("an explosion");
+    assert!(
+        hurt.is_some_and(|hurt| hurt < explosion),
+        "bodies are hurt before the blocks go"
+    );
+    drop((hunter, server));
+    let _ = std::fs::remove_dir_all(&dir);
+}

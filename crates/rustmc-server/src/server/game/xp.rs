@@ -42,6 +42,12 @@ const META_TYPE_VARINT: u32 = 1;
 /// Entity Position Sync path type (0 = Linear).
 const PATH_LINEAR: u32 = 0;
 
+/// Width and height of an orb.
+pub const ORB_SIZE: f64 = 0.5;
+/// Height of an orb's eyes, where explosions push it.
+pub const ORB_EYE_HEIGHT: f64 = 0.425;
+/// Health of an orb that appears.
+const ORB_HEALTH: f32 = 5.0;
 /// Orb despawn age in ticks (5 minutes).
 const ORB_MAX_AGE_TICKS: u32 = 6_000;
 /// Range within which an orb accelerates toward a player.
@@ -161,6 +167,7 @@ pub(super) struct XpOrb {
     pub velocity: [f64; 3],
     pub value: u32,
     pub age: u32,
+    pub health: f32,
     pub moved: bool,
 }
 
@@ -258,6 +265,7 @@ impl Game {
                     velocity: [vx, vy, vz],
                     value,
                     age: 0,
+                    health: ORB_HEALTH,
                     moved: true,
                 },
             );
@@ -265,6 +273,22 @@ impl Game {
     }
 
     /// Ticks XP orb gravity, player attraction, pickup, despawn, and viewer sync.
+    /// Hurts and pushes an orb in an explosion, which may destroy it.
+    pub(super) fn blast_orb(&mut self, entity_id: i32, damage: f32, push: [f64; 3]) {
+        let Some(orb) = self.xp_orbs.get_mut(&entity_id) else {
+            return;
+        };
+        // What is left of a point is lost.
+        orb.health = (orb.health - damage).trunc();
+        for (speed, push) in orb.velocity.iter_mut().zip(push) {
+            *speed += push;
+        }
+        orb.moved = true;
+        if orb.health <= 0.0 {
+            self.remove_orb(entity_id);
+        }
+    }
+
     pub(super) fn tick_xp_orbs(&mut self) {
         let Some(entity_type) = self.xp_orb_entity_type.and_then(|t| i32::try_from(t).ok()) else {
             return;
@@ -371,12 +395,7 @@ impl Game {
         }
 
         for eid in to_remove {
-            let pkt = Arc::new(remove_orb_packet(eid));
-            for viewer in self.players.values_mut() {
-                if viewer.seen.remove(&eid) {
-                    viewer.handle.send(Outgoing::Shared(Arc::clone(&pkt)));
-                }
-            }
+            self.remove_orb(eid);
         }
 
         for orb in self.xp_orbs.values_mut() {
@@ -401,6 +420,17 @@ impl Game {
                 } else if visible && let Some(pkt) = &moved {
                     viewer.handle.send(Outgoing::Shared(Arc::clone(pkt)));
                 }
+            }
+        }
+    }
+
+    /// Takes an orb out of the world and the view of players.
+    fn remove_orb(&mut self, entity_id: i32) {
+        self.xp_orbs.remove(&entity_id);
+        let packet = Arc::new(remove_orb_packet(entity_id));
+        for viewer in self.players.values_mut() {
+            if viewer.seen.remove(&entity_id) {
+                viewer.handle.send(Outgoing::Shared(Arc::clone(&packet)));
             }
         }
     }
