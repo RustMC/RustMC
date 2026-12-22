@@ -21,7 +21,7 @@ use std::sync::Arc;
 
 use super::Game;
 use super::chat::system_message;
-use super::harm::{Body, Hazard};
+use super::harm::{Body, Hazard, Pace};
 use crate::chunk_adapter::OVERWORLD_MIN_Y as MIN_Y;
 use crate::java_packets::play::clientbound;
 use crate::java_wire::{put_nbt_text, put_varint, read_varint};
@@ -94,6 +94,8 @@ pub struct Health {
     pub air: i32,
     /// Ticks left burning when above 0.
     pub fire: i32,
+    /// Ticks spent in powder snow, up to `FULLY_FROZEN`.
+    pub frozen: i32,
     /// The room the player took up last tick.
     pub(super) body: Body,
 }
@@ -114,6 +116,7 @@ impl Default for Health {
             dead: false,
             air: FULL_AIR,
             fire: NOT_BURNING,
+            frozen: 0,
             body: Body::Standing,
         }
     }
@@ -151,6 +154,7 @@ impl Health {
             dead: saved.health <= 0.0,
             air: saved.air,
             fire: saved.fire,
+            frozen: saved.frozen,
             body: Body::Standing,
         }
     }
@@ -348,6 +352,7 @@ impl Game {
         // Official 26.3 forgets the sneaking key until the client reports it.
         player.sneaking = false;
         player.pose = super::appearance::POSE_STANDING;
+        player.pace = Pace::default();
         let Ok(packet) = respawn(player.game_mode, sea_level, &self.manifest) else {
             return;
         };

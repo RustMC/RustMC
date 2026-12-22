@@ -200,3 +200,28 @@ fn a_player_without_room_crouches_or_crawls_below_the_block() {
     });
     assert!(!at.in_wall);
 }
+
+#[test]
+fn powder_snow_counts_when_the_box_reaches_it() {
+    let snow = [((8, 0, 8), "minecraft:powder_snow")];
+    assert_eq!(touching(FEET, &snow).powder_snow, Some((8, 8)));
+    // Official: froze at 1.2999 from the block's side at 1, not at 1.31.
+    assert!(touching([9.2999, 0.0, 8.5], &snow).powder_snow.is_some());
+    assert!(touching([9.31, 0.0, 8.5], &snow).powder_snow.is_none());
+    let head = [((8, 1, 8), "minecraft:powder_snow")];
+    assert!(touching(FEET, &head).powder_snow.is_some());
+    let two = [
+        ((8, 0, 8), "minecraft:powder_snow"),
+        ((9, 0, 8), "minecraft:powder_snow"),
+    ];
+    assert_eq!(touching([9.1, 0.0, 8.5], &two).powder_snow, Some((9, 8)));
+}
+
+#[test]
+fn a_block_right_below_the_feet_is_needed_to_be_slow() {
+    assert!(touching(FEET, &[((8, -1, 8), "minecraft:stone")]).over_block);
+    assert!(!touching(FEET, &[((8, -1, 8), "minecraft:air")]).over_block);
+    let above = [8.5, 0.3, 8.5];
+    assert!(!touching(above, &[((8, -1, 8), "minecraft:stone")]).over_block);
+    assert!(touching(above, &[((8, 0, 8), "minecraft:powder_snow")]).over_block);
+}
