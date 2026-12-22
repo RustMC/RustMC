@@ -44,6 +44,7 @@ fn roll(
         block,
         state: &state,
         tool: tool.map(|(item, _)| (item, &levels)),
+        explosion: None,
         random: &mut random,
         neighbour: &|_| None,
     };
@@ -100,6 +101,37 @@ fn counts_stay_in_range_and_fortune_adds() {
 }
 
 #[test]
+fn an_explosion_leaves_one_drop_in_as_many_as_its_power() {
+    // Clay drops four balls, each of which lasts or not; a chest is one roll.
+    let clay = r#"{"pools":[{"rolls":1,"entries":[{"type":"minecraft:item","name":"minecraft:clay_ball","modifier":[{"type":"minecraft:set_count","count":4},{"type":"minecraft:explosion_decay"}]}]}]}"#;
+    let chest = r#"{"pools":[{"rolls":1,"condition":{"type":"minecraft:survives_explosion"},"entries":[{"type":"minecraft:item","name":"minecraft:chest"}]}]}"#;
+    let mut random = RandomSource::from_world_seed(7);
+    let mut mean = |block: &str, json: &str, explosion: Option<f32>| {
+        let tables = LootTables::from_json(block, json).expect("table");
+        let runs = 6000;
+        let mut total = 0;
+        for _ in 0..runs {
+            let mut context = Context {
+                block,
+                state: &BTreeMap::new(),
+                tool: None,
+                explosion,
+                random: &mut random,
+                neighbour: &|_| None,
+            };
+            let drops = tables.block(block).expect("block").roll(&mut context);
+            total += drops.iter().map(|(_, count)| count).sum::<u32>();
+        }
+        f64::from(total) / f64::from(runs)
+    };
+    assert_eq!(mean("minecraft:clay", clay, None), 4.0);
+    assert_eq!(mean("minecraft:chest", chest, None), 1.0);
+    // The official server: 1.31 balls and 0.28 chests in the recording.
+    assert!((mean("minecraft:clay", clay, Some(3.0)) - 4.0 / 3.0).abs() < 0.06);
+    assert!((mean("minecraft:chest", chest, Some(3.0)) - 1.0 / 3.0).abs() < 0.03);
+}
+
+#[test]
 fn unsupported_shapes_are_load_errors() {
     let weighted = r#"{"pools":[{"rolls":1,"entries":[{"type":"minecraft:item","name":"minecraft:a","weight":2}]}]}"#;
     assert!(LootTables::from_json("minecraft:a", weighted).is_err());
@@ -126,6 +158,7 @@ fn every_vanilla_block_table_loads() {
             block,
             state: &state,
             tool: None,
+            explosion: None,
             random: &mut random,
             neighbour: &|_| None,
         };

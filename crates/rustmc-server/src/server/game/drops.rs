@@ -43,6 +43,9 @@ use crate::server::join::GameMode;
 use crate::server::world::view::chunk_of;
 use crate::storage::entities::GroundItem;
 
+/// A tool's item name and enchantment levels.
+pub(super) type Tool = (String, BTreeMap<String, u8>);
+
 pub(super) mod persist;
 
 /// The registry name of the item entity type.
@@ -212,47 +215,55 @@ impl Game {
         self.drop_block_loot_with_tool(pos, state, None);
     }
 
-    fn drop_block_loot_with_tool(
+    fn drop_block_loot_with_tool(&mut self, pos: (i32, i32, i32), state: u32, tool: Option<Tool>) {
+        for (item, count) in self.block_loot(pos, state, tool.as_ref(), None) {
+            self.spawn_loot(&item, count, pos);
+        }
+    }
+
+    /// Rolls what the block at `pos` drops, broken with `tool` or by an
+    /// explosion of the power `explosion`.
+    pub(super) fn block_loot(
         &mut self,
         pos: (i32, i32, i32),
         state: u32,
-        tool: Option<(String, std::collections::BTreeMap<String, u8>)>,
-    ) {
-        let Some(loot) = &self.loot else {
-            return;
-        };
-        let Some(key) = self.source.tables.state_name(state) else {
-            return;
+        tool: Option<&Tool>,
+        explosion: Option<f32>,
+    ) -> Vec<(String, u32)> {
+        let (Some(loot), Some(key)) = (&self.loot, self.source.tables.state_name(state)) else {
+            return Vec::new();
         };
         let (block, properties) = parse_state(key);
         let Some(table) = loot.block(&block) else {
-            return;
+            return Vec::new();
         };
-        let tables = Arc::clone(&self.source.tables);
-        let store = &self.store;
+        let (store, tables) = (&self.store, &self.source.tables);
         let neighbour = |(dx, dy, dz): (i32, i32, i32)| {
             let state = store.block(pos.0 + dx, pos.1 + dy, pos.2 + dz)?;
             tables.state_name(state).map(parse_state)
         };
-        let mut context = Context {
+        table.roll(&mut Context {
             block: &block,
             state: &properties,
-            tool: tool.as_ref().map(|(item, levels)| (item.as_str(), levels)),
+            tool: tool.map(|(item, levels)| (item.as_str(), levels)),
+            explosion,
             random: &mut self.random,
             neighbour: &neighbour,
+        })
+    }
+
+    /// Drops `count` of `item` from the middle of a block, in as many stacks as
+    /// it takes.
+    pub(super) fn spawn_loot(&mut self, item: &str, count: u32, pos: (i32, i32, i32)) {
+        let Some(max) = self.items.max_stack(item) else {
+            return;
         };
-        let drops = table.roll(&mut context);
-        for (item, count) in drops {
-            let Some(max) = self.items.max_stack(&item) else {
-                continue;
-            };
-            let mut left = count;
-            while left > 0 {
-                let size = left.min(u32::from(max)) as u16;
-                left -= u32::from(size);
-                if let Ok(stack) = ItemStack::try_new(&item, size, max) {
-                    self.spawn_item(stack, pos);
-                }
+        let mut left = count;
+        while left > 0 {
+            let size = left.min(u32::from(max)) as u16;
+            left -= u32::from(size);
+            if let Ok(stack) = ItemStack::try_new(item, size, max) {
+                self.spawn_item(stack, pos);
             }
         }
     }

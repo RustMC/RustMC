@@ -10,7 +10,7 @@
 //! sunlight burn; skeleton bow equipment + arrow shooting + strafing/retreat +
 //! sunlight burn; spider daylight neutrality + provocation + vertical wall
 //! climbing; creeper silent approach + 30-tick swell/cancel fuse + `EXPLODE`
-//! (`36`) packet with block destruction, distance-scaled damage, and player
+//! (`36`) packet with distance-scaled damage (blocks: `explosion`), and player
 //! knockback; natural night spawning (`24..48` blocks) & Peaceful despawning;
 //! player melee attacks with knockback, hurt frames, death animation, vanilla
 //! loot, and `5 XP` orb drops.
@@ -424,50 +424,7 @@ impl Game {
 
     fn detonate_creeper(&mut self, creeper_eid: i32, center: [f64; 3]) {
         let radius = CREEPER_EXPLOSION_RADIUS;
-        let r_i = radius.ceil() as i32;
-        let cx = center[0].floor() as i32;
-        let cy = center[1].floor() as i32;
-        let cz = center[2].floor() as i32;
-
-        // Break blast-vulnerable blocks within spherical radius.
-        let mut broken = Vec::new();
-        for dy in -r_i..=r_i {
-            for dz in -r_i..=r_i {
-                for dx in -r_i..=r_i {
-                    let dist = ((dx * dx + dy * dy + dz * dz) as f32).sqrt();
-                    if dist > radius {
-                        continue;
-                    }
-                    let (bx, by, bz) = (cx + dx, cy + dy, cz + dz);
-                    let Some(state) = self.store.block(bx, by, bz) else {
-                        continue;
-                    };
-                    if matches!(
-                        self.source.tables.kind(state),
-                        Some(StateKind::Air | StateKind::Fluid)
-                    ) {
-                        continue;
-                    }
-                    let blast_immune = self.source.tables.state_name(state).is_some_and(|n| {
-                        n.starts_with("minecraft:bedrock")
-                            || n.starts_with("minecraft:obsidian")
-                            || n.starts_with("minecraft:crying_obsidian")
-                            || n.starts_with("minecraft:barrier")
-                    });
-                    if !blast_immune {
-                        broken.push((bx, by, bz));
-                    }
-                }
-            }
-        }
-        let air_id = self
-            .source
-            .tables
-            .state("minecraft:air")
-            .map(|e| e.id)
-            .unwrap_or(0);
-        broken.retain(|pos| self.set_block(*pos, air_id));
-        let block_count = broken.len() as i32;
+        let block_count = self.explode_blocks(center, radius) as i32;
 
         // Send exact Official 26.3 EXPLODE (36) packet to nearby players + apply damage.
         let explode_ids = ExplodeIds {

@@ -16,8 +16,7 @@
 //! TODO: `copy_components` and `copy_state` (block-entity data and states
 //! copied into the item) are skipped, so such drops are plain items; the
 //! `dynamic` entry (block-entity contents) drops nothing (though its conditions
-//! still gate `alternatives` fallthrough); explosions do not exist yet, so
-//! explosion conditions pass. Tool harvest gating is applied by
+//! still gate `alternatives` fallthrough). Tool harvest gating is applied by
 //! `server::game::digging` before rolling the table.
 //!
 //! Sources: minecraft.wiki `Loot table`, `Predicate` and `Item modifier`;
@@ -181,6 +180,8 @@ pub struct Context<'a> {
     pub state: &'a BTreeMap<String, String>,
     /// The tool's item name and enchantment levels; `None` for an empty hand.
     pub tool: Option<(&'a str, &'a BTreeMap<String, u8>)>,
+    /// The power of the explosion that broke the block, if one did.
+    pub explosion: Option<f32>,
     pub random: &'a mut RandomSource,
     /// The name and state of the block at an offset from the broken one.
     pub neighbour: &'a Neighbour<'a>,
@@ -192,13 +193,20 @@ impl Context<'_> {
             .and_then(|(_, levels)| levels.get(name).copied())
             .unwrap_or(0)
     }
+
+    /// Whether one thing lasts: always, or with a chance of one in the power
+    /// of the explosion.
+    fn survives_explosion(&mut self) -> bool {
+        self.explosion
+            .is_none_or(|power| self.random.next_float() <= 1.0 / power)
+    }
 }
 
 impl Condition {
     fn test(&self, context: &mut Context<'_>) -> bool {
         match self {
-            // Nothing explodes yet: every drop survives.
-            Self::SurvivesExplosion | Self::EntityPresent => true,
+            Self::SurvivesExplosion => context.survives_explosion(),
+            Self::EntityPresent => true,
             Self::MatchBlock { block, state } => {
                 block == context.block
                     && state
@@ -299,7 +307,10 @@ impl Modifier {
                     count
                 }
             }
-            Self::ExplosionDecay | Self::Skipped => count,
+            Self::ExplosionDecay => (0..count)
+                .map(|_| i32::from(context.survives_explosion()))
+                .sum(),
+            Self::Skipped => count,
         }
     }
 }

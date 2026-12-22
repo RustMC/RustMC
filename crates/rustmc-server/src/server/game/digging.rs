@@ -230,7 +230,7 @@ fn entity_event_packet(entity_id: i32, status: u8) -> Packet {
     }
 }
 
-fn is_water_state(state_name: &str) -> bool {
+pub(super) fn is_water_state(state_name: &str) -> bool {
     let (base, props) = match state_name.split_once('[') {
         Some((b, r)) => (b, r.trim_end_matches(']')),
         None => (state_name, ""),
@@ -589,7 +589,11 @@ impl Game {
 
     /// The other half of a two-block structure (door, bed, tall plant) at
     /// `pos`, which breaks together with it.
-    fn break_partner_of(&self, pos: (i32, i32, i32), state: u32) -> Option<((i32, i32, i32), u32)> {
+    pub(super) fn break_partner_of(
+        &self,
+        pos: (i32, i32, i32),
+        state: u32,
+    ) -> Option<((i32, i32, i32), u32)> {
         placement::break_partner(pos, state, &self.source.tables, |p| {
             self.store.block(p.0, p.1, p.2)
         })
@@ -598,7 +602,7 @@ impl Game {
     /// After the block at `pos` broke: closes windows open on it, drops its
     /// loot (from the half that carries it) for `looter`, and clears the
     /// partner half.
-    fn after_break(
+    pub(super) fn after_break(
         &mut self,
         pos: (i32, i32, i32),
         state: u32,
