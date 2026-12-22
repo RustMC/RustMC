@@ -2,7 +2,8 @@
 //!
 //! Why: the licences of those libraries ask for their text and copyright
 //! lines to go along with the binary.
-//! Done: reads the licence and notice files each library ships, for the
+//! Done: reads the licence and notice files each library ships, also those
+//! of sources it includes, for the
 //! dependencies `cargo metadata` resolves for one target. A library without
 //! such a file stops the release.
 //! TODO: the Rust standard library, whose licence (MIT OR Apache-2.0) is named
@@ -23,7 +24,25 @@ const NAMES: [&str; 5] = ["license", "licence", "copying", "notice", "unlicense"
 /// Our own packages, which the release's LICENSE file covers.
 const FIRST_PARTY: [&str; 2] = ["rustmc-server", "rustmc-tools"];
 
+/// The licence files of a library, and those one folder down: a library that
+/// brings sources of others keeps their licences there.
 fn texts(folder: &Path) -> Result<Vec<(String, String)>, Box<dyn Error>> {
+    let mut texts = Vec::new();
+    for entry in fs::read_dir(folder)? {
+        let path = entry?.path();
+        if path.is_dir() {
+            let inside = path.file_name().unwrap_or_default().to_string_lossy();
+            for (name, text) in texts_in(&path)? {
+                texts.push((format!("{inside}/{name}"), text));
+            }
+        }
+    }
+    texts.extend(texts_in(folder)?);
+    texts.sort();
+    Ok(texts)
+}
+
+fn texts_in(folder: &Path) -> Result<Vec<(String, String)>, Box<dyn Error>> {
     let mut texts = Vec::new();
     for entry in fs::read_dir(folder)? {
         let path = entry?.path();
@@ -35,7 +54,6 @@ fn texts(folder: &Path) -> Result<Vec<(String, String)>, Box<dyn Error>> {
             texts.push((name.to_owned(), fs::read_to_string(&path)?));
         }
     }
-    texts.sort();
     Ok(texts)
 }
 

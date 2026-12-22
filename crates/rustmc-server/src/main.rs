@@ -24,6 +24,13 @@ use signal_hook::{
     flag,
 };
 
+/// The usual memory manager of Linux keeps what was freed between data still in
+/// use, which grew to gigabytes while players explored. This one gives it back
+/// within seconds (docs/BENCHMARKS.md). Windows and macOS keep their own.
+#[cfg(target_os = "linux")]
+#[global_allocator]
+static MEMORY: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
+
 const HELP: &str = "\
 RustMC, a Minecraft server.
 

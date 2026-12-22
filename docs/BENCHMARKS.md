@@ -403,3 +403,24 @@ empty sky above a chunk is not kept. 3,125 chunks in five places were sent byte 
 byte as before. A smaller store of climate values (1,024 chunks instead of 4,096)
 would save another 50 MB for one player, but with eight it made each chunk cost 60%
 more CPU time, so it was left alone.
+
+### Giving memory back
+
+What was left after that was mostly memory the server had freed, but the usual memory
+manager of Linux (glibc) kept. On Linux RustMC now uses jemalloc. Same computer, on
+the version above; the eight players flew 80 blocks a second for 25 seconds:
+
+| | glibc | jemalloc |
+| --- | --- | --- |
+| One player, 18 seconds after the flight (two runs) | 591, 590 MB | 392, 376 MB |
+| One player: highest | 605 MB | 607 MB |
+| One player: CPU time | 27.6, 27.5 s | 27.0, 27.1 s |
+| Eight players, 15 seconds after the flight | 2,165 MB | 1,096 MB |
+| Eight players: highest | 2,166 MB | 2,121 MB |
+| Eight players: CPU time per chunk | 15.1 ms | 15.5 ms |
+| 8 seconds after all eight left | 2,166 MB | 583 MB |
+
+The highest value stays the same, so a server still needs room for it. mimalloc was
+tried too: 656 MB after the flight of one player, with 10% more CPU time. Eight
+players cost twice the CPU time per chunk of the faster flight above; why is not known
+yet.
