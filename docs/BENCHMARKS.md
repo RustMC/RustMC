@@ -421,6 +421,19 @@ the version above; the eight players flew 80 blocks a second for 25 seconds:
 | 8 seconds after all eight left | 2,166 MB | 583 MB |
 
 The highest value stays the same, so a server still needs room for it. mimalloc was
-tried too: 656 MB after the flight of one player, with 10% more CPU time. Eight
-players cost twice the CPU time per chunk of the faster flight above; why is not known
-yet.
+tried too: 656 MB after the flight of one player, with 10% more CPU time.
+
+### Several explorers
+
+Eight players cost far more CPU time per chunk than one. The engine kept 1,024
+half-made pieces for the chunks next to them, for all players together, so terrain at
+the edge of every view was made again for each new row. Now it keeps 512 more for each
+further player, up to 8,192. The flight of eight players from above, one run each:
+
+| | 1,024 pieces | 4,608 pieces |
+| --- | --- | --- |
+| CPU time per chunk | 15.5 ms | 5.6 ms |
+| 15 seconds after the flight | 1,096 MB | 1,313 MB |
+| Highest | 2,121 MB | 2,262 MB |
+
+One player costs the same as before.
