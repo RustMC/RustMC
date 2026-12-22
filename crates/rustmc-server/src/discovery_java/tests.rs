@@ -311,32 +311,37 @@ fn test_malformed_packet_rejection() {
     assert_eq!(decode_use_item_on(&u_bad_face), Err(Error::Malformed));
 
     // 4. NaN, infinity, and out-of-range cursor floats
-    let test_bad_floats = [
-        (f32::NAN, 0.5f32, 0.5f32),
-        (0.5f32, f32::NAN, 0.5f32),
-        (0.5f32, 0.5f32, f32::NAN),
-        (f32::INFINITY, 0.5f32, 0.5f32),
-        (0.5f32, f32::NEG_INFINITY, 0.5f32),
-        (-0.01f32, 0.5f32, 0.5f32),
-        (0.5f32, 1.01f32, 0.5f32),
-        (0.5f32, 0.5f32, -1.0f32),
-        (0.5f32, 0.5f32, 2.0f32),
-    ];
-    for (cx, cy, cz) in test_bad_floats {
-        let mut bad_cursor = Vec::new();
-        put_varint(0, &mut bad_cursor);
-        bad_cursor.extend_from_slice(&0i64.to_be_bytes());
-        put_varint(0, &mut bad_cursor);
-        bad_cursor.extend_from_slice(&cx.to_be_bytes());
-        bad_cursor.extend_from_slice(&cy.to_be_bytes());
-        bad_cursor.extend_from_slice(&cz.to_be_bytes());
-        bad_cursor.push(0);
-        put_varint(1, &mut bad_cursor);
-        assert_eq!(
-            decode_use_item_on(&bad_cursor),
-            Err(Error::Malformed),
-            "cursor ({cx}, {cy}, {cz}) should be rejected"
-        );
+    // A click far from the block, or at no place at all, is ignored later and
+    // is no reason to disconnect.
+    let click = |x: f32, y: f32, z: f32| {
+        let mut body = vec![0];
+        body.extend_from_slice(&0i64.to_be_bytes());
+        body.push(0);
+        for at in [x, y, z] {
+            body.extend_from_slice(&at.to_be_bytes());
+        }
+        body.extend_from_slice(&[0, 0, 1]);
+        decode_use_item_on(&body)
+            .expect("any place decodes")
+            .is_near_block()
+    };
+    for near in [0.0, -2.2e-16, -0.25, -0.5, 1.0, 1.000_000_1, 1.5] {
+        assert!(click(near, 0.5, 0.5), "x {near}");
+        assert!(click(0.5, near, 0.5), "y {near}");
+        assert!(click(0.5, 0.5, near), "z {near}");
+    }
+    for far in [
+        -0.500_000_1,
+        -2.0,
+        1.500_000_1,
+        1e30,
+        f32::NAN,
+        f32::INFINITY,
+        f32::NEG_INFINITY,
+    ] {
+        assert!(!click(far, 0.5, 0.5), "x {far}");
+        assert!(!click(0.5, far, 0.5), "y {far}");
+        assert!(!click(0.5, 0.5, far), "z {far}");
     }
 
     // 5. Invalid inside_block > 1
@@ -380,4 +385,16 @@ fn test_malformed_packet_rejection() {
     });
     u_surplus.push(0xaa);
     assert_eq!(decode_use_item_on(&u_surplus), Err(Error::Malformed));
+}
+
+/// Sent by the real 26.3 client when its player opened a door by hand.
+#[test]
+fn a_click_that_the_client_rounded_to_just_outside_the_block_is_accepted() {
+    let body = [
+        0x00, 0x00, 0x00, 0x00, 0x80, 0x00, 0x04, 0xef, 0xc5, 0x04, 0xa5, 0x80, 0x00, 0x00, 0x3e,
+        0xd3, 0x62, 0xd1, 0x3e, 0xfb, 0x5c, 0x7a, 0x00, 0x00, 0x01,
+    ];
+    let click = decode_use_item_on(&body).expect("an honest click");
+    assert!(click.cursor_x < 0.0);
+    assert!(click.is_near_block());
 }
