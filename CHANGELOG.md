@@ -15,6 +15,7 @@
 - The end of a timed ban is shown to the banned player in the way the official server writes it.
 - The chat setting of each player counts: with "Commands Only" or "Hidden" they no longer get chat, and with "Hidden" they are told that they cannot chat.
 - Players who flood the chat or send too many commands at once are disconnected, with the official limits and the settings `chat-spam-threshold-seconds` and `command-spam-threshold-seconds`.
+- The Pterodactyl egg installs again. It needs no packages any more, which Debian had stopped serving for the panel's image.
 - The log now also says when the server itself disconnected a player, and why.
 - Powder snow freezes players as on the official server: they get slower, take damage once frozen through, and stay warm with a piece of leather armor. The frost around the screen goes away again; before, it stayed.
 - Water, cobwebs, berry bushes, powder snow, ladders and vines end a fall, hay, honey, beds and slime soften it, and the tip of a dripstone makes it worse, as on the official server. Fall damage is rounded down, so 3.5 blocks no longer hurt.

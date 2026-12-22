@@ -58,6 +58,11 @@ Other settings in the file are left alone, but do nothing yet.
 Download `egg-rustmc.json` from the release and import it in the admin area
 under *Nests*. Then make a server with it as with any other Minecraft server:
 the panel asks for the EULA, sets the port and knows when the server is up.
+The first start downloads the official data and needs the internet. To update,
+stop the server and use *Reinstall Server*: the world and the settings stay.
+
+The egg that came with version 0.3.0 no longer installs. Take the
+[current one](https://github.com/RustMC/RustMC/blob/dev/26.3/pterodactyl/egg-rustmc.json).
 
 ## Good to know
 

@@ -76,7 +76,7 @@ Version 0.3.0 for Minecraft Java 26.3. Last updated 22 December 2026.
 - [x] Worlds and players saved in Minecraft's own formats
 - [x] Operators and permission levels
 - [x] One command to start, with `server.properties`
-- [ ] Pterodactyl: the egg is written, but not tried in a panel yet
+- [x] Pterodactyl: the egg installs and runs in the panel's own containers (not clicked through in a whole panel yet)
 - [ ] Plugins
 
 Known problems are in the [issues](https://github.com/RustMC/RustMC/issues).
