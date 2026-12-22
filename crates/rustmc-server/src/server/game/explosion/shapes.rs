@@ -19,7 +19,7 @@ use crate::vanilla::feature::BlockTags;
 
 /// A box in a cell, from its least corner to its greatest.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) struct Cuboid {
+pub(in crate::server::game) struct Cuboid {
     from: [f64; 3],
     to: [f64; 3],
 }
@@ -58,6 +58,12 @@ impl Cuboid {
 
     /// Whether the line from `start` to `end`, both seen from the corner of the
     /// cell, meets this box.
+    /// Whether the box from `from` to `to`, seen from the corner of the cell,
+    /// reaches into this one.
+    pub(in crate::server::game) fn overlaps(&self, from: [f64; 3], to: [f64; 3]) -> bool {
+        (0..3).all(|axis| from[axis] < self.to[axis] && to[axis] > self.from[axis])
+    }
+
     pub(super) fn meets(&self, start: [f64; 3], end: [f64; 3]) -> bool {
         let (mut enter, mut leave) = (0.0_f64, 1.0_f64);
         for axis in 0..3 {
@@ -91,7 +97,7 @@ impl Shapes {
 }
 
 /// The boxes that the block state `key` fills.
-pub(super) fn cuboids(key: &str, tags: &BlockTags) -> Vec<Cuboid> {
+pub(in crate::server::game) fn cuboids(key: &str, tags: &BlockTags) -> Vec<Cuboid> {
     let (base, properties) = split_state(key);
     let name = base.strip_prefix("minecraft:").unwrap_or(base);
     let is = |tag: &str| tags.contains(&format!("minecraft:{tag}"), base);

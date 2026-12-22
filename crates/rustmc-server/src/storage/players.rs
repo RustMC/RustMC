@@ -32,6 +32,12 @@ pub const MAX_SAVED_COORDINATE: f64 = 30_000_000.0;
 pub const FULL_HEALTH: f32 = 20.0;
 pub const FULL_FOOD: u32 = 20;
 pub const START_SATURATION: f32 = 5.0;
+/// Air of a player who has not been under water, in ticks.
+pub const FULL_AIR: i32 = 300;
+/// The least air a player can have; drowning hurts when it is reached.
+pub const MIN_AIR: i32 = -20;
+/// The burning timer of a player who is not burning.
+pub const NOT_BURNING: i32 = -20;
 
 /// Names of the armor and off-hand slots in the `equipment` tag.
 const EQUIPMENT: [(u8, &str); 5] = [
@@ -68,6 +74,10 @@ pub struct PlayerData {
     /// Blocks fallen so far when the player left in mid-air.
     pub fall_distance: f64,
     pub health: f32,
+    /// Ticks of breath left.
+    pub air: i32,
+    /// Ticks left burning when above 0.
+    pub fire: i32,
     pub food: u32,
     pub saturation: f32,
     pub exhaustion: f32,
@@ -94,6 +104,8 @@ impl PlayerData {
             flying: game_mode == GameMode::Spectator,
             fall_distance: 0.0,
             health: FULL_HEALTH,
+            air: FULL_AIR,
+            fire: NOT_BURNING,
             food: FULL_FOOD,
             saturation: START_SATURATION,
             exhaustion: 0.0,
@@ -170,10 +182,16 @@ impl WorldFiles {
             Some(value) => finite_float(value).ok_or_else(|| malformed(name)),
             None => Ok(otherwise),
         };
+        let short = |name, otherwise: i32| match tag.get(name) {
+            Some(value) => value.as_i32().ok_or_else(|| malformed(name)),
+            None => Ok(otherwise),
+        };
         let mut data = PlayerData {
             yaw,
             pitch,
             health: optional("Health", fresh.health)?.clamp(0.0, FULL_HEALTH),
+            air: short("Air", fresh.air)?.clamp(MIN_AIR, FULL_AIR),
+            fire: short("Fire", fresh.fire)?.clamp(NOT_BURNING, i32::from(i16::MAX)),
             saturation: optional("foodSaturationLevel", fresh.saturation)?
                 .clamp(0.0, FULL_FOOD as f32),
             exhaustion: optional("foodExhaustionLevel", fresh.exhaustion)?.clamp(0.0, 40.0),
@@ -296,6 +314,8 @@ pub fn player_file(player: &PlayerData) -> Tag {
         ("abilities", Tag::Compound(abilities)),
         ("fall_distance", Tag::Double(player.fall_distance)),
         ("Health", Tag::Float(player.health)),
+        ("Air", Tag::Short(player.air as i16)),
+        ("Fire", Tag::Short(player.fire as i16)),
         ("foodLevel", Tag::Int(player.food as i32)),
         ("foodSaturationLevel", Tag::Float(player.saturation)),
         ("foodExhaustionLevel", Tag::Float(player.exhaustion)),

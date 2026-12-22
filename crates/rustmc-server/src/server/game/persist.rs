@@ -480,6 +480,8 @@ impl Game {
             saturation: player.health.saturation,
             exhaustion: player.health.exhaustion,
             food_tick_timer: player.health.food_tick_timer,
+            air: player.health.air,
+            fire: player.health.fire,
             xp_level: player.xp.level,
             xp_progress: player.xp.progress,
             xp_total: player.xp.total,

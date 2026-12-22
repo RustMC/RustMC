@@ -96,6 +96,8 @@ fn a_player_comes_back_as_they_left() {
         .inventory
         .set_slot(OFF_HAND_SLOT, Some(shield))
         .expect("slot");
+    player.air = -7;
+    player.fire = 140;
     files.save_player(&UUID, &player).expect("save");
     let back = files
         .load_player(&UUID, sizes)

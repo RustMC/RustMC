@@ -25,7 +25,7 @@
 //!     exhaustion.
 //!   - Slow heal (`food >= 18 && health < 20.0`): every 80 ticks heal `1.0`
 //!     and add `6.0` exhaustion.
-//!   - Starving (`food == 0`): every 80 ticks deal `1.0` damage (`Cause::Starve`)
+//!   - Starving (`food == 0`): every 80 ticks deal `1.0` damage (`Hazard::Starve`)
 //!     if `health > 10.0` (Easy), `health > 1.0` (Normal), or always (Hard);
 //!     never on Peaceful.
 //!   - Peaceful passive recovery: every 20 ticks `+1.0` health and `+1.0`
@@ -36,7 +36,7 @@
 //! `PLAYER_COMMAND` sprinting, `CHANGE_DIFFICULTY` (packet 10), `/difficulty`,
 //! `server.properties` `difficulty`, and `player.dat` persistence.
 //!
-//! TODO: exhaustion from attacking and from being hurt, the
+//! TODO: exhaustion from attacking and from being hit by creatures, the
 //! `natural_health_regeneration` game rule, and the Hunger and Saturation
 //! effects.
 //!
@@ -46,7 +46,8 @@
 //! `Set Health`).
 
 use super::Game;
-use super::health::{Cause, Health, REGENERATION_FOOD, takes_damage};
+use super::harm::Hazard;
+use super::health::{Health, REGENERATION_FOOD, takes_damage};
 use crate::chunk_adapter::StateKind;
 use crate::java_packets::play::clientbound;
 use crate::java_wire::read_varint;
@@ -378,7 +379,7 @@ impl Game {
 
     /// Applies starvation damage via `Game::damage`.
     pub(super) fn apply_starve_damage(&mut self, id: ConnectionId, amount: f32) {
-        self.damage(id, amount, Cause::Starve);
+        self.hurt_by_world(id, amount, Hazard::Starve);
     }
 }
 
