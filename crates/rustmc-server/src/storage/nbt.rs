@@ -74,6 +74,9 @@ pub fn parse_root(bytes: &[u8]) -> Result<Tag, String> {
     Ok(Tag::Compound(cur.compound(1)?))
 }
 
+/// Entries of a list that room is made for before they are read.
+const MAX_LIST_RESERVE: usize = 1024;
+
 /// Why a tag in a packet cannot be read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NetworkNbtError {
@@ -177,8 +180,8 @@ impl<'a> Reader<'a> {
                 if inner == 0 && len > 0 {
                     return Err("empty list element type with entries".to_string());
                 }
-                // An entry takes a byte or more; clients send lists too.
-                let mut items = Vec::with_capacity(len.min(self.bytes.len() - self.pos));
+                // The length may be a lie, also of lists in lists.
+                let mut items = Vec::with_capacity(len.min(MAX_LIST_RESERVE));
                 for _ in 0..len {
                     items.push(self.anonymous(inner, depth + 1)?);
                 }
@@ -509,5 +512,24 @@ mod tests {
         write_root(&compound(&[("v", nested(MAX_DEPTH - 1))]), &mut one_deeper);
         let error = parse_root(&one_deeper).unwrap_err();
         assert!(error.contains("nesting exceeds"), "{error}");
+    }
+
+    #[test]
+    fn network_tags_that_end_early_or_nest_too_deep_are_told_apart() {
+        let tag = Tag::List(vec![Tag::String("a".to_owned()); 3]);
+        let mut bytes = Vec::new();
+        write_network(&tag, &mut bytes);
+        let whole = bytes.len();
+        bytes.push(9);
+        assert_eq!(parse_network(&bytes), Ok((Some(tag), whole)));
+        assert_eq!(parse_network(&[0]), Ok((None, 1)));
+        for end in 0..whole {
+            let cut = parse_network(&bytes[..end]);
+            assert_eq!(cut, Err(NetworkNbtError::Truncated), "{end}");
+        }
+        // Lists in lists, each of which claims the greatest length.
+        let nested = [9, 0x7f, 0xff, 0xff, 0xff].repeat(10_000);
+        let nested = [&[9], &nested[..]].concat();
+        assert_eq!(parse_network(&nested), Err(NetworkNbtError::Malformed));
     }
 }
