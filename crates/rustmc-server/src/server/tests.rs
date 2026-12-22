@@ -934,7 +934,7 @@ fn next_message(client: &mut Client) -> String {
     let packet = receive_until(client, play::clientbound::SYSTEM_CHAT);
     crate::protocol::chat::SystemChatMessagePacket::decode_payload(&packet.body)
         .expect("system chat")
-        .content()
+        .content
         .to_plain_text()
 }
 

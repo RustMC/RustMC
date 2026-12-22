@@ -6,18 +6,6 @@
 
 use super::*;
 
-/// Computes the number of bytes required to serialize `value` as a VarInt.
-#[inline]
-pub fn varint_len(value: u32) -> usize {
-    let mut len = 1;
-    let mut v = value >> 7;
-    while v != 0 {
-        len += 1;
-        v >>= 7;
-    }
-    len
-}
-
 /// Encodes a 32-bit signed integer as a canonical VarInt into `out`.
 pub fn write_varint(value: i32, out: &mut Vec<u8>) {
     put_varint(value as u32, out);
@@ -141,11 +129,6 @@ pub fn read_byte_array(input: &[u8], max_len: usize) -> Result<(Vec<u8>, usize),
         return Err(ProtocolError::UnexpectedEof);
     }
     Ok((input[offset..total].to_vec(), total))
-}
-
-/// Helper to skip the payload of an NBT tag by type ID, validating its structure.
-pub fn skip_nbt_tag_payload(tag_type: u8, input: &[u8]) -> Result<usize, ProtocolError> {
-    skip_nbt_payload(tag_type, input, 0)
 }
 
 /// Rejects a nested tag past [`MAX_NBT_DEPTH`] before it can recurse further.

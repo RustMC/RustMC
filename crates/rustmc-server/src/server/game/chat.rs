@@ -299,6 +299,6 @@ mod tests {
         let packet = system_message("hi").expect("packet");
         assert_eq!(packet.id, clientbound::SYSTEM_CHAT);
         let decoded = SystemChatMessagePacket::decode_payload(&packet.body).expect("decode");
-        assert!(!decoded.is_overlay());
+        assert!(!decoded.overlay);
     }
 }

@@ -4,6 +4,8 @@
 
 pub mod container;
 pub mod direction;
+// Waits for the enchanting table and the anvil.
+#[allow(dead_code)]
 pub mod enchantment;
 pub mod inventory;
 
@@ -13,7 +15,3 @@ mod tests_container;
 mod tests_inventory;
 
 pub use direction::Direction;
-pub use inventory::{
-    HOTBAR_SLOT_COUNT, HOTBAR_SLOTS, InventoryError, MAIN_SLOT_COUNT, MAIN_SLOTS, PlayerInventory,
-    TOTAL_SLOT_COUNT, TOTAL_SLOTS, WINDOW_HOTBAR_SLOTS, WINDOW_MAIN_SLOTS,
-};

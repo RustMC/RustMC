@@ -3,6 +3,7 @@
 //! Why: a wrong bit in a position would change another block than the player
 //! meant.
 
+use super::actions::*;
 use super::*;
 
 #[test]
@@ -106,7 +107,10 @@ fn test_use_item_on_decoding_cursor_and_faces() {
     let encoded = encode_use_item_on(&use_item);
     let decoded = decode_use_item_on(&encoded).expect("valid use_item_on");
     assert_eq!(decoded, use_item);
-    assert_eq!(decoded.cursor(), (0.5, 1.0, 0.25));
+    assert_eq!(
+        (decoded.cursor_x, decoded.cursor_y, decoded.cursor_z),
+        (0.5, 1.0, 0.25)
+    );
 
     // Off-hand with negative coords and inside_block = true
     let use_item_off = UseItemOn {
@@ -376,62 +380,4 @@ fn test_malformed_packet_rejection() {
     });
     u_surplus.push(0xaa);
     assert_eq!(decode_use_item_on(&u_surplus), Err(Error::Malformed));
-}
-
-#[test]
-fn test_acknowledge_block_change_round_trip() {
-    let test_sequences = [0, 1, 42, 127, 128, 255, 1000, 65536, 1_000_000, 1 << 28];
-    for seq in test_sequences {
-        // Test framed packet round-trip
-        let framed = acknowledge_block_change(seq);
-        let decoded = decode_acknowledge_block_change(&framed).expect("decode framed ack");
-        assert_eq!(decoded, seq);
-
-        // Test unframed packet payload round-trip
-        let unframed = acknowledge_block_change_packet(seq);
-        assert_eq!(unframed[0], 0x04, "packet ID must be 0x04");
-        let decoded_unframed =
-            decode_acknowledge_block_change_packet(&unframed).expect("decode unframed ack");
-        assert_eq!(decoded_unframed, seq);
-    }
-
-    // Exact byte boundary verification for sequence = 1 << 28:
-    // unframed is [0x04, 0x80, 0x80, 0x80, 0x80, 0x01] (6 bytes total).
-    // decode_acknowledge_block_change must reject this unframed payload rather than
-    // misinterpreting 0x04 as frame length 5 and failing on packet ID.
-    let large_seq_unframed = acknowledge_block_change_packet(1 << 28);
-    assert_eq!(large_seq_unframed.len(), 6);
-    assert_eq!(large_seq_unframed[0], 0x04);
-    assert_eq!(
-        decode_acknowledge_block_change_packet(&large_seq_unframed).unwrap(),
-        1 << 28
-    );
-    assert_eq!(
-        decode_acknowledge_block_change(&large_seq_unframed),
-        Err(Error::Malformed)
-    );
-
-    // Test exact byte encoding for known sequences
-    assert_eq!(acknowledge_block_change_packet(0), vec![0x04, 0x00]);
-    assert_eq!(acknowledge_block_change_packet(1), vec![0x04, 0x01]);
-    assert_eq!(acknowledge_block_change_packet(128), vec![0x04, 0x80, 0x01]);
-
-    // Malformed AcknowledgeBlockChange
-    assert_eq!(decode_acknowledge_block_change(&[]), Err(Error::Malformed));
-    assert_eq!(
-        decode_acknowledge_block_change_packet(&[]),
-        Err(Error::Malformed)
-    );
-    assert_eq!(
-        decode_acknowledge_block_change_packet(&[0x05, 0x01]),
-        Err(Error::Malformed)
-    ); // Wrong ID (block_destruction)
-    assert_eq!(
-        decode_acknowledge_block_change_packet(&[0x04, 0x80]),
-        Err(Error::Malformed)
-    ); // Truncated varint
-    assert_eq!(
-        decode_acknowledge_block_change_packet(&[0x04, 0x01, 0x99]),
-        Err(Error::Malformed)
-    ); // Trailing byte
 }

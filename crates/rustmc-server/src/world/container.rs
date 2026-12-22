@@ -104,11 +104,6 @@ impl Layout {
         }
     }
 
-    /// Always `false`: every window shows the player's storage.
-    pub const fn is_empty(self) -> bool {
-        self.len() == 0
-    }
-
     /// Where the player's storage starts: main inventory, then hotbar.
     pub const fn storage_start(self) -> usize {
         match self {

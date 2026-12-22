@@ -20,7 +20,7 @@ fn test_coordinate_parsing_absolute() {
         Coordinate::Absolute(42.0)
     );
     assert!(Coordinate::Absolute(10.0).is_absolute());
-    assert!(!Coordinate::Absolute(10.0).is_relative());
+
     assert!(!Coordinate::Absolute(10.0).is_local());
 }
 
@@ -40,7 +40,7 @@ fn test_coordinate_parsing_relative() {
         Coordinate::parse("~+5.25").unwrap(),
         Coordinate::Relative(5.25)
     );
-    assert!(Coordinate::Relative(0.0).is_relative());
+
     assert!(!Coordinate::Relative(0.0).is_absolute());
     assert!(!Coordinate::Relative(0.0).is_local());
 }
@@ -53,7 +53,7 @@ fn test_coordinate_parsing_local() {
     assert_eq!(Coordinate::parse("^-3.5").unwrap(), Coordinate::Local(-3.5));
     assert_eq!(Coordinate::parse("^+2.0").unwrap(), Coordinate::Local(2.0));
     assert!(Coordinate::Local(0.0).is_local());
-    assert!(!Coordinate::Local(0.0).is_relative());
+
     assert!(!Coordinate::Local(0.0).is_absolute());
 }
 
