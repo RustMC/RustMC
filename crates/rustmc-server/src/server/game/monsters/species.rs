@@ -223,6 +223,8 @@ pub(in crate::server::game) struct Monster {
     pub swell_changed: bool,
     pub fuse_ticks: u32,
     pub provoked_ticks: u32,
+    /// Ticks since a player was near or hurt it.
+    pub left_alone_ticks: u32,
     pub wander_target: Option<[f64; 2]>,
     pub idle_ticks: u32,
     pub ambient_ticks: u32,
@@ -269,6 +271,7 @@ impl Monster {
             swell_changed: false,
             fuse_ticks: 0,
             provoked_ticks: 0,
+            left_alone_ticks: 0,
             wander_target: None,
             idle_ticks: 0,
             ambient_ticks: 200,
