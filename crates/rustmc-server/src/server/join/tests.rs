@@ -35,6 +35,7 @@ fn spawn() -> Spawn {
         max_players: 20,
         sea_level: 63,
         online_mode: true,
+        secure_chat: true,
         day_time: 1000,
         world_age: 5,
         compass: [0, 118, 0],
@@ -58,7 +59,7 @@ fn login_lays_out_every_field_in_order() {
     assert_eq!(rest[..8], [0; 8], "hashed seed");
     assert_eq!(
         rest[8..],
-        [1, 0, 0, 0, 0, 0, 63, 1, 0],
+        [1, 0, 0, 0, 0, 0, 63, 1, 1],
         "mode, previous, debug, flat, death, portal, sea level, online, secure chat"
     );
 }

@@ -6,6 +6,7 @@
 //! TODO: see `docs/STAGE.md` for what the game still misses.
 
 pub mod access;
+pub mod chat_keys;
 pub mod config;
 pub mod connection;
 pub mod console;
@@ -248,8 +249,10 @@ pub fn run(
     });
     let (events, queue) = sync_channel(config.max_players * EVENTS_PER_PLAYER);
     let results = events.clone();
-    let profiles =
-        profiles::Profiles::spawn(verifier, events.clone()).map_err(ServerError::Bind)?;
+    let profiles = profiles::Profiles::spawn(Arc::clone(&verifier), events.clone())
+        .map_err(ServerError::Bind)?;
+    let _key_fetcher =
+        chat_keys::KeyFetcher::spawn(verifier, events.clone()).map_err(ServerError::Bind)?;
     // Loaded before the port opens: nobody can connect to a server that then
     // fails to start, and an error leaves no thread behind that listens.
     #[cfg(test)]

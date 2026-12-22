@@ -28,6 +28,7 @@ registries_report = "/path/to/reports/registries.json"
 # game_mode = "survival"                # survival, creative, adventure, spectator
 # whitelist = false                     # only listed players and operators may join
 # enforce_whitelist = false             # also disconnect players who are not listed
+# enforce_secure_profile = true         # in online mode, only players with a chat key can chat
 # chat_spam_threshold_seconds = 10      # how fast players may chat; 0 is no limit
 # command_spam_threshold_seconds = 10   # the same for commands
 # session_server = "https://sessionserver.mojang.com"

@@ -27,8 +27,8 @@ use crate::protocol::entity_spawn::{
     EntitySpawnAngles, RemoveEntitiesPacket, SpawnEntityPacket, angle_to_byte,
 };
 use crate::protocol::player_info::{
-    GameMode as InfoGameMode, PlayerInfoAction, PlayerInfoEntry, PlayerInfoUpdatePacket,
-    ProfileProperty,
+    ChatSessionData, GameMode as InfoGameMode, PlayerInfoAction, PlayerInfoEntry,
+    PlayerInfoUpdatePacket, ProfileProperty,
 };
 use crate::server::connection::{ConnectionId, Outgoing};
 use crate::server::world::view::chunk_of;
@@ -39,6 +39,7 @@ pub const PLAYER_ENTITY_TYPE: &str = "minecraft:player";
 /// Player Info Update actions sent for a new player: added, game mode,
 /// listed in the tab list and latency.
 const JOIN_ACTIONS: u8 = PlayerInfoAction::ADD_PLAYER
+    | PlayerInfoAction::INITIALIZE_CHAT
     | PlayerInfoAction::UPDATE_GAME_MODE
     | PlayerInfoAction::UPDATE_LISTED
     | PlayerInfoAction::UPDATE_LATENCY;
@@ -60,13 +61,23 @@ impl Game {
             })
             .collect();
         let game_mode = InfoGameMode::from_id(player.game_mode as i32).ok()?;
-        Some(
-            PlayerInfoEntry::new(player.profile.uuid, &player.profile.name)
-                .with_properties(properties)
-                .with_game_mode(game_mode)
-                .with_listed(true)
-                .with_latency(0),
-        )
+        let mut entry = PlayerInfoEntry::new(player.profile.uuid, &player.profile.name)
+            .with_properties(properties)
+            .with_game_mode(game_mode)
+            .with_listed(true)
+            .with_latency(0);
+        // A key that has ended is of no use to anybody.
+        entry.chat_session = player
+            .chat_session
+            .as_ref()
+            .filter(|session| !session.has_ended())
+            .map(|session| ChatSessionData {
+                session_id: session.sent.session_id,
+                expires_at: session.sent.expires_at,
+                public_key: session.sent.public_key.clone(),
+                key_signature: session.sent.key_signature.clone(),
+            });
+        Some(entry)
     }
 
     /// Announces a player who just joined: everyone learns about them, and
@@ -93,6 +104,18 @@ impl Game {
             if *other != id {
                 player.handle.send(Outgoing::Shared(Arc::clone(&shared)));
             }
+        }
+    }
+
+    /// Gives every player the chat key of a player.
+    pub(super) fn announce_chat_key(&mut self, id: ConnectionId) {
+        if let Some(entry) = self.info_entry(id)
+            && let Some(packet) = info_packet(PlayerInfoUpdatePacket::single(
+                PlayerInfoAction::INITIALIZE_CHAT,
+                entry,
+            ))
+        {
+            self.broadcast(packet);
         }
     }
 

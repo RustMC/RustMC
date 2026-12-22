@@ -84,6 +84,8 @@ pub struct Spawn {
     pub sea_level: i32,
     /// Whether the server verified this player with the session server.
     pub online_mode: bool,
+    /// Whether they can only chat with a key.
+    pub secure_chat: bool,
     /// Ticks into the day for Set Time.
     pub day_time: u64,
     pub world_age: u64,
@@ -144,7 +146,7 @@ pub fn login(spawn: &Spawn, manifest: &RegistryManifest) -> Result<Packet, JoinE
     body.push(0); // do limited crafting
     spawn_info(spawn.game_mode, spawn.sea_level, manifest, &mut body)?;
     body.push(u8::from(spawn.online_mode));
-    body.push(0); // enforces secure chat: chat is not signed yet
+    body.push(u8::from(spawn.secure_chat));
     Ok(Packet {
         id: clientbound::LOGIN,
         body,

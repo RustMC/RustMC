@@ -78,10 +78,12 @@ use crate::discovery_java::keepalive::KeepAliveTracker;
 use crate::java_packets::play::{clientbound, serverbound};
 use crate::java_wire::{put_nbt_text, put_nbt_translate, read_f32_be};
 use crate::loot::LootTables;
+use crate::net::chat_keys::ServiceKeys;
 use crate::net::crypto::random_bytes;
 use crate::net::framing::Packet;
 use crate::net::identity::{GameProfile, uuid_text};
 use crate::net::login::{ChatMode, JoinRequest};
+use crate::protocol::chat::SignatureMemory;
 use crate::protocol::ids::{DynamicRegistryIds, ProtocolIds};
 use crate::protocol::movement::AcceptTeleportation;
 use crate::recipes::Recipes;
@@ -129,6 +131,10 @@ struct Player {
     next_teleport_id: u32,
     /// Player Chat Messages sent to them so far.
     chat_index: u32,
+    /// Their key and chain of messages, once their client sent one.
+    chat_session: Option<chat::ChatSession>,
+    seen_messages: chat::SeenMessages,
+    signature_memory: SignatureMemory,
     position: [f64; 3],
     yaw: f32,
     pitch: f32,
@@ -206,6 +212,8 @@ pub struct Game {
     ops: Ops,
     access: SharedAccess,
     profiles: Profiles,
+    /// What players' chat keys are checked with, once the service answered.
+    chat_keys: Option<ServiceKeys>,
     items: ItemTable,
     block_tags: crate::vanilla::feature::BlockTags,
     /// Set by `/stop`; the loop then shuts the server down.
@@ -309,6 +317,7 @@ impl Game {
             ops: rules.ops,
             access: rules.access,
             profiles: rules.profiles,
+            chat_keys: None,
             items: rules.items,
             block_tags: rules.block_tags,
             stop_requested: false,
@@ -434,6 +443,7 @@ impl Game {
             Event::Packet { id, packet } => self.packet(id, packet),
             Event::Console(line) => self.run_command(chat::Sender::Console, &line),
             Event::ProfileLookedUp(answer) => self.profile_looked_up(*answer),
+            Event::ChatKeys(keys) => self.chat_keys = Some(*keys),
             Event::Left { id, reason } => {
                 if let Some(player) = self.take_leaving_player(id) {
                     log::event(
@@ -498,6 +508,7 @@ impl Game {
             max_players: self.config.max_players as u32,
             sea_level: self.store.sea_level(),
             online_mode: self.config.online_mode,
+            secure_chat: self.needs_chat_key(),
             day_time: self.day_time,
             world_age: self.tick,
             compass: self.compass_target(),
@@ -537,6 +548,9 @@ impl Game {
                 awaiting_teleport: Some(teleport_id),
                 next_teleport_id: teleport_id,
                 chat_index: 0,
+                chat_session: None,
+                seen_messages: chat::SeenMessages::default(),
+                signature_memory: SignatureMemory::default(),
                 position,
                 yaw: data.yaw,
                 pitch: data.pitch,
@@ -616,6 +630,8 @@ impl Game {
             serverbound::INTERACT => Some(self.interact_entity(id, body)),
             serverbound::ATTACK => Some(self.attack_entity(id, body)),
             serverbound::CHAT => Some(self.chat(id, body)),
+            serverbound::CHAT_ACK => Some(self.chat_seen(id, body)),
+            serverbound::CHAT_SESSION_UPDATE => Some(self.chat_session(id, body)),
             serverbound::CLIENT_COMMAND => Some(self.client_command(id, body)),
             serverbound::CHAT_COMMAND | serverbound::CHAT_COMMAND_SIGNED => {
                 Some(self.chat_command(id, packet.id, body))

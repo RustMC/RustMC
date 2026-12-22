@@ -51,6 +51,65 @@ Nine players wrote at different speeds, and with other values in
 - 0 and -1 turn a limit off. Operators have none. What a player writes while
   their own chat is off is not counted.
 
+## Signed chat
+
+For this the official server ran with a stand-in for the account service on the
+same computer (`minecraft.api.discovery.host`), with made-up accounts and keys;
+nothing was sent to Mojang. The rules in the wiki pages named above were tried
+one by one, each with a player of its own. `CHAT` below is `chat.disabled.`,
+`KICK` is `multiplayer.disconnect.`
+
+**The key of a player** (Player Session)
+
+| The client sends | Answer |
+| --- | --- |
+| A key the service signed | Everybody gets it (Player Info Update, Initialize Chat); so does who joins later |
+| The same key again, also with another session id | Nothing; the old session goes on |
+| A new key | Starts a new chain, also after a broken one |
+| A new key that ends before the old one | `KICK` `expired_public_key` |
+| A key signed by another service, for another player, or with another end | `KICK` `invalid_public_key_signature` |
+| A key that has ended | Accepted, but others are told that there is no key |
+| Something that is no key | Disconnected |
+
+A message sent at the same moment as the key counts as one without a key. If the
+service cannot be reached, keys are ignored and nobody's chat is signed.
+
+**A message**
+
+| The message | Answer |
+| --- | --- |
+| Fits | Sent on with its signature and index |
+| Has no signature, but the player has a key | `CHAT` `missingProfileKey`; the next one is fine |
+| Has a time before that of the last one | `CHAT` `out_of_order_chat` |
+| Is signed over another text, index or list of seen messages | `CHAT` `invalid_signature` |
+| Comes after one of the last two | `CHAT` `chain_broken`, until there is a new key |
+| Comes after the end of the key | `CHAT` `expiredProfileKey` |
+
+The time may be the same as before, ten minutes old or an hour ahead.
+
+**Seen messages.** A client can only name messages among the last 20 signed ones
+it was sent, its own included. Unsigned ones do not count. These claims
+disconnect with `KICK` `chat_validation_failed`: more messages than were sent, a
+negative number, a place without a message, one that was left out before, leaving
+out one that was named before, and a wrong checksum. Checksum 0 is not checked.
+Who never answers is disconnected with `too_many_pending_chats` after 4,077
+messages.
+
+**Short numbers.** Both sides remember 128 signatures. After each message its own
+signature comes first, then the ones it names from last to first, then the
+others. Three players sent 330 messages with random gaps, and a fourth joined
+half-way: with this rule every number the server sent named the right signature,
+and the full signature came exactly when the receiver did not have it.
+
+**Commands.** `/say`, `/me` and the reason of `/kick` are signed like messages, in
+the same chain. A signature for an argument that is not there, or
+under another name, gives `CHAT` `invalid_command_signature` and breaks the chain.
+Signed `/say` arrives as Player Chat Message with the type `say_command`.
+
+**`enforce-secure-profile`** only matters with `online-mode`. Then Login (play)
+says so, chat without a key gives `CHAT` `missingProfileKey`, and commands with a
+message `CHAT` `invalid_command_signature`; other commands work.
+
 ## In RustMC
 
 The tests in `protocol/chat/player.rs` hold one packet of each kind as the
@@ -58,6 +117,13 @@ official server sent it. Not the same yet:
 
 - Every operator level counts as operator for the limits; only level 4 was
   measured.
-- Messages are never signed, and the count of seen messages is not checked.
+- Only keys of 2048 bits are taken, which all real ones have. The official server
+  also takes one of 1024 bits, and then disconnects at the first message.
+- The reason of `/ban` is taken to be signed like that of `/kick`.
+- Keys count for the limit of commands, since checking one takes time.
+- How often the official server asks for the keys of the service is not known;
+  RustMC asks at the start and once a day, and every five minutes after a failure.
+- Without the service the setting `enforce-secure-profile` has no effect; the
+  official server was only seen without the service in offline mode.
 - `/me` and `/msg` do not exist.
 - The names in replies to commands are plain text.

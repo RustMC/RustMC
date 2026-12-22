@@ -187,6 +187,17 @@ pub fn required_level(name: &str) -> Option<u8> {
         .map(|(_, level, _)| *level)
 }
 
+/// The argument of a command that clients sign, with its name in the command
+/// tree and its text exactly as typed.
+pub fn message_argument(line: &str) -> Option<(&'static str, &str)> {
+    let (name, rest) = line.split_once(' ')?;
+    match listed_name(name) {
+        "say" => Some(("message", rest)),
+        "kick" | "ban" => rest.split_once(' ').map(|(_, reason)| ("reason", reason)),
+        _ => None,
+    }
+}
+
 /// Parses a command line, with or without its leading `/`.
 pub fn parse(input: &str) -> Result<Command, String> {
     let input = input.strip_prefix('/').unwrap_or(input).trim();

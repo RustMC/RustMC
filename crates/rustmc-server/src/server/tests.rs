@@ -7,6 +7,7 @@
 mod access;
 mod animals;
 mod appearance;
+mod chat;
 mod chests;
 mod crafting_table;
 mod digging;
@@ -206,6 +207,8 @@ fn start_in_with(
     }
     let mut config = ServerConfig::with_registries(manifest, table, report);
     config.ops_file = dir.join("ops.json");
+    // Nobody answers there, so a test never asks the real service.
+    config.profile_server = "http://127.0.0.1:9".to_owned();
     // Tests send commands faster than a person could.
     config.chat_spam_threshold_seconds = 0;
     config.command_spam_threshold_seconds = 0;

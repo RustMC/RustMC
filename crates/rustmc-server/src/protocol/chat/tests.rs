@@ -39,7 +39,7 @@ fn signed_chat_keeps_signature_and_tail_separate() {
     bytes.extend([0x03, 0x05, 0x00, 0x80, 0x7F]);
 
     let packet = ChatPacket::decode_payload(&bytes).unwrap();
-    assert_eq!(packet.signature, Some([0xAB; 256]));
+    assert_eq!(packet.signature, Some(Signature::new([0xAB; 256])));
     assert_eq!(
         packet.last_seen,
         LastSeenUpdate {
@@ -138,7 +138,7 @@ fn signed_command_uses_fixed_signatures_and_acknowledgment_tail() {
         packet.argument_signatures,
         vec![ArgumentSignature {
             name: "message".into(),
-            signature: [0xCD; 256],
+            signature: Signature::new([0xCD; 256]),
         }]
     );
 
