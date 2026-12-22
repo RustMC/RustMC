@@ -35,6 +35,8 @@ fn chest_registry_table() -> (String, std::collections::HashMap<String, u32>) {
         ids.insert(name.to_owned(), next_id);
         next_id += 1;
     }
+    let single = ids["minecraft:chest[facing=north,type=single,waterlogged=false]"];
+    states.insert("minecraft:chest".to_owned(), serde_json::json!(single));
     let biomes = crate::server::world::flat::biome_ids();
     let json = serde_json::json!({
         "version": crate::chunk_adapter::SUPPORTED_VERSION,
@@ -52,7 +54,8 @@ const CHEST_REGISTRIES: &str = r#"{
     "minecraft:item": { "entries": {
         "minecraft:air": { "protocol_id": 0 },
         "minecraft:stone": { "protocol_id": 1 },
-        "minecraft:dirt": { "protocol_id": 28 }
+        "minecraft:dirt": { "protocol_id": 28 },
+        "minecraft:chest": { "protocol_id": 245 }
     } },
     "minecraft:block": { "entries": {
         "minecraft:chest": { "protocol_id": 245 }
@@ -96,7 +99,7 @@ fn start_chest_server(
 
     let items = reports_dir.join("minecraft/components/item");
     std::fs::create_dir_all(&items).expect("items");
-    for name in ["stone", "dirt"] {
+    for name in ["stone", "dirt", "chest"] {
         std::fs::write(
             items.join(format!("{name}.json")),
             r#"{"components":{"minecraft:max_stack_size":64}}"#,
@@ -527,5 +530,59 @@ fn a_creeper_blows_what_a_chest_holds_out_of_it() {
         }
     }
     assert_eq!(stones, 12);
+    drop(guard);
+}
+
+#[test]
+fn two_placed_chests_are_one_until_one_breaks() {
+    let dir = temp_dir();
+    let guard = TempDir(dir.clone());
+    std::fs::create_dir_all(&dir).expect("dir");
+    let (server, ids) = start_chest_server(&dir, &[]);
+    let chest =
+        |kind: &str| ids[&format!("minecraft:chest[facing=north,type={kind},waterlogged=false]")];
+    let top = crate::server::world::flat::SURFACE_Y;
+    let (west, east) = ((2, top, 2), (3, top, 2));
+    let mut client = join_playing(server.address, "Alpha");
+    receive_until(&mut client, play::clientbound::CHUNK_BATCH_FINISHED);
+    move_to(&mut client, [2.5, f64::from(top), 0.5], true);
+    run_command(&mut client, "give @s chest 2");
+    receive_until(&mut client, play::clientbound::CONTAINER_SET_SLOT);
+    let next_block = |client: &mut Client| {
+        let update = receive_until(client, play::clientbound::BLOCK_UPDATE).body;
+        let pos = i64::from_be_bytes(update[..8].try_into().expect("position"));
+        let (state, _) = read_varint(&update[8..]).unwrap().unwrap();
+        (unpack_block_position(pos), state)
+    };
+
+    use_at(&mut client, (2, top - 1, 2), 1);
+    assert_eq!(next_block(&mut client), (west, chest("single")));
+    use_at(&mut client, (3, top - 1, 2), 2);
+    // The other is counter-clockwise of the way both face: this is the right half.
+    assert_eq!(next_block(&mut client), (east, chest("right")));
+    assert_eq!(next_block(&mut client), (west, chest("left")));
+
+    use_at(&mut client, west, 3);
+    let open = receive_until(&mut client, play::clientbound::OPEN_SCREEN).body;
+    let (window, _) = read_varint(&open).unwrap().unwrap();
+    const PLAYER_SLOTS: usize = 36;
+    let slots = next_content(&mut client, window);
+    assert_eq!(slots.len(), 2 * 27 + PLAYER_SLOTS);
+    let mut close = Vec::new();
+    put_varint(window, &mut close);
+    client.send(play::serverbound::CONTAINER_CLOSE, &close);
+
+    run_command(&mut client, "gamemode creative");
+    receive_until(&mut client, play::clientbound::GAME_EVENT);
+    let dig = encode_player_action(&PlayerAction {
+        status: PlayerActionStatus::StartedDigging,
+        pos: east,
+        face: 1,
+        sequence: 4,
+    });
+    client.send(play::serverbound::PLAYER_ACTION, &dig);
+    assert_eq!(next_block(&mut client).0, east);
+    assert_eq!(next_block(&mut client), (west, chest("single")));
+    drop((client, server));
     drop(guard);
 }

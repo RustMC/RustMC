@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Two chests placed next to each other become a double chest, and the half that stays is a chest of its own when the other breaks. Copper chests join too, whatever their age, and take the look of the younger one, as on the official server.
 - Creeper explosions break blocks by their blast resistance, measured for every block, and what they break drops as on the official server. What a chest or furnace holds falls out; before, it was gone. Doors, beds and tall plants lose both halves.
 - You can write on signs. Placing or using a sign opens the editor on the side you stand at, dyes, glow ink, ink sacs and honeycomb work, and the text is saved in the format of the official server and survives a crash.
 - Chunks list their chests, signs, heads, banners and other block entities as on the official server, so they are there for players who join later. The food on a campfire or the pattern of a banner is not shown yet.

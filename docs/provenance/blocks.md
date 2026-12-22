@@ -190,3 +190,20 @@ files were read.
 A world with signs went from the official server to RustMC, was written on, had
 its server ended with `kill -9`, and went back: the official server read every
 text, color, glow and wax as RustMC had shown them.
+
+## Double chests (22 December 2026)
+
+A test client placed a chest on the official 26.3 server in 620 situations: two
+view directions, with and without sneaking, one chest on each side in every
+facing and type, chests on two sides, and every pair of the ten kinds of chests.
+The block updates it got are in `server/placement/chest/recorded.txt`, and a test
+replays them all.
+
+- A chest joins a single one beside it that faces the same way: first the one
+  clockwise of its facing, then the one counter-clockwise.
+- A player who sneaks gets a single chest, unless they click the side of a single
+  chest. It then joins that one and turns the way it faces.
+- Only equal chests join, but copper chests of any age do, waxed or not. Both
+  become the younger of the two, and are waxed only if both were.
+- When one half is replaced by air or another block, the other is `single` and
+  keeps its name and contents: 160 of 160, over all kinds, facings and halves.

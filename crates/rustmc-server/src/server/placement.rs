@@ -17,17 +17,19 @@
 //!   grass, large fern, pitcher plant, small dripleaf), refusing placement
 //!   when the second part has no room, removing the partner half when breaking
 //!   either half, and dropping once in Survival.
+//! - Double chests: joining on placing and splitting on breaking (`chest`).
 //!
 //! TODO: neighbour connections (fences, walls, panes, bars, stair corners);
 //! snow layer, candle, pickle and petal stacking; hanging-sign `attached` under
 //! narrow supports; redstone wire shapes; and popping blocks off when their
-//! support breaks. Double chests are in `server::game::chests`.
+//! support breaks.
 //!
 //! Sources: measured against the official 26.3 server (docs/PROVENANCE.md,
 //! block placement); official 26.3 `reports/blocks.json`, block tags and loot
 //! tables (loaded at runtime, never committed); minecraft.wiki
 //! `Java Edition protocol/Packets` (Use Item On face order).
 
+mod chest;
 mod double;
 mod single;
 
@@ -36,6 +38,7 @@ use std::collections::BTreeMap;
 use crate::chunk_adapter::RegistryTables;
 use crate::vanilla::feature::BlockTags;
 
+pub use chest::{Chests, is_chest_block};
 pub use double::{break_partner, clear_state_for, is_full_block, loot_source};
 pub use single::{horizontal_from_yaw, nearest_looking_direction, rotation16};
 
@@ -121,6 +124,13 @@ impl Face {
             Self::West => "west",
             Self::East => "east",
         }
+    }
+
+    /// The horizontal face a `facing` property names.
+    fn from_name(name: &str) -> Option<Self> {
+        [Self::North, Self::South, Self::West, Self::East]
+            .into_iter()
+            .find(|face| face.as_str() == name)
     }
 
     /// Rotates a horizontal face 90 degrees clockwise around Y (as viewed from above).
@@ -440,6 +450,12 @@ pub fn plan(
         tags,
     )?;
 
+    let chests = Chests {
+        tables,
+        tags,
+        block_at: &block_at,
+    };
+    let placed_block = chests.join_placed(placed_block, &mut props, request, target_pos);
     let mut edits = if let Some(kind) = double::classify(&placed_block, &props, tags) {
         double::plan_two_part(
             kind,

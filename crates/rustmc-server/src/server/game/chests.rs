@@ -5,8 +5,8 @@
 //! Why: shared storage containers must stay consistent across multiple viewers,
 //! survive disconnects, deaths, movement out of range and server crashes, and
 //! load/save in the official 26.3 chunk `block_entities` format.
-//! Done: single and double chests (joined only when states carry `type=left`
-//! and `type=right` facing the same direction), trapped chests, copper chests
+//! Done: single and double chests (`placement` says which belong together, and
+//! they are joined and split here as blocks change), trapped chests, copper chests
 //! and barrels; `Open Screen`, `Set Container Content`, `Set Container Slot`,
 //! `Close Container`, `Block Event` lid counts, barrel `open` block state,
 //! chest/barrel sounds, solid-block-above check for chests, breaking drops,
@@ -36,7 +36,7 @@ use crate::java_packets::play::clientbound;
 use crate::java_wire::{pack_block_position, put_varint};
 use crate::net::framing::Packet;
 use crate::server::connection::{ConnectionId, Outgoing};
-use crate::server::placement;
+use crate::server::placement::{self, is_chest_block};
 use crate::server::world::view::chunk_of;
 use crate::server::world::view::chunk_of_block;
 use crate::storage::containers::{
@@ -119,13 +119,6 @@ impl OpenContainer {
     }
 }
 
-/// Whether `base` is a chest: the plain and trapped one and the official
-/// `copper_chests` tag.
-pub(super) fn is_chest_block(base: &str, tags: &BlockTags) -> bool {
-    matches!(base, "minecraft:chest" | "minecraft:trapped_chest")
-        || tags.contains("minecraft:copper_chests", base)
-}
-
 /// Whether `base` is a barrel.
 pub(super) fn is_barrel_block(base: &str) -> bool {
     base == "minecraft:barrel"
@@ -165,25 +158,6 @@ fn container_sound(base: &str, open: bool) -> &'static str {
         (_, true) => "minecraft:block.chest.open",
         (_, false) => "minecraft:block.chest.close",
     }
-}
-
-/// Direction from a `type=right` chest to its `type=left` partner
-/// (counter-clockwise from `facing`), measured on the official 26.3 server.
-fn ccw_offset(facing: &str) -> Option<(i32, i32)> {
-    Some(match facing {
-        "north" => (-1, 0),
-        "west" => (0, 1),
-        "south" => (1, 0),
-        "east" => (0, -1),
-        _ => return None,
-    })
-}
-
-/// Direction from a `type=left` chest to its `type=right` partner
-/// (clockwise from `facing`), measured on the official 26.3 server.
-fn cw_offset(facing: &str) -> Option<(i32, i32)> {
-    let (dx, dz) = ccw_offset(facing)?;
-    Some((-dx, -dz))
 }
 
 /// Full blocks that still let a chest lid open, besides leaves, glass and
@@ -369,7 +343,8 @@ impl Game {
                 block_name: base.to_owned(),
             }
         } else {
-            let (primary, secondary) = self.resolve_chest_halves(pos, base, props);
+            let state = with_props(base, props, &[]);
+            let (primary, secondary) = self.resolve_chest_halves(pos, &state);
             if self.is_chest_blocked(primary) || secondary.is_some_and(|p| self.is_chest_blocked(p))
             {
                 if let Some(player) = self.players.get(&id) {
@@ -446,48 +421,41 @@ impl Game {
         true
     }
 
-    fn resolve_chest_halves(
-        &self,
-        pos: BlockPos,
-        base: &str,
-        props: &str,
-    ) -> (BlockPos, Option<BlockPos>) {
-        let Some(chest_type) = prop(props, "type") else {
-            return (pos, None);
-        };
-        let Some(facing) = prop(props, "facing") else {
-            return (pos, None);
-        };
-        let (offset, expected_partner, clicked_is_right) = match chest_type {
-            "right" => match ccw_offset(facing) {
-                Some(off) => (off, "left", true),
-                None => return (pos, None),
-            },
-            "left" => match cw_offset(facing) {
-                Some(off) => (off, "right", false),
-                None => return (pos, None),
-            },
-            _ => return (pos, None),
-        };
-        let partner = (pos.0 + offset.0, pos.1, pos.2 + offset.1);
-        let Some(partner_state) = self.store.block(partner.0, partner.1, partner.2) else {
-            return (pos, None);
-        };
-        let Some(partner_name) = self.source.tables.state_name(partner_state) else {
-            return (pos, None);
-        };
-        let (p_base, p_props) = split_state(partner_name);
-        if p_base == base
-            && prop(p_props, "facing") == Some(facing)
-            && prop(p_props, "type") == Some(expected_partner)
-        {
-            if clicked_is_right {
-                (pos, Some(partner))
-            } else {
+    /// What knows which chests belong together.
+    fn chest_halves(&self) -> placement::Chests<'_, impl Fn(BlockPos) -> Option<u32>> {
+        placement::Chests {
+            tables: &self.source.tables,
+            tags: &self.block_tags,
+            block_at: |(x, y, z)| self.store.block(x, y, z),
+        }
+    }
+
+    /// The halves of the chest `state` at `pos`, the one with the first slots
+    /// first.
+    fn resolve_chest_halves(&self, pos: BlockPos, state: &str) -> (BlockPos, Option<BlockPos>) {
+        match self.chest_halves().partner(pos, state) {
+            Some(partner) if prop(split_state(state).1, "type") == Some("left") => {
                 (partner, Some(pos))
             }
-        } else {
-            (pos, None)
+            partner => (pos, partner),
+        }
+    }
+
+    /// Joins or splits the chest next to `pos`, where the block was just set
+    /// from `previous` to `state`.
+    pub(super) fn chest_block_changed(&mut self, pos: BlockPos, previous: u32, state: u32) {
+        let name = |state| self.source.tables.state_name(state);
+        let (Some(old), Some(new)) = (name(previous), name(state)) else {
+            return;
+        };
+        // Most changes are of other blocks, such as flowing water.
+        let is_chest = |name| is_chest_block(split_state(name).0, &self.block_tags);
+        if !is_chest(old) && !is_chest(new) {
+            return;
+        }
+        let beside = self.chest_halves().beside_changed(pos, old, new);
+        if let Some((beside, state)) = beside {
+            self.set_block(beside, state);
         }
     }
 
