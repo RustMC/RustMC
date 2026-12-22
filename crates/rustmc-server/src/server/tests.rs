@@ -874,7 +874,9 @@ fn two_players_see_each_other_join_move_and_leave() {
     let mut names: Vec<_> = listed.entries.iter().map(|e| e.name.clone()).collect();
     names.sort();
     assert_eq!(names, ["Builder", "Watcher"]);
-    // The earlier player learns about the new one.
+    // The earlier player learns about the new one, first in the chat.
+    let said = receive_until(&mut builder, play::clientbound::SYSTEM_CHAT);
+    assert!(says_that_player(&said, "joined", "Watcher"));
     let joined = receive_until(&mut builder, play::clientbound::PLAYER_INFO_UPDATE);
     let joined = crate::protocol::player_info::PlayerInfoUpdatePacket::decode_payload(&joined.body)
         .expect("player info");
@@ -901,8 +903,10 @@ fn two_players_see_each_other_join_move_and_leave() {
     let at = n + m;
     let x = f64::from_be_bytes(sync.body[at..at + 8].try_into().expect("x"));
     assert_eq!(x, 3.5);
-    // Leaving removes the entity and the tab-list entry.
+    // Leaving is said, and removes the entity and the tab-list entry.
     drop(builder);
+    let said = receive_until(&mut watcher, play::clientbound::SYSTEM_CHAT);
+    assert!(says_that_player(&said, "left", "Builder"));
     let gone = receive_until(&mut watcher, play::clientbound::PLAYER_INFO_REMOVE);
     assert_eq!(gone.body[1..17], offline_uuid("Builder"));
     let removed = receive_until(&mut watcher, play::clientbound::REMOVE_ENTITIES);
@@ -938,9 +942,24 @@ fn run_command(client: &mut Client, command: &str) {
     client.send(play::serverbound::CHAT_COMMAND, &body);
 }
 
-/// The text of the next System Chat Message.
+/// Whether a System Chat Message says that `event` (`joined` or `left`)
+/// happened to the player `name`.
+fn says_that_player(packet: &Packet, event: &str, name: &str) -> bool {
+    let text = String::from_utf8_lossy(&packet.body);
+    packet.id == play::clientbound::SYSTEM_CHAT
+        && text.contains(&format!("multiplayer.player.{event}"))
+        && text.contains(name)
+}
+
+/// The text of the next System Chat Message that is not about somebody coming
+/// or going.
 fn next_message(client: &mut Client) -> String {
-    let packet = receive_until(client, play::clientbound::SYSTEM_CHAT);
+    let packet = loop {
+        let packet = receive_until(client, play::clientbound::SYSTEM_CHAT);
+        if !says_that_player(&packet, "", "") {
+            break packet;
+        }
+    };
     crate::protocol::chat::SystemChatMessagePacket::decode_payload(&packet.body)
         .expect("system chat")
         .content

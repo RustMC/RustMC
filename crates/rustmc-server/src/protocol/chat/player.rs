@@ -17,6 +17,7 @@ use crate::java_wire::put_string;
 
 /// Bytes in a UUID.
 const UUID_BYTES: usize = 16;
+const TAG_LIST: u8 = 9;
 const TAG_INT_ARRAY: u8 = 11;
 /// Nothing of the text is hidden by a filter.
 const NOT_FILTERED: u32 = 0;
@@ -33,39 +34,70 @@ pub enum ChatName<'a> {
 }
 
 impl ChatName<'_> {
-    /// The name as network NBT. That of a player suggests `/tell` on a click
-    /// and shows the player when the mouse is over it.
+    /// The name as network NBT.
     fn write(self, out: &mut Vec<u8>) -> Result<(), ProtocolError> {
-        let (name, uuid) = match self {
+        match self {
             Self::Plain(name) => {
                 out.push(TAG_STRING);
-                return put_nbt_string(name, out);
+                put_nbt_string(name, out)
             }
-            Self::Player { name, uuid } => (name, uuid),
-        };
-        let field = |key: &str, value: &str, out: &mut Vec<u8>| {
-            put_nbt_named(TAG_STRING, key, out)?;
-            put_nbt_string(value, out)
-        };
-        out.push(TAG_COMPOUND);
-        put_nbt_named(TAG_COMPOUND, "click_event", out)?;
-        field("action", "suggest_command", out)?;
-        field("command", &format!("/tell {name} "), out)?;
-        out.push(TAG_END);
-        field("insertion", name, out)?;
-        field("text", name, out)?;
-        put_nbt_named(TAG_COMPOUND, "hover_event", out)?;
-        field("name", name, out)?;
-        field("action", "show_entity", out)?;
-        field("id", "minecraft:player", out)?;
-        put_nbt_named(TAG_INT_ARRAY, "uuid", out)?;
-        // Four ints of four bytes each.
-        out.extend_from_slice(&((UUID_BYTES / 4) as i32).to_be_bytes());
-        out.extend_from_slice(uuid);
-        out.push(TAG_END);
-        out.push(TAG_END);
-        Ok(())
+            Self::Player { name, uuid } => {
+                out.push(TAG_COMPOUND);
+                put_player_name(name, uuid, out)
+            }
+        }
     }
+}
+
+/// The fields of a player's name, which suggests `/tell` on a click and shows
+/// the player when the mouse is over it.
+fn put_player_name(
+    name: &str,
+    uuid: &[u8; UUID_BYTES],
+    out: &mut Vec<u8>,
+) -> Result<(), ProtocolError> {
+    let field = |key: &str, value: &str, out: &mut Vec<u8>| {
+        put_nbt_named(TAG_STRING, key, out)?;
+        put_nbt_string(value, out)
+    };
+    put_nbt_named(TAG_COMPOUND, "click_event", out)?;
+    field("action", "suggest_command", out)?;
+    field("command", &format!("/tell {name} "), out)?;
+    out.push(TAG_END);
+    field("insertion", name, out)?;
+    field("text", name, out)?;
+    put_nbt_named(TAG_COMPOUND, "hover_event", out)?;
+    field("name", name, out)?;
+    field("action", "show_entity", out)?;
+    field("id", "minecraft:player", out)?;
+    put_nbt_named(TAG_INT_ARRAY, "uuid", out)?;
+    // Four ints of four bytes each.
+    out.extend_from_slice(&((UUID_BYTES / 4) as i32).to_be_bytes());
+    out.extend_from_slice(uuid);
+    out.push(TAG_END);
+    out.push(TAG_END);
+    Ok(())
+}
+
+/// The body of System Chat Message that says in yellow what a player did;
+/// `text` is a key the client translates, with the player's name in it.
+pub fn player_notice(
+    text: &str,
+    name: &str,
+    uuid: &[u8; UUID_BYTES],
+) -> Result<Vec<u8>, ProtocolError> {
+    let mut out = vec![TAG_COMPOUND];
+    put_nbt_named(TAG_LIST, "with", &mut out)?;
+    out.push(TAG_COMPOUND);
+    out.extend_from_slice(&1i32.to_be_bytes());
+    put_player_name(name, uuid, &mut out)?;
+    for (key, value) in [("color", "yellow"), ("translate", text)] {
+        put_nbt_named(TAG_STRING, key, &mut out)?;
+        put_nbt_string(value, &mut out)?;
+    }
+    out.push(TAG_END);
+    out.push(0); // in the chat box, not above the hotbar
+    Ok(out)
 }
 
 /// The chat type `kind`, an id of the registry `chat_type`, with its sender
@@ -204,6 +236,25 @@ mod tests {
                 "6e6e61080006616374696f6e000b73686f775f656e74697479080002696400106d",
                 "696e6563726166743a706c617965720b00047575696400000004ea283120d75334",
                 "7990329e51bbc1b8c0000000"
+            )
+        );
+    }
+
+    #[test]
+    fn a_player_who_joins_is_announced_as_by_the_official_server() {
+        let body = player_notice("multiplayer.player.joined", "Anna", &ANNA).expect("body");
+        assert_eq!(
+            hex(&body),
+            concat!(
+                "0a090004776974680a000000010a000b636c69636b5f6576656e74080006616374",
+                "696f6e000f737567676573745f636f6d6d616e64080007636f6d6d616e64000b2f",
+                "74656c6c20416e6e612000080009696e73657274696f6e0004416e6e6108000474",
+                "6578740004416e6e610a000b686f7665725f6576656e740800046e616d65000441",
+                "6e6e61080006616374696f6e000b73686f775f656e74697479080002696400106d",
+                "696e6563726166743a706c617965720b00047575696400000004ea283120d75334",
+                "7990329e51bbc1b8c0000008",
+                "0005636f6c6f72000679656c6c6f770800097472616e736c61746500196d756c74",
+                "69706c617965722e706c617965722e6a6f696e65640000"
             )
         );
     }

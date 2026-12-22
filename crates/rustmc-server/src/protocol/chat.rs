@@ -155,7 +155,7 @@ mod component;
 pub use component::*;
 mod player;
 mod signing;
-pub use player::{ChatName, PlayerChat, Signed, chat_refused, disguised_chat};
+pub use player::{ChatName, PlayerChat, Signed, chat_refused, disguised_chat, player_notice};
 pub use signing::{SessionUpdate, Signature, SignatureMemory, SignedBody};
 
 #[cfg(test)]
