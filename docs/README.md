@@ -9,6 +9,7 @@ Questions are welcome on [Discord](https://discord.gg/8h6gsAFHTP).
 | --- | --- |
 | [Where RustMC is now](STAGE.md) | What works, what does not, what comes next |
 | [Quick start](QUICK_START.md) | How do I start a server? |
+| [Look after a server](HOSTING.md) | How do I host, update, back up and protect it? What does it store? |
 | [Settings](SERVER.md) | What can I change, and where is my world? |
 | [Commands](COMMANDS.md) | What can I type, and who may use it? |
 

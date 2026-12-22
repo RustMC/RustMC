@@ -1,6 +1,7 @@
 # Security
 
 RustMC is at an early stage. Run it only for people you trust, and keep backups.
+[HOSTING.md](docs/HOSTING.md) shows how to protect a server.
 
 ## Report a problem privately
 
