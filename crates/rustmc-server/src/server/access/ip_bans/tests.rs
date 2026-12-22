@@ -25,14 +25,17 @@ impl Folder {
 
     fn load(&self, whitelist: bool, ops: &[[u8; 16]]) -> SharedAccess {
         let file = |name| self.0.join(name);
-        SharedAccess::new(AccessControl::load(
-            &file("whitelist.json"),
-            &file("banned-players.json"),
-            &file("banned-ips.json"),
-            whitelist,
-            false,
-            ops.iter().copied(),
-        ))
+        SharedAccess::new(
+            AccessControl::load(
+                &file("whitelist.json"),
+                &file("banned-players.json"),
+                &file("banned-ips.json"),
+                whitelist,
+                false,
+                ops.iter().copied(),
+            )
+            .expect("lists"),
+        )
     }
 }
 

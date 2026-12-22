@@ -211,6 +211,12 @@ impl Game {
         let Some(face) = Face::from_protocol(action.face) else {
             return Err(MALFORMED);
         };
+        if !action.is_near_block() {
+            if let Some(player) = self.players.get_mut(&id) {
+                player.acknowledge(action.sequence);
+            }
+            return Ok(());
+        }
         if self.try_use_block(id, &action) {
             if let Some(hand) = super::appearance::Hand::from_protocol(action.hand) {
                 self.broadcast_use_swing(id, hand);

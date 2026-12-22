@@ -197,7 +197,8 @@ fn empty_game(
                     false,
                     false,
                     [],
-                ),
+                )
+                .expect("lists"),
             ),
         },
         ids,

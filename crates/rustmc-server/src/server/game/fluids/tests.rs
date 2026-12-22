@@ -166,7 +166,8 @@ pub(in crate::server::game) fn make_game(
                     false,
                     false,
                     [],
-                ),
+                )
+                .expect("lists"),
             ),
         },
         ids,
