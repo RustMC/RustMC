@@ -56,14 +56,19 @@ impl Cuboid {
         })
     }
 
-    /// Whether the line from `start` to `end`, both seen from the corner of the
-    /// cell, meets this box.
+    /// The least and the greatest corner, seen from the corner of the cell.
+    pub(in crate::server::game) fn corners(&self) -> ([f64; 3], [f64; 3]) {
+        (self.from, self.to)
+    }
+
     /// Whether the box from `from` to `to`, seen from the corner of the cell,
     /// reaches into this one.
     pub(in crate::server::game) fn overlaps(&self, from: [f64; 3], to: [f64; 3]) -> bool {
         (0..3).all(|axis| from[axis] < self.to[axis] && to[axis] > self.from[axis])
     }
 
+    /// Whether the line from `start` to `end`, both seen from the corner of the
+    /// cell, meets this box.
     pub(super) fn meets(&self, start: [f64; 3], end: [f64; 3]) -> bool {
         let (mut enter, mut leave) = (0.0_f64, 1.0_f64);
         for axis in 0..3 {

@@ -8,6 +8,7 @@
 - `/tp` takes a direction after the place: a rotation, `facing` a place, or `facing entity` a player. Without one, players keep looking where they look. Whole numbers for x and z mean the middle of the block, as on the official server, also for `/summon`.
 - A [guide](docs/HOSTING.md) shows how to run a server as a service, update it, back it up, keep it safe, and what it stores about players.
 - IP bans: `/ban-ip`, `/pardon-ip` and `/banlist ips`, saved in `banned-ips.json` in the official format, so a list from an official server can be used. Everybody who plays from a banned address is disconnected at once.
+- The server checks how players move, by the limits of the official server: moves into or through walls and moves that are too far are undone, and players who hover in Survival or move twice in a tick are disconnected.
 - The end of a timed ban is shown to the banned player in the way the official server writes it.
 - Chat arrives as messages of the player who wrote them, as on the official server: a click on the name starts a whisper command, the mouse over it shows the player, and players can hide or block somebody. `/say` has its own look too. Chat is not signed yet, so the game marks it as such.
 - The chat setting of each player counts: with "Commands Only" or "Hidden" they no longer get chat, and with "Hidden" they are told that they cannot chat.
