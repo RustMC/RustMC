@@ -767,6 +767,7 @@ impl Game {
     /// Disconnects a player with `text`, saving their state first.
     fn remove_player(&mut self, id: ConnectionId, text: &str) {
         if let Some(player) = self.take_leaving_player(id) {
+            log_removed(&player, text);
             disconnect(&player.handle, text);
         }
     }
@@ -774,6 +775,7 @@ impl Game {
     /// Disconnects a player with a translated message, saving their state first.
     fn remove_player_translated(&mut self, id: ConnectionId, key: &str) {
         if let Some(player) = self.take_leaving_player(id) {
+            log_removed(&player, key);
             disconnect_translated(&player.handle, key);
         }
     }
@@ -826,6 +828,14 @@ fn disconnect_refused(handle: &ConnectionHandle, refusal: &super::access::Refusa
         }
         Err(_) => disconnect_translated(handle, "multiplayer.disconnect.banned"),
     }
+}
+
+/// Logs a player whom the server disconnected.
+fn log_removed(player: &Player, reason: &str) {
+    crate::server::log::event(
+        "player_left",
+        &[("name", &player.profile.name), ("reason", &reason)],
+    );
 }
 
 /// Like [`disconnect`], with a translation key the client shows in its own

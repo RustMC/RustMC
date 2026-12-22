@@ -206,6 +206,9 @@ fn start_in_with(
     }
     let mut config = ServerConfig::with_registries(manifest, table, report);
     config.ops_file = dir.join("ops.json");
+    // Tests send commands faster than a person could.
+    config.chat_spam_threshold_seconds = 0;
+    config.command_spam_threshold_seconds = 0;
     config.whitelist_file = dir.join("whitelist.json");
     config.banned_players_file = dir.join("banned-players.json");
     // Every default-terrain block drops one cobblestone, so a test can mine
