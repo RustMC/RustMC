@@ -12,9 +12,9 @@
 //! (measured like the official server, see `reach`) and not inside a player;
 //! survival placement uses up one item; Block Update to every player who has
 //! the chunk and Block Changed Ack to the actor.
-//! TODO: neighbour connections (`placement`). Like the official server, there
-//! is no line-of-sight check: a modified client can act through walls within
-//! reach.
+//! After every change the blocks around it are reshaped (`placement`). Like
+//! the official server, there is no line-of-sight check: a modified client can
+//! act through walls within reach.
 //!
 //! Sources: minecraft.wiki `Java Edition protocol/Packets` (Player Action,
 //! Use Item On, Set Creative Mode Slot, Set Held Item, Block Update,
@@ -476,6 +476,30 @@ impl Game {
         }
         let old_base = old_base.to_owned();
         self.holds_unread_stacks(pos, &old_base)
+    }
+
+    /// Gives the fences, walls, panes, gates and stairs around a changed block
+    /// the shape that fits it now.
+    pub(super) fn reshape_neighbours(&mut self, pos: (i32, i32, i32)) {
+        // The changes made here reshape nothing more: the list is complete.
+        if self.reshaping {
+            return;
+        }
+        let shaped =
+            placement::neighbour_updates(&[pos], &self.source.tables, &self.block_tags, |at| {
+                self.store.block(at.0, at.1, at.2)
+            });
+        self.reshaping = true;
+        for ((x, y, z), state) in shaped {
+            // Beside a chunk that is not loaded the shape is not known.
+            let known = [(1, 0), (-1, 0), (0, 1), (0, -1)]
+                .iter()
+                .all(|(dx, dz)| self.store.block(x + dx, y, z + dz).is_some());
+            if known {
+                self.set_block((x, y, z), state);
+            }
+        }
+        self.reshaping = false;
     }
 
     /// Changes one block: the journal, the store and every viewer. An edit

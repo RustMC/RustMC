@@ -19,8 +19,10 @@
 //!   either half, and dropping once in Survival.
 //! - Double chests: joining on placing and splitting on breaking (`chest`).
 //!
-//! TODO: neighbour connections (fences, walls, panes, bars, stair corners);
-//! snow layer, candle, pickle and petal stacking; hanging-sign `attached` under
+//! - Connections: fences, walls, panes, bars, fence gates and stair corners
+//!   take the shape their neighbours give them (`connect`).
+//!
+//! TODO: snow layer, candle, pickle and petal stacking; hanging-sign `attached` under
 //! narrow supports; redstone wire shapes; and popping blocks off when their
 //! support breaks.
 //!
@@ -30,6 +32,7 @@
 //! `Java Edition protocol/Packets` (Use Item On face order).
 
 mod chest;
+mod connect;
 mod double;
 mod single;
 
@@ -39,6 +42,7 @@ use crate::chunk_adapter::RegistryTables;
 use crate::vanilla::feature::BlockTags;
 
 pub use chest::{Chests, is_chest_block};
+pub use connect::neighbour_updates;
 pub use double::{break_partner, clear_state_for, is_full_block, loot_source};
 pub use single::{horizontal_from_yaw, nearest_looking_direction, rotation16};
 
@@ -469,7 +473,8 @@ pub fn plan(
         )?
     } else {
         let state_id = lookup_state(tables, &placed_block, &props)?;
-        vec![(target_pos, state_id)]
+        let shaped = connect::recompute_placed(target_pos, state_id, tables, tags, &block_at);
+        vec![(target_pos, shaped)]
     };
 
     double::append_replaced_partners(&mut edits, tables, &block_at);
@@ -478,5 +483,7 @@ pub fn plan(
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_connect;
 #[cfg(test)]
 mod tests_double;

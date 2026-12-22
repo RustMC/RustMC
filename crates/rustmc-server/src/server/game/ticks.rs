@@ -441,6 +441,7 @@ impl Game {
         _previous: Option<u32>,
         _state: u32,
     ) {
+        self.reshape_neighbours(pos);
         self.react_lava_with_water(pos);
         self.react_concrete_powder_with_water(pos);
         for (dx, dy, dz) in NEIGHBORS {

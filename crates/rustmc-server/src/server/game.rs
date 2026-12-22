@@ -227,6 +227,8 @@ pub struct Game {
     animal_types: animals::AnimalTypeIds,
     monster_types: monsters::MonsterTypeIds,
     random: RandomSource,
+    /// Set while neighbours are being reshaped.
+    reshaping: bool,
     players: HashMap<ConnectionId, Player>,
     next_entity_id: i32,
     /// Where new and respawning players appear.
@@ -318,6 +320,7 @@ impl Game {
             monster_types,
             difficulty,
             random: RandomSource::from_world_seed(level.seed as u64),
+            reshaping: false,
             ids,
             dynamic_ids,
             config,
