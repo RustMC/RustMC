@@ -45,6 +45,48 @@ In all 27 the corner of the chunk itself had dry ground, so the order in which
 other chunks and columns are looked at is not checked against the official
 server.
 
+## Where players appear
+
+Measured by letting test players join the official server, whose spawn was moved
+with `setworldspawn`:
+
+- 228 new players in survival stood on 182 different blocks of the 21 by 21
+  around the spawn, about as many as chance gives (178). Creative and spectator
+  players are spread too, and so are players who died (14 of 14 elsewhere).
+- Every column of the square is tried: a single stone in the open sea got all 8
+  players who joined.
+- In a column the highest block counts that does not let a player through. It
+  has to have a full top and no water in it, else the column is not used. Tried
+  one by one: slabs, fences, carpets, soul sand, mud, farmland, dirt paths and
+  more than one layer of snow are not used; leaves, glass, ice, upper slabs and
+  scaffolding are; grass, signs, torches, cobwebs, rails, powder snow and one
+  layer of snow are passed through.
+- Without any such column players stand at the spawn itself, on top of what is
+  there, water included. The height of the spawn makes no difference.
+- In adventure mode everybody appears at the spawn itself.
+
+Different on purpose or not the same:
+
+- 12 of 20 adventure players of the official server appeared at the bottom of
+  the world, at height -63, the others on the ground. RustMC puts all of them on
+  the ground.
+- Beside a river, where 30 of 441 columns could be used, some columns of the
+  official server got up to 15 of 130 players. RustMC gives each the same
+  chance.
+- The game rule `respawn_radius` cannot be changed yet.
+
+200 players joined RustMC on the same seed: the packet for compasses was the
+same byte for byte, and of 64 columns used on both servers 48 had the same
+height. The others are most likely trees that stand on one of the two only
+(issue #176); they were not compared block by block.
+
+## Worlds that exist already
+
+- Two worlds made with the released 0.3.0 keep the place they had, and returning
+  players stand where they were.
+- A world of the official server uses its own spawn; its `level.dat` is not
+  changed.
+
 ## Check it
 
 `new_worlds_spawn_where_the_official_server_puts_them` holds the seeds and

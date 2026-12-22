@@ -29,7 +29,8 @@ use crate::net::framing::Packet;
 use crate::protocol::entity_spawn::RemoveEntitiesPacket;
 use crate::server::connection::{ConnectionId, Outgoing};
 use crate::server::join::{
-    GameMode, abilities, chunk_cache_center, respawn, set_time, teleport, wait_for_chunks,
+    GameMode, abilities, chunk_cache_center, default_spawn, respawn, set_time, teleport,
+    wait_for_chunks,
 };
 use crate::server::world::view::{View, chunk_of};
 use crate::storage::players::{
@@ -324,16 +325,24 @@ impl Game {
 
     /// Brings a dead player back at the world spawn.
     fn respawn_player(&mut self, id: ConnectionId) {
-        let spawn = self.spawn;
+        // Looked at first: a client can ask for this at any time, and finding
+        // a place is not for free.
+        let Some(mode) = self
+            .players
+            .get(&id)
+            .filter(|player| player.health.dead)
+            .map(|player| player.game_mode)
+        else {
+            return;
+        };
+        let spawn = self.arrival(mode);
+        let compass = self.compass_target();
         let tick = self.tick;
         let day_time = self.day_time;
         let sea_level = self.store.sea_level();
         let Some(player) = self.players.get_mut(&id) else {
             return;
         };
-        if !player.health.dead {
-            return;
-        }
         player.health = super::health::Health::default();
         player.flying = false;
         // Official 26.3 forgets the sneaking key until the client reports it.
@@ -357,6 +366,7 @@ impl Game {
         if let Ok(time) = set_time(tick, day_time, &self.manifest) {
             packets.push(time);
         }
+        packets.push(default_spawn(compass));
         packets.push(chunk_cache_center(center.0, center.1));
         packets.push(wait_for_chunks());
         packets.push(teleport(teleport_id, spawn, player.yaw, player.pitch));

@@ -470,7 +470,10 @@ impl Game {
         self.next_entity_id = self.next_entity_id.wrapping_add(1).max(1);
         let teleport_id = 1;
         let saved = self.load_player(&profile);
-        let data = saved.unwrap_or_else(|| PlayerData::new(self.spawn, self.config.game_mode));
+        let data = saved.unwrap_or_else(|| {
+            let mode = self.config.game_mode;
+            PlayerData::new(self.arrival(mode), mode)
+        });
         let position = data.position;
         // Vanilla uses the smaller of the server's and the client's distance.
         let view_distance = match join.settings.view_distance {
@@ -491,6 +494,7 @@ impl Game {
             online_mode: self.config.online_mode,
             day_time: self.day_time,
             world_age: self.tick,
+            compass: self.compass_target(),
         };
         let packets = match join_packets(&spawn, &self.manifest) {
             Ok(packets) => packets,
@@ -733,8 +737,10 @@ impl Game {
                 .values()
                 .map(falling::FallingBlock::chunk)
                 .collect();
+            let spawn_chunks = self.spawn_chunks();
             let unloaded = self.store.unload_unviewed(|position| {
-                falling_chunks.contains(&position)
+                spawn_chunks.contains(&position)
+                    || falling_chunks.contains(&position)
                     || self.entity_work.is_unsaved(position)
                     || players.values().any(|p| p.view.contains(position))
             });

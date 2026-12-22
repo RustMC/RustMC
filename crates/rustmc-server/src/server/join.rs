@@ -13,7 +13,7 @@
 
 use super::super::net::framing::Packet;
 use crate::java_packets::play::clientbound;
-use crate::java_wire::put_varint;
+use crate::java_wire::{pack_block_position, put_varint};
 use crate::registry_manifest::RegistryManifest;
 
 /// The only dimension the playable server runs.
@@ -86,6 +86,8 @@ pub struct Spawn {
     /// Ticks into the day for Set Time.
     pub day_time: u64,
     pub world_age: u64,
+    /// The block compasses point at.
+    pub compass: [i32; 3],
 }
 
 /// Why the join packets could not be built.
@@ -276,6 +278,19 @@ pub fn teleport(teleport_id: u32, position: [f64; 3], yaw: f32, pitch: f32) -> P
     }
 }
 
+/// The world's spawn, which compasses point at.
+pub fn default_spawn(at: [i32; 3]) -> Packet {
+    let mut body = Vec::new();
+    put_identifier(OVERWORLD, &mut body);
+    body.extend(pack_block_position(at[0], at[1], at[2]).to_be_bytes());
+    body.extend(0f32.to_be_bytes()); // yaw
+    body.extend(0f32.to_be_bytes()); // pitch
+    Packet {
+        id: clientbound::SET_DEFAULT_SPAWN_POSITION,
+        body,
+    }
+}
+
 /// The whole join sequence, in the order the client expects it.
 pub fn join_packets(spawn: &Spawn, manifest: &RegistryManifest) -> Result<Vec<Packet>, JoinError> {
     let chunk_x = (spawn.position[0].floor() as i32).div_euclid(16);
@@ -284,6 +299,7 @@ pub fn join_packets(spawn: &Spawn, manifest: &RegistryManifest) -> Result<Vec<Pa
         login(spawn, manifest)?,
         abilities(spawn.game_mode, spawn.flying),
         time(spawn, manifest)?,
+        default_spawn(spawn.compass),
         chunk_cache_center(chunk_x, chunk_z),
         wait_for_chunks(),
         teleport(spawn.teleport_id, spawn.position, spawn.yaw, spawn.pitch),

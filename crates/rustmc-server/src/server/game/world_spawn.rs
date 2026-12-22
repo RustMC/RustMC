@@ -6,8 +6,8 @@
 //! ground; it is kept in the level data, and the place of an official save is
 //! used. Worlds of RustMC 0.3 and earlier, which never saved it, stay where
 //! they were.
-//! TODO: spreading players around the place (game rule `respawn_radius`),
-//! `setworldspawn`, and telling clients where compasses point.
+//! Players are spread over the square around it, and compasses point at it.
+//! TODO: the game rule `respawn_radius` and `setworldspawn`.
 //!
 //! Sources: minecraft.wiki `World spawn` (oldid 3937361: chunks within five of
 //! the place the climate search found are looked at for solid ground that is
@@ -16,13 +16,41 @@
 use std::sync::mpsc::Receiver;
 
 use super::Game;
+use super::animals::physics::is_passable_block;
 use crate::chunk_adapter::{OVERWORLD_MIN_Y, StateKind};
 use crate::server::connection::Event;
-use crate::server::placement::surfaces::is_solid;
+use crate::server::join::GameMode;
+use crate::server::placement::surfaces::{Grip, holds};
+use crate::server::placement::{Face, parse_state_key};
 use crate::server::world::column::{Column, MAX_Y};
+use crate::vanilla::feature::BlockTags;
+
+/// Blocks around the spawn that players are spread over; the official game
+/// rule `respawn_radius` has this value unless changed.
+const RESPAWN_RADIUS: i32 = 10;
 
 /// Chunks around the one the search found that may hold the spawn instead.
 const NEARBY: i32 = 5;
+
+/// The chunks players may appear in.
+fn spawn_chunks([x, _, z]: [i32; 3]) -> impl Iterator<Item = (i32, i32)> {
+    let span = |at: i32| ((at - RESPAWN_RADIUS) >> 4)..=((at + RESPAWN_RADIUS) >> 4);
+    span(x).flat_map(move |cx| span(z).map(move |cz| (cx, cz)))
+}
+
+/// Whether players may be put on the block: its top is full and it holds no
+/// water. A little lower than a block, like a dirt path, is not enough.
+fn is_ground(state: &str, tags: &BlockTags) -> bool {
+    let (block, _) = parse_state_key(state);
+    if state.contains("waterlogged=true") {
+        return false;
+    }
+    match block {
+        // They hold a torch like full blocks but are lower.
+        "minecraft:snow" | "minecraft:soul_sand" | "minecraft:mud" => false,
+        _ => tags.contains("minecraft:leaves", block) || holds(state, Face::Up, Grip::Whole, tags),
+    }
+}
 
 /// The middle of a block, where a player stands on it.
 fn middle([x, y, z]: [i32; 3]) -> [f64; 3] {
@@ -33,13 +61,8 @@ impl Game {
     /// Sets the world's spawn: the saved one, or one chosen now.
     pub(super) fn settle_spawn(&mut self, events: &Receiver<Event>, later: &mut Vec<Event>) {
         if let Some(saved) = self.world_spawn {
-            let chunk = (saved[0] >> 4, saved[2] >> 4);
-            self.load([chunk], events, later);
-            // Somebody may have built on it since.
-            let ground = self.store.column(chunk).and_then(|column| {
-                self.dry_top(column, (saved[0] & 15) as usize, (saved[2] & 15) as usize)
-            });
-            self.spawn = middle([saved[0], ground.unwrap_or(saved[1]), saved[2]]);
+            self.load(spawn_chunks(saved), events, later);
+            self.spawn = middle(saved);
             return;
         }
         if self.new_world {
@@ -55,8 +78,76 @@ impl Game {
         } else {
             return;
         }
-        self.world_spawn = Some(self.spawn.map(|at| at.floor() as i32));
+        let chosen = self.spawn.map(|at| at.floor() as i32);
+        self.world_spawn = Some(chosen);
         self.save_level();
+        self.load(spawn_chunks(chosen), events, later);
+    }
+
+    /// The chunks players may appear in. They stay loaded: somebody who joins
+    /// cannot wait for them.
+    pub(super) fn spawn_chunks(&self) -> Vec<(i32, i32)> {
+        self.world_spawn
+            .map(spawn_chunks)
+            .into_iter()
+            .flatten()
+            .collect()
+    }
+
+    /// The block compasses point at.
+    pub(super) fn compass_target(&self) -> [i32; 3] {
+        self.world_spawn
+            .unwrap_or_else(|| self.spawn.map(|at| at.floor() as i32))
+    }
+
+    /// Where a player appears who is new or has died: on random dry ground
+    /// around the spawn, or on the spawn column if there is none. Adventure
+    /// mode always means that column.
+    pub(super) fn arrival(&mut self, mode: GameMode) -> [f64; 3] {
+        let Some([x, y, z]) = self.world_spawn else {
+            return self.spawn;
+        };
+        if mode != GameMode::Adventure {
+            let around = -RESPAWN_RADIUS..=RESPAWN_RADIUS;
+            let mut places: Vec<(i32, i32)> = around
+                .clone()
+                .flat_map(|dx| around.clone().map(move |dz| (x + dx, z + dz)))
+                .collect();
+            while !places.is_empty() {
+                let pick = self.random.next_int_bounded(places.len() as u32) as usize;
+                let (x, z) = places.swap_remove(pick);
+                if let Some(y) = self.top(x, z, Self::dry_top) {
+                    return middle([x, y, z]);
+                }
+            }
+        }
+        middle([x, self.top(x, z, Self::surface).unwrap_or(y), z])
+    }
+
+    /// Asks `look` about a block column of the world, if it is loaded.
+    fn top(
+        &self,
+        x: i32,
+        z: i32,
+        look: impl Fn(&Self, &Column, usize, usize) -> Option<i32>,
+    ) -> Option<i32> {
+        let column = self.store.column((x >> 4, z >> 4))?;
+        look(self, column, (x & 15) as usize, (z & 15) as usize)
+    }
+
+    /// The height above everything in a block column that is not thin, fluids
+    /// included.
+    fn surface(&self, column: &Column, x: usize, z: usize) -> Option<i32> {
+        let tables = &self.source.tables;
+        (OVERWORLD_MIN_Y..MAX_Y).rev().find_map(|y| {
+            let state = column.get(x, y, z)?;
+            let there = match tables.kind(state) {
+                Some(StateKind::Air) => false,
+                Some(StateKind::Fluid) => true,
+                _ => !tables.state_name(state).is_some_and(is_passable_block),
+            };
+            there.then_some(y + 1)
+        })
     }
 
     /// The first dry ground in `chunk` or, if it has none, in the chunks
@@ -88,8 +179,8 @@ impl Game {
         [chunk.0 * 16, y as i32, chunk.1 * 16]
     }
 
-    /// The height at which a player stands on the highest solid block of a
-    /// block column, unless water or lava covers it.
+    /// The height at which a player stands on the highest block of a block
+    /// column that is not thin, if that has a full top and no water in it.
     fn dry_top(&self, column: &Column, x: usize, z: usize) -> Option<i32> {
         let tables = &self.source.tables;
         for y in (OVERWORLD_MIN_Y..MAX_Y).rev() {
@@ -100,11 +191,8 @@ impl Game {
                 _ => {}
             }
             let name = tables.state_name(state)?;
-            if name.contains("waterlogged=true") {
-                return None;
-            }
-            if is_solid(name, &self.block_tags) {
-                return Some(y + 1);
+            if !is_passable_block(name) {
+                return is_ground(name, &self.block_tags).then_some(y + 1);
             }
         }
         None
@@ -146,3 +234,6 @@ impl Game {
         best.map_or(self.spawn, |(_, position)| position)
     }
 }
+
+#[cfg(test)]
+mod tests;
