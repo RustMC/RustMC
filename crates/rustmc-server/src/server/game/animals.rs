@@ -14,8 +14,8 @@
 //! knockback, panic, death animation, and vanilla adult-only loot drops;
 //! natural passive spawning; spawn eggs & `/summon`; kept in the world's entity
 //! files (`entity_files`). Only animals somebody sees move.
-//! TODO: pig saddling/carrot-on-a-stick riding, fire-cooked meat drops, looting
-//! enchantments.
+//! What the world does to them, and how they keep clear of it: `harm::mobs`.
+//! TODO: pig saddling/carrot-on-a-stick riding, looting enchantments.
 //!
 //! Sources: entity type IDs (`cow=30`, `pig=101`, `sheep=114`, `chicken=26`),
 //! `Set Entity Data` metadata bytes (health, `is_baby` index 16, sheep wool
@@ -45,6 +45,7 @@ pub use species::{AnimalKind, dye_color_of, weapon_damage, wool_item_of};
 use super::Game;
 use super::entity_files::{ChunkPos, Kept};
 use super::explosion::blast::Blast;
+use super::harm::{EASY_DROP, Exposure, Protection, Source};
 use crate::chunk_adapter::StateKind;
 use crate::item::ItemStack;
 use crate::java_packets::play::clientbound;
@@ -63,8 +64,6 @@ pub const BABY_AGE_TICKS: i32 = -24_000;
 pub const LOVE_DURATION_TICKS: u32 = 600;
 /// Cooldown after breeding before an adult can breed again (5 minutes).
 pub const BREED_COOLDOWN_TICKS: u32 = 6_000;
-/// Invulnerability frames after taking damage.
-pub const HURT_IMMUNITY_TICKS: u32 = 10;
 /// Delay between death (`health <= 0`) and entity removal (1 second).
 pub const DEATH_REMOVE_TICKS: u32 = 20;
 /// Duration of panic fleeing after taking damage (3 seconds).
@@ -148,6 +147,7 @@ impl Game {
         saved_in: Option<ChunkPos>,
     ) -> i32 {
         let entity_id = self.take_entity_id();
+        let exposure = Exposure::of_mob(&mob.other, mob.placed.position[1]);
         let mut animal = Animal {
             kind,
             entity_id,
@@ -162,7 +162,9 @@ impl Game {
             in_love_ticks: 0,
             breed_cooldown: 0,
             mate_ticks: 0,
-            hurt_ticks: 0,
+            protection: Protection::default(),
+            exposure,
+            shown: exposure,
             panic_ticks: 0,
             panic_dir: [1.0, 0.0],
             dying_ticks: None,
@@ -323,7 +325,7 @@ impl Game {
             return Ok(());
         };
         if !animal.is_alive()
-            || animal.hurt_ticks > 0
+            || !animal.protection.lets_through(damage)
             || animal.distance_sq_to_eye(eye) > ATTACK_REACH * ATTACK_REACH
         {
             return Ok(());
@@ -334,10 +336,16 @@ impl Game {
         let dx = pos[0] - attacker_pos[0];
         let dz = pos[2] - attacker_pos[2];
         let len = (dx * dx + dz * dz).sqrt().max(0.001);
-        animal.velocity[0] = dx / len * KNOCKBACK_HORIZONTAL;
-        animal.velocity[1] = KNOCKBACK_VERTICAL;
-        animal.velocity[2] = dz / len * KNOCKBACK_HORIZONTAL;
-        if self.hurt_animal(entity_id, damage, attacker_eid, attacker_pos) && grown {
+        if animal.protection.is_over() {
+            animal.velocity[0] = dx / len * KNOCKBACK_HORIZONTAL;
+            animal.velocity[1] = KNOCKBACK_VERTICAL;
+            animal.velocity[2] = dz / len * KNOCKBACK_HORIZONTAL;
+        }
+        let source = Source::Creature {
+            id: attacker_eid,
+            from: attacker_pos,
+        };
+        if self.hurt_animal(entity_id, damage, source) == Some(true) && grown {
             let xp = 1 + (self.random.next_int() % 3);
             self.spawn_xp_orbs([pos[0], pos[1] + 0.5, pos[2]], xp);
         }
@@ -345,26 +353,38 @@ impl Game {
     }
 
     /// Takes health from a living animal, with its sound, look, flight and, if
-    /// it is grown, drops. `from` is where the damage came from. Returns whether
-    /// it died.
-    fn hurt_animal(
+    /// it is grown, drops. Returns whether it died, or `None` if an earlier hit
+    /// still protected it.
+    pub(super) fn hurt_animal(
         &mut self,
         entity_id: i32,
         damage: f32,
-        attacker_eid: i32,
-        from: [f64; 3],
-    ) -> bool {
-        let Some(animal) = self.animals.get_mut(&entity_id) else {
-            return false;
-        };
+        source: Source,
+    ) -> Option<bool> {
+        let animal = self
+            .animals
+            .get_mut(&entity_id)
+            .filter(|animal| animal.is_alive())?;
+        let (damage, fresh) = animal.protection.take(damage, &source)?;
         animal.health = (animal.health - damage).max(0.0);
-        animal.hurt_ticks = HURT_IMMUNITY_TICKS;
-        let dx = animal.position[0] - from[0];
-        let dz = animal.position[2] - from[2];
-        let len = (dx * dx + dz * dz).sqrt().max(0.001);
-        animal.on_ground = false;
-        animal.panic_ticks = PANIC_TICKS;
-        animal.panic_dir = [dx / len, dz / len];
+        match source {
+            Source::Creature { from, .. } if fresh => {
+                let dx = animal.position[0] - from[0];
+                let dz = animal.position[2] - from[2];
+                let len = (dx * dx + dz * dz).sqrt().max(0.001);
+                animal.panic_dir = [dx / len, dz / len];
+                animal.panic_ticks = PANIC_TICKS;
+                animal.on_ground = false;
+            }
+            Source::World(hazard) if hazard.scares() => {
+                if animal.panic_ticks == 0 {
+                    let angle = self.random.next_double() * std::f64::consts::TAU;
+                    animal.panic_dir = [angle.cos(), angle.sin()];
+                }
+                animal.panic_ticks = PANIC_TICKS;
+            }
+            _ => {}
+        }
         animal.wander_target = None;
         animal.moved = true;
         animal.meta_dirty = true;
@@ -375,29 +395,38 @@ impl Game {
         let was_baby = animal.is_baby();
         let sheared = animal.sheared;
         let wool_color = animal.wool_color;
+        let burning = animal.exposure.is_burning();
         if killed {
             animal.dying_ticks = Some(DEATH_REMOVE_TICKS);
             animal.in_love_ticks = 0;
             animal.mate_ticks = 0;
         }
-        let hurt_yaw = (-dx).atan2(dz).to_degrees() as f32;
         if killed {
             self.entity_work.note_gone(entity_id, animal);
         } else {
             self.entity_work.note(entity_id, animal.chunk());
         }
 
-        self.broadcast_animal_damage(entity_id, attacker_eid, hurt_yaw);
+        match source {
+            Source::Creature { id, from } if fresh => {
+                let hurt_yaw = (from[0] - pos[0]).atan2(pos[2] - from[2]).to_degrees() as f32;
+                self.broadcast_animal_damage(entity_id, id, hurt_yaw);
+            }
+            Source::World(hazard) if fresh => {
+                self.broadcast_world_damage(None, entity_id, hazard);
+            }
+            _ => {}
+        }
         if killed {
             self.play_animal_sound(pos, kind.death_sound(), ANIMAL_SOUND_VOLUME, 1.0);
             self.broadcast_animal_event(entity_id, ENTITY_EVENT_DEATH);
             if !was_baby {
-                self.drop_animal_loot(kind, wool_color, sheared, pos);
+                self.drop_animal_loot(kind, wool_color, sheared, burning, pos);
             }
-        } else {
+        } else if fresh {
             self.play_animal_sound(pos, kind.hurt_sound(), ANIMAL_SOUND_VOLUME, 1.0);
         }
-        killed
+        Some(killed)
     }
 
     /// Hurts and pushes an animal in an explosion. It leaves no experience.
@@ -410,9 +439,11 @@ impl Game {
         }
         animal.on_ground = false;
         animal.moved = true;
-        if animal.hurt_ticks == 0 {
-            self.hurt_animal(id, damage, blast.source, blast.center);
-        }
+        let source = Source::Creature {
+            id: blast.source,
+            from: blast.center,
+        };
+        self.hurt_animal(id, damage, source);
     }
 
     /// Ticks every animal's AI, breeding, grazing, egg laying, physics, natural
@@ -453,6 +484,8 @@ impl Game {
         let mut ambient: Vec<(AnimalKind, [f64; 3])> = Vec::new();
         let mut eggs: Vec<[f64; 3]> = Vec::new();
         let mut grazes: Vec<(i32, i32, i32, i32)> = Vec::new();
+        // Those that moved, and from where.
+        let mut stepped = Vec::new();
 
         let mut watched = BTreeMap::new();
         for eid in ids {
@@ -483,7 +516,7 @@ impl Game {
                     animal.meta_dirty = true;
                 }
             }
-            animal.hurt_ticks = animal.hurt_ticks.saturating_sub(1);
+            animal.protection.tick();
             animal.breed_cooldown = animal.breed_cooldown.saturating_sub(1);
             animal.panic_ticks = animal.panic_ticks.saturating_sub(1);
             if animal.in_love_ticks > 0 {
@@ -602,6 +635,16 @@ impl Game {
                 }
             }
 
+            if animal.on_ground
+                && self.is_risky_way(animal.position, desired_vel, animal.body().shape, EASY_DROP)
+            {
+                desired_vel = [0.0; 2];
+                animal.wander_target = None;
+                // One that flees looks for another way.
+                let [x, z] = animal.panic_dir;
+                animal.panic_dir = [-z, x];
+            }
+
             let before = animal.position;
             self.step_animal_physics(&mut animal, desired_vel);
             let next = animal.chunk();
@@ -611,8 +654,11 @@ impl Game {
             } else if next != chunk {
                 self.entity_work.note_crossing(eid, chunk, next);
             }
+            stepped.push((eid, before));
             self.animals.insert(eid, animal);
         }
+
+        self.harm_mobs(&stepped);
 
         // Complete same-species breeding pairs.
         for (a, b, kind, mid, color) in breeds {
@@ -740,22 +786,34 @@ impl Game {
         }
     }
 
-    fn drop_animal_loot(&mut self, kind: AnimalKind, wool_color: u8, sheared: bool, pos: [f64; 3]) {
+    /// What a grown animal leaves; its meat is cooked if it was `burning`.
+    fn drop_animal_loot(
+        &mut self,
+        kind: AnimalKind,
+        wool_color: u8,
+        sheared: bool,
+        burning: bool,
+        pos: [f64; 3],
+    ) {
+        let meat = |raw, cooked| if burning { cooked } else { raw };
         let drop_pos = [pos[0], pos[1] + 0.5, pos[2]];
         match kind {
             AnimalKind::Cow => {
                 let leather = (self.random.next_int() % 3) as u16;
                 let beef = 1 + (self.random.next_int() % 3) as u16;
                 self.drop_item_stack("minecraft:leather", leather, drop_pos);
-                self.drop_item_stack("minecraft:beef", beef, drop_pos);
+                let item = meat("minecraft:beef", "minecraft:cooked_beef");
+                self.drop_item_stack(item, beef, drop_pos);
             }
             AnimalKind::Pig => {
                 let pork = 1 + (self.random.next_int() % 3) as u16;
-                self.drop_item_stack("minecraft:porkchop", pork, drop_pos);
+                let item = meat("minecraft:porkchop", "minecraft:cooked_porkchop");
+                self.drop_item_stack(item, pork, drop_pos);
             }
             AnimalKind::Sheep => {
                 let mutton = 1 + (self.random.next_int() % 2) as u16;
-                self.drop_item_stack("minecraft:mutton", mutton, drop_pos);
+                let item = meat("minecraft:mutton", "minecraft:cooked_mutton");
+                self.drop_item_stack(item, mutton, drop_pos);
                 if !sheared {
                     let wool = wool_item_of(wool_color);
                     self.drop_item_stack(&wool, 1, drop_pos);
@@ -764,7 +822,8 @@ impl Game {
             AnimalKind::Chicken => {
                 let feather = (self.random.next_int() % 3) as u16;
                 self.drop_item_stack("minecraft:feather", feather, drop_pos);
-                self.drop_item_stack("minecraft:chicken", 1, drop_pos);
+                let item = meat("minecraft:chicken", "minecraft:cooked_chicken");
+                self.drop_item_stack(item, 1, drop_pos);
             }
         }
     }
@@ -823,6 +882,7 @@ impl Game {
                 .then(|| Arc::new(animal_metadata_packet(animal)));
             animal.moved = false;
             animal.meta_dirty = false;
+            animal.shown = animal.exposure;
             animal.grew_up = false;
 
             for viewer in self.players.values_mut() {

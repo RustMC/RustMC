@@ -192,3 +192,39 @@ fn a_replaced_piece_is_what_later_chunks_read() {
     schedule.ask((1, 0));
     assert_eq!(finish_as(&mut schedule, None)[3], "edited again");
 }
+
+#[test]
+fn fewer_pieces_are_kept_as_soon_as_the_limit_falls() {
+    let mut schedule = Schedule::new(1_000);
+    schedule.ask((0, 0));
+    drain(&mut schedule);
+    let all = schedule.len();
+    assert!(all > 80, "{all}");
+    schedule.set_keep(10);
+    assert!(schedule.len() <= 10, "{}", schedule.len());
+    // What was dropped is made again, and only that.
+    schedule.set_keep(1_000);
+    schedule.ask((0, 0));
+    assert_eq!(drain(&mut schedule).last(), Some(&((0, 0), Stage::Send)));
+}
+
+#[test]
+fn explorers_far_apart_do_not_have_terrain_made_twice() {
+    // Eight players walk ten chunks, each asking for a new row of 25 a step.
+    let made = |keep| {
+        let mut schedule = Schedule::new(keep);
+        let mut order = Vec::new();
+        for step in 0..10 {
+            for player in 0..8 {
+                for z in 0..25 {
+                    schedule.ask((step, player * 1_000 + z));
+                }
+            }
+            order.extend(drain(&mut schedule));
+        }
+        order
+    };
+    let twice = |order: Vec<Need>| order.len() - order.iter().collect::<HashSet<_>>().len();
+    assert!(twice(made(1_024)) > 1_000, "the limit matters");
+    assert_eq!(twice(made(1_024 + 7 * 512)), 0);
+}

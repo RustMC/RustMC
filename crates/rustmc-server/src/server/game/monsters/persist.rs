@@ -53,6 +53,7 @@ impl Kept for Monster {
             mob.other.insert(EQUIPMENT.to_owned(), holds);
         }
         mob.other.extend(self.other.clone());
+        self.exposure.write(&mut mob.other, self.position[1]);
         Some(mob.tag())
     }
 }

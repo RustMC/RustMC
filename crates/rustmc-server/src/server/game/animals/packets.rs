@@ -81,6 +81,7 @@ pub(super) fn animal_metadata_packet(animal: &Animal) -> Packet {
         put_varint(META_TYPE_POSE, &mut body);
         put_varint(pose::DYING as u32, &mut body);
     }
+    animal.exposure.put_entries(&animal.shown, &mut body);
     body.push(META_HEALTH);
     put_varint(META_TYPE_FLOAT, &mut body);
     body.extend(animal.health.to_be_bytes());

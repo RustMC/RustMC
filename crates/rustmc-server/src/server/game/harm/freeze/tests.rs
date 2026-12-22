@@ -31,26 +31,31 @@ fn wearing(slot: u8, item: &str) -> PlayerInventory {
 #[test]
 fn frost_grows_by_one_and_thaws_by_two() {
     let bare = PlayerInventory::new();
-    let mut health = Health::default();
+    let mut exposure = Exposure::default();
     let mut hits = Vec::new();
     for tick in 1..=300 {
-        if let Some((damage, hazard)) = health.tick_freezing(&IN_SNOW, &bare, tick) {
+        if let Some((damage, hazard)) =
+            exposure.tick_freezing(&IN_SNOW, is_dressed_warm(&bare), tick)
+        {
             assert_eq!((damage, hazard), (1.0, Hazard::Freeze));
             hits.push(tick);
         }
-        assert_eq!(health.frozen, (tick as i32).min(140));
+        assert_eq!(exposure.frozen, (tick as i32).min(140));
     }
     assert_eq!(hits, [160, 200, 240, 280], "every 40 ticks once at 140");
     let away = Surroundings::default();
-    assert_eq!(health.tick_freezing(&away, &bare, 320), None);
-    assert_eq!(health.frozen, 138);
+    assert_eq!(
+        exposure.tick_freezing(&away, is_dressed_warm(&bare), 320),
+        None
+    );
+    assert_eq!(exposure.frozen, 138);
     for tick in 321..389 {
-        health.tick_freezing(&away, &bare, tick);
+        exposure.tick_freezing(&away, is_dressed_warm(&bare), tick);
     }
-    assert_eq!(health.frozen, 2);
-    health.tick_freezing(&away, &bare, 389);
-    health.tick_freezing(&away, &bare, 390);
-    assert_eq!(health.frozen, 0);
+    assert_eq!(exposure.frozen, 2);
+    exposure.tick_freezing(&away, is_dressed_warm(&bare), 389);
+    exposure.tick_freezing(&away, is_dressed_warm(&bare), 390);
+    assert_eq!(exposure.frozen, 0);
 }
 
 #[test]
@@ -61,17 +66,17 @@ fn any_leather_piece_keeps_the_cold_away() {
         (LEGS_SLOT, "minecraft:leather_leggings"),
         (FEET_SLOT, "minecraft:leather_boots"),
     ] {
-        let mut health = Health::default();
-        health.tick_freezing(&IN_SNOW, &wearing(slot, item), 1);
-        assert_eq!(health.frozen, 0, "{item}");
-        health.frozen = 140;
-        health.tick_freezing(&IN_SNOW, &wearing(slot, item), 1);
-        assert_eq!(health.frozen, 138, "put on while frozen: {item}");
+        let mut exposure = Exposure::default();
+        exposure.tick_freezing(&IN_SNOW, is_dressed_warm(&wearing(slot, item)), 1);
+        assert_eq!(exposure.frozen, 0, "{item}");
+        exposure.frozen = 140;
+        exposure.tick_freezing(&IN_SNOW, is_dressed_warm(&wearing(slot, item)), 1);
+        assert_eq!(exposure.frozen, 138, "put on while frozen: {item}");
     }
-    let mut health = Health::default();
+    let mut exposure = Exposure::default();
     let iron = wearing(CHEST_SLOT, "minecraft:iron_chestplate");
-    health.tick_freezing(&IN_SNOW, &iron, 1);
-    assert_eq!(health.frozen, 1);
+    exposure.tick_freezing(&IN_SNOW, is_dressed_warm(&iron), 1);
+    assert_eq!(exposure.frozen, 1);
 }
 
 #[test]
@@ -87,12 +92,15 @@ fn heat_ends_the_frost_and_snow_ends_the_fire() {
             ..Surroundings::default()
         },
     ] {
-        let mut health = Health::default();
-        health.frozen = 140;
-        assert_eq!(health.tick_freezing(&heat, &bare, 40), None);
-        assert_eq!(health.frozen, 0);
+        let mut exposure = Exposure::default();
+        exposure.frozen = 140;
+        assert_eq!(
+            exposure.tick_freezing(&heat, is_dressed_warm(&bare), 40),
+            None
+        );
+        assert_eq!(exposure.frozen, 0);
     }
-    let mut burning = Health::default();
+    let mut burning = Exposure::default();
     burning.fire = 164;
     let harmed = burning.tick_harm(&IN_SNOW, 1);
     assert!(harmed.melted && harmed.extinguished);

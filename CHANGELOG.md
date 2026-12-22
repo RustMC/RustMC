@@ -8,18 +8,21 @@
 - Skeletons raise their bow before they shoot, wait between shots as on the official server, and aim and hurt as there on each difficulty. They no longer shoot through walls, and shoot when a player comes out from behind one.
 - A damaged ban list, for example after a slip while editing it, stops the start with a message that names the file, as on the official server. Before, everybody on it could join again. Entries that cannot be read, and a damaged whitelist, are kept in a file ending in `.damaged` before the next change replaces them.
 - `/tp` takes a direction after the place: a rotation, `facing` a place, or `facing entity` a player. Without one, players keep looking where they look. Whole numbers for x and z mean the middle of the block, as on the official server, also for `/summon`.
-- Less memory while players explore: about 100 MB less after one long flight, and 700 MB less with eight players flying in different directions.
+- Several players who explore in different directions cost about a third of the processor time: the terrain at the edge of their view is no longer made again and again.
+- Less memory while players explore, and on Linux the server gives unused memory back within seconds: after one long flight it needs about 390 MB instead of 690.
 - A [guide](docs/HOSTING.md) shows how to run a server as a service, update it, back it up, keep it safe, and what it stores about players.
 - Chat arrives as messages of the player who wrote them, as on the official server: a click on the name starts a whisper command, the mouse over it shows the player, and players can hide or block somebody. `/say` has its own look too.
 - Chat is signed: the server checks that a message really is from the account it names, and passes the signature on, so the game no longer marks it as not secure. `enforce-secure-profile` is `true` by default, as on the official server.
 - IP bans: `/ban-ip`, `/pardon-ip` and `/banlist ips`, saved in `banned-ips.json` in the official format, so a list from an official server can be used. Everybody who plays from a banned address is disconnected at once.
 - The server checks how players move, by the limits of the official server: moves into or through walls and moves that are too far are undone, and players who hover in Survival or move twice in a tick are disconnected.
 - The end of a timed ban is shown to the banned player in the way the official server writes it.
+- The chat says in yellow when a player joins or leaves.
 - The chat setting of each player counts: with "Commands Only" or "Hidden" they no longer get chat, and with "Hidden" they are told that they cannot chat.
 - Players who flood the chat or send too many commands at once are disconnected, with the official limits and the settings `chat-spam-threshold-seconds` and `command-spam-threshold-seconds`.
 - The Pterodactyl egg installs again. It needs no packages any more, which Debian had stopped serving for the panel's image.
 - The log now also says when the server itself disconnected a player, and why.
 - Powder snow freezes players as on the official server: they get slower, take damage once frozen through, and stay warm with a piece of leather armor. The frost around the screen goes away again; before, it stayed.
+- Animals and monsters are hurt by lava, fire, water, walls, cold and falls like players, with the exceptions of the official server: chickens fall softly, and zombies and skeletons do not drown. They keep clear of such places on their own. Animals that die burning leave cooked meat, and zombies and skeletons burn on for a while after they reach the shade.
 - Water, cobwebs, berry bushes, powder snow, ladders and vines end a fall, hay, honey, beds and slime soften it, and the tip of a dripstone makes it worse, as on the official server. Fall damage is rounded down, so 3.5 blocks no longer hurt.
 
 ## 0.3.0 for Minecraft Java 26.3 (22 December 2026)

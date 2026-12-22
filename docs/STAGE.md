@@ -52,6 +52,7 @@ Version 0.3.0 for Minecraft Java 26.3. Last updated 22 December 2026.
 - [x] A start on land in new worlds, players spread around it, and compasses that point at it
 - [x] Health, fall damage, death and respawning
 - [x] Lava, fire, drowning, suffocation, powder snow, magma blocks, cactus and campfires
+- [x] The same dangers for animals and monsters, which keep clear of them
 - [x] Water, hay, slime, beds, ladders and webs that soften or end a fall
 - [x] Mined blocks drop items, and you pick them up
 - [x] The whole inventory, armor slots, off hand and throwing items
@@ -65,7 +66,7 @@ Version 0.3.0 for Minecraft Java 26.3. Last updated 22 December 2026.
 
 ## Playing together
 
-- [x] Chat
+- [x] Chat, with a line when somebody joins or leaves
 - [x] [Commands](COMMANDS.md), suggested while you type
 - [x] See other players move
 - [x] See them sneak, swing an arm, hold items and wear armor, with their skin layers

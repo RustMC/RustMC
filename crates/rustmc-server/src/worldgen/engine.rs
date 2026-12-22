@@ -24,8 +24,20 @@ use crate::storage::shown::Shown;
 use crate::storage::signs::Signs;
 use crate::vanilla::feature::BlockTags;
 
-/// Finished pieces kept for chunks that may be asked for next to them.
+/// Finished pieces kept for chunks that may be asked for next to them, for one
+/// player. Without enough of them the next row of chunks of a player who
+/// explores makes the terrain beside it again.
 const KEPT_PIECES: usize = 1_024;
+/// The same for each further player, who may be somewhere else.
+const KEPT_PER_PLAYER: usize = 512;
+/// Most pieces kept, about 60 KB each, however many players there are.
+const MOST_KEPT: usize = 8_192;
+
+/// Pieces kept for this many players.
+fn kept_for(players: usize) -> usize {
+    let more = players.saturating_sub(1).saturating_mul(KEPT_PER_PLAYER);
+    KEPT_PIECES.saturating_add(more).min(MOST_KEPT)
+}
 
 /// Rings of chunks around the origin searched for a place to spawn.
 const SPAWN_SEARCH: i32 = 24;
@@ -184,7 +196,7 @@ impl Engine {
             lookup: Box::new(lookup),
             deliver: Box::new(deliver),
             state: Mutex::new(Progress {
-                schedule: Schedule::new(KEPT_PIECES),
+                schedule: Schedule::new(kept_for(0)),
                 stopping: false,
             }),
             work: Condvar::new(),
@@ -253,6 +265,11 @@ impl Engine {
         for position in positions {
             state.schedule.cancel(*position);
         }
+    }
+
+    /// Says how many players there are, by which more or fewer pieces are kept.
+    pub fn set_players(&self, players: usize) {
+        self.shared.state().schedule.set_keep(kept_for(players));
     }
 
     /// Passes on that a chunk was saved with other blocks than it was made

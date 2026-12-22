@@ -66,6 +66,7 @@ impl Kept for Animal {
         mob.placed.on_ground = self.on_ground;
         mob.pitch = self.pitch;
         mob.other.extend(self.other.clone());
+        self.exposure.write(&mut mob.other, self.position[1]);
         let mut set = |name: &str, tag| mob.other.insert(name.to_owned(), tag);
         let age = if self.is_baby() {
             self.age

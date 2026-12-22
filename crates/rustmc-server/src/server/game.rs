@@ -790,6 +790,7 @@ impl Game {
                     || self.entity_work.is_unsaved(position)
                     || players.values().any(|p| p.view.contains(position))
             });
+            self.store.set_players(self.players.len());
             self.unload_chunk_ticks(&unloaded);
             let unloaded: HashSet<(i32, i32)> = unloaded.into_iter().collect();
             self.forget_entities(|chunk| unloaded.contains(&chunk));
@@ -827,7 +828,7 @@ impl Game {
         let player = self.players.remove(&id)?;
         self.save_player(&player);
         self.online.store(self.players.len(), Ordering::Relaxed);
-        self.depart(player.profile.uuid, player.entity_id);
+        self.depart(&player.profile, player.entity_id);
         Some(player)
     }
 

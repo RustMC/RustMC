@@ -351,6 +351,11 @@ impl ChunkStore {
         }
     }
 
+    /// Says how many players there are, for what the generator keeps ready.
+    pub fn set_players(&self, players: usize) {
+        self.workers.set_players(players);
+    }
+
     /// Unloads saved columns for which `viewed` is false, returning the
     /// unloaded positions.
     pub fn unload_unviewed(&mut self, viewed: impl Fn((i32, i32)) -> bool) -> Vec<(i32, i32)> {
