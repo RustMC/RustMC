@@ -70,7 +70,7 @@ mobs and redstone. Without structures and mobs it took 7.2 s.
 
 | If you want to | Read |
 | --- | --- |
-| **Run a server** | [Quick start](docs/QUICK_START.md), [settings](docs/SERVER.md), [commands](docs/COMMANDS.md) |
+| **Run a server** | [Quick start](docs/QUICK_START.md), [hosting, backups and safety](docs/HOSTING.md), [settings](docs/SERVER.md), [commands](docs/COMMANDS.md) |
 | **See where it stands** | [Stage](docs/STAGE.md), [benchmarks](docs/BENCHMARKS.md), [changelog](CHANGELOG.md) |
 | **Everything else** | [All pages](docs/README.md), or the [website](https://rustmc.github.io/rustmc.docs.io/) |
 

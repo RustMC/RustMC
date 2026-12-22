@@ -66,6 +66,8 @@ the panel asks for the EULA, sets the port and knows when the server is up.
 - For a computer without Java, do the first start on another one and copy the
   folder `official-26-3` next to the server.
 - For a new world, change `level-name`.
+- Others should join? [HOSTING.md](HOSTING.md) explains running it as a service,
+  updates, backups and safety.
 - More settings are available with a configuration file; see
   [SERVER.md](SERVER.md).
 - Stuck? Ask on [Discord](https://discord.gg/8h6gsAFHTP).
