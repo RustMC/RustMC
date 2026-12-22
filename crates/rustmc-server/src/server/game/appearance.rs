@@ -50,22 +50,22 @@ use crate::world::inventory::{
 };
 
 /// Entity data indices and serializer ids of a player on Java 26.3.
-const META_ENTITY_FLAGS: u8 = 0;
+pub(super) const META_ENTITY_FLAGS: u8 = 0;
 const META_AIR: u8 = 1;
 const META_POSE: u8 = 6;
-const META_FROZEN: u8 = 7;
+pub(super) const META_FROZEN: u8 = 7;
 const META_HEALTH: u8 = 9;
 const META_MAIN_HAND: u8 = 15;
 const META_SKIN_PARTS: u8 = 16;
-const TYPE_BYTE: u8 = 0;
-const TYPE_VARINT: u8 = 1;
+pub(super) const TYPE_BYTE: u8 = 0;
+pub(super) const TYPE_VARINT: u8 = 1;
 const TYPE_FLOAT: u8 = 3;
 const TYPE_POSE: u8 = 20;
 const TYPE_HUMANOID_ARM: u8 = 42;
 const META_END: u8 = 0xFF;
 
 /// Entity flags bits of a burning and of a crouching entity.
-const FLAG_ON_FIRE: u8 = 0x01;
+pub(super) const FLAG_ON_FIRE: u8 = 0x01;
 const FLAG_CROUCHING: u8 = 0x02;
 /// Pose ids.
 pub(super) const POSE_STANDING: u8 = 0;
@@ -134,9 +134,9 @@ impl PlayerEntityData {
     pub fn of(player: &Player) -> Self {
         Self {
             flags: entity_flags(player),
-            air: player.health.air,
+            air: player.health.exposure.air,
             pose: player.pose,
-            frozen: player.health.frozen,
+            frozen: player.health.exposure.frozen,
             health: player.health.health.max(0.0),
             main_hand: player.main_hand,
             skin_parts: player.skin_parts,
@@ -190,7 +190,7 @@ impl PlayerEntityData {
 /// so that sending one change never clears another.
 fn entity_flags(player: &Player) -> u8 {
     let crouching = if player.sneaking { FLAG_CROUCHING } else { 0 };
-    let burning = if player.health.fire > 0 {
+    let burning = if player.health.exposure.fire > 0 {
         FLAG_ON_FIRE
     } else {
         0

@@ -9,14 +9,15 @@
 use std::collections::HashMap;
 
 use super::*;
+use crate::storage::players::{FULL_AIR, NOT_BURNING};
 
 const FLICKER: i32 = 1;
 
 /// Runs `ticks` ticks in `at`; the ticks that hurt, and how.
-fn run(health: &mut Health, at: &Surroundings, ticks: u32) -> Vec<(u32, f32, Hazard)> {
+fn run(exposure: &mut Exposure, at: &Surroundings, ticks: u32) -> Vec<(u32, f32, Hazard)> {
     (1..=ticks)
         .flat_map(|tick| {
-            let hits = health.tick_harm(at, FLICKER).hits;
+            let hits = exposure.tick_harm(at, FLICKER).hits;
             hits.into_iter()
                 .map(move |(damage, kind)| (tick, damage, kind))
         })
@@ -25,55 +26,55 @@ fn run(health: &mut Health, at: &Surroundings, ticks: u32) -> Vec<(u32, f32, Haz
 
 #[test]
 fn air_runs_out_after_320_ticks_and_comes_back_fourfold() {
-    let mut health = Health::default();
+    let mut exposure = Exposure::default();
     let under = Surroundings {
         eyes_in_water: true,
         in_water: true,
         ..Surroundings::default()
     };
-    let hits = run(&mut health, &under, 340);
+    let hits = run(&mut exposure, &under, 340);
     assert_eq!(hits, [(320, 2.0, Hazard::Drown), (340, 2.0, Hazard::Drown)]);
-    assert_eq!(health.air, 0);
-    run(&mut health, &Surroundings::default(), 2);
-    assert_eq!(health.air, 8);
-    run(&mut health, &Surroundings::default(), 100);
-    assert_eq!(health.air, FULL_AIR);
+    assert_eq!(exposure.air, 0);
+    run(&mut exposure, &Surroundings::default(), 2);
+    assert_eq!(exposure.air, 8);
+    run(&mut exposure, &Surroundings::default(), 100);
+    assert_eq!(exposure.air, FULL_AIR);
 }
 
 #[test]
 fn leaving_lava_burns_on_at_every_twentieth_tick() {
-    let mut health = Health::default();
+    let mut exposure = Exposure::default();
     let lava = Surroundings {
         in_lava: true,
         ..Surroundings::default()
     };
-    assert_eq!(run(&mut health, &lava, 11).len(), 11);
-    assert_eq!(health.fire, 300);
+    assert_eq!(run(&mut exposure, &lava, 11).len(), 11);
+    assert_eq!(exposure.fire, 300);
     // Official: one hit of 1 on the 21st, 41st and 61st tick after leaving.
-    let after: Vec<u32> = run(&mut health, &Surroundings::default(), 70)
+    let after: Vec<u32> = run(&mut exposure, &Surroundings::default(), 70)
         .iter()
         .map(|hit| hit.0)
         .collect();
     assert_eq!(after, [1, 21, 41, 61]);
-    run(&mut health, &Surroundings::default(), 300);
-    assert_eq!(health.fire, NOT_BURNING);
+    run(&mut exposure, &Surroundings::default(), 300);
+    assert_eq!(exposure.fire, NOT_BURNING);
 }
 
 #[test]
 fn fire_takes_twenty_ticks_to_catch() {
-    let mut health = Health::default();
+    let mut exposure = Exposure::default();
     let fire = Surroundings {
         fire: Some(1.0),
         ..Surroundings::default()
     };
-    run(&mut health, &fire, 19);
-    assert_eq!(health.fire, -1);
-    run(&mut health, &fire, 1);
-    assert_eq!(health.fire, 160);
-    run(&mut health, &fire, 1);
-    assert_eq!(health.fire, 160, "one burns off, the fire adds one");
+    run(&mut exposure, &fire, 19);
+    assert_eq!(exposure.fire, -1);
+    run(&mut exposure, &fire, 1);
+    assert_eq!(exposure.fire, 160);
+    run(&mut exposure, &fire, 1);
+    assert_eq!(exposure.fire, 160, "one burns off, the fire adds one");
 
-    let mut brief = Health::default();
+    let mut brief = Exposure::default();
     run(&mut brief, &fire, 3);
     run(&mut brief, &Surroundings::default(), 1);
     assert_eq!(brief.fire, NOT_BURNING, "too short to catch");
@@ -81,15 +82,15 @@ fn fire_takes_twenty_ticks_to_catch() {
 
 #[test]
 fn water_puts_a_burning_player_out_once() {
-    let mut health = Health::default();
-    health.fire = 300;
+    let mut exposure = Exposure::default();
+    exposure.fire = 300;
     let water = Surroundings {
         in_water: true,
         ..Surroundings::default()
     };
-    assert!(health.tick_harm(&water, FLICKER).extinguished);
-    assert_eq!(health.fire, NOT_BURNING);
-    assert!(!health.tick_harm(&water, FLICKER).extinguished);
+    assert!(exposure.tick_harm(&water, FLICKER).extinguished);
+    assert_eq!(exposure.fire, NOT_BURNING);
+    assert!(!exposure.tick_harm(&water, FLICKER).extinguished);
 }
 
 /// What the player at `position` touches among `blocks`.
@@ -97,7 +98,7 @@ fn touching(position: [f64; 3], blocks: &[((i32, i32, i32), &str)]) -> Surroundi
     let cells: HashMap<_, _> = blocks.iter().copied().collect();
     surroundings(
         position,
-        Body::Standing,
+        Body::Standing.shape(),
         false,
         &BlockTags::for_tests(),
         |x, y, z| cells.get(&(x, y, z)).copied(),
@@ -152,7 +153,7 @@ fn magma_burns_the_one_who_stands_on_it() {
     assert!(!touching([9.1, 0.0, 8.5], &both).magma, "stone is nearer");
     let cells: HashMap<_, _> = [magma].into_iter().collect();
     let tags = BlockTags::for_tests();
-    let sneaking = surroundings(FEET, Body::Crouching, true, &tags, |x, y, z| {
+    let sneaking = surroundings(FEET, Body::Crouching.shape(), true, &tags, |x, y, z| {
         cells.get(&(x, y, z)).copied()
     });
     assert!(!sneaking.magma);
@@ -195,7 +196,7 @@ fn a_player_without_room_crouches_or_crawls_below_the_block() {
     // Crawling under a block, the eyes are clear of it.
     let cells: HashMap<_, _> = [((8, 1, 8), "minecraft:stone")].into_iter().collect();
     let tags = BlockTags::for_tests();
-    let at = surroundings(FEET, Body::Crawling, false, &tags, |x, y, z| {
+    let at = surroundings(FEET, Body::Crawling.shape(), false, &tags, |x, y, z| {
         cells.get(&(x, y, z)).copied()
     });
     assert!(!at.in_wall);

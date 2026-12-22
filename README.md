@@ -22,7 +22,7 @@ Minecraft Java 26.3 client, no mods needed.
 | **Building** | Breaking and placing blocks; fences, walls and panes that connect; torches, signs and flowers that fall without support; doors, trapdoors, gates, levers and buttons; flowing water and lava; falling sand and gravel |
 | **Items** | The full inventory, crafting with the recipe book, chests, barrels and furnaces |
 | **Survival** | Tools that wear out, hunger and food, experience, armor slots, fall damage, lava, fire, drowning, suffocation and freezing, death and respawning |
-| **Mobs** | Cows, pigs, sheep and chickens; zombies, skeletons, spiders and creepers |
+| **Mobs** | Cows, pigs, sheep and chickens; zombies, skeletons, spiders and creepers. Lava, fire, water, cold and falls hurt them too |
 | **Multiplayer** | Players chat, with signed messages, and see each other move, sneak, swing, hold items and wear armor. Offline mode works; online mode is built but not yet tried with a real account |
 | **Running it** | `server.properties`, operators, a whitelist, player bans and [commands](docs/COMMANDS.md). Worlds and players are saved in Minecraft's own file formats |
 

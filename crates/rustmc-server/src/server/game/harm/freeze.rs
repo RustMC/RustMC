@@ -15,16 +15,14 @@
 //! - While the count is above 0 and there is a block below the feet, walking
 //!   is slower by `0.05 * count / 140`.
 //!
-//! Done: everything above, for players.
-//! TODO (issue 287): mobs, of which some never freeze, some are hurt more, and skeletons
-//! become strays.
+//! Done: everything above; animals and monsters freeze by the same count.
+//! TODO: mobs that never freeze or are hurt more, once there are any.
 //!
 //! Sources: measurements on the official Java 26.3 server; its item tag
 //! `freeze_immune_wearables` (leather armor).
 
 use super::super::Player;
-use super::super::health::Health;
-use super::{Hazard, Surroundings};
+use super::{Exposure, Hazard, Surroundings};
 use crate::item::ItemStack;
 use crate::java_packets::play::clientbound;
 use crate::java_wire::{put_string, put_varint};
@@ -51,7 +49,7 @@ const ADD: u32 = 0;
 const MULTIPLY_TOTAL: u32 = 2;
 
 /// Whether a player wears something that keeps the cold away.
-fn is_dressed_warm(inventory: &PlayerInventory) -> bool {
+pub(super) fn is_dressed_warm(inventory: &PlayerInventory) -> bool {
     [HEAD_SLOT, CHEST_SLOT, LEGS_SLOT, FEET_SLOT]
         .into_iter()
         .filter_map(|slot| inventory.get_slot(slot))
@@ -67,18 +65,18 @@ fn is_dressed_warm(inventory: &PlayerInventory) -> bool {
         })
 }
 
-impl Health {
-    /// Moves the frost on by one tick; the hit of a player who is frozen
-    /// through, if it is due on this `tick`.
+impl Exposure {
+    /// Moves the frost on by one tick; the hit of one who is frozen through,
+    /// if it is due on this `tick`. The cold cannot get at a `warm` one.
     pub fn tick_freezing(
         &mut self,
         at: &Surroundings,
-        inventory: &PlayerInventory,
+        warm: bool,
         tick: u64,
     ) -> Option<(f32, Hazard)> {
         self.frozen = if at.in_lava || at.fire.is_some() {
             0
-        } else if at.powder_snow.is_some() && !is_dressed_warm(inventory) {
+        } else if at.powder_snow.is_some() && !warm {
             (self.frozen + 1).min(FULLY_FROZEN)
         } else {
             (self.frozen - THAW).max(0)
@@ -99,7 +97,11 @@ pub struct WalkingSpeed {
 impl WalkingSpeed {
     pub fn of(player: &Player, over_block: bool) -> Self {
         Self {
-            frozen: if over_block { player.health.frozen } else { 0 },
+            frozen: if over_block {
+                player.health.exposure.frozen
+            } else {
+                0
+            },
             sprinting: player.sprinting,
         }
     }

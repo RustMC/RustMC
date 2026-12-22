@@ -29,9 +29,11 @@ fn tags() -> BlockTags {
 /// The damage of a fall from `height` onto `blocks` at `feet`.
 fn landing(feet: [f64; 3], height: f64, blocks: &[Cell]) -> f32 {
     let cells: HashMap<_, _> = blocks.iter().copied().collect();
-    ground(feet, &tags(), |x, y, z| cells.get(&(x, y, z)).copied())
-        .damage(height - feet[1])
-        .map_or(0.0, |(damage, _)| damage)
+    ground(feet, STANDING.half_width, &tags(), |x, y, z| {
+        cells.get(&(x, y, z)).copied()
+    })
+    .damage(height - feet[1])
+    .map_or(0.0, |(damage, _)| damage)
 }
 
 #[test]
@@ -92,7 +94,9 @@ fn the_nearest_block_that_holds_the_player_counts() {
 /// Where a fall from `from` to `to` counts anew among `blocks`.
 fn anew(from: [f64; 3], to: [f64; 3], blocks: &[Cell]) -> Option<f64> {
     let cells: HashMap<_, _> = blocks.iter().copied().collect();
-    new_start(from, to, &tags(), |x, y, z| cells.get(&(x, y, z)).copied())
+    new_start(from, to, STANDING, &tags(), |x, y, z| {
+        cells.get(&(x, y, z)).copied()
+    })
 }
 
 #[test]
@@ -136,16 +140,16 @@ fn a_fast_fall_does_not_skip_what_is_on_the_way() {
 
 /// The damage of a fall from 16 blocks up, as a client falls, through `blocks`.
 fn fall_through(blocks: &[Cell]) -> f32 {
-    let mut health = Health::default();
+    let mut exposure = Exposure::default();
     let (mut y, mut speed) = (16.0_f64, 0.0);
     loop {
         speed = (speed + 0.08) * 0.98;
         let next = (y - speed).max(0.0);
         let start = anew([0.5, y, 0.5], [0.5, next, 0.5], blocks);
         if start.is_some() {
-            health.reset_fall();
+            exposure.reset_fall();
         }
-        if let Some(distance) = health.moved(start.unwrap_or(y), next, next == 0.0, true) {
+        if let Some(distance) = exposure.moved(start.unwrap_or(y), next, next == 0.0, true) {
             let damage = Ground::Hard.damage(distance);
             return damage.map_or(0.0, |(damage, _)| damage);
         }
@@ -166,10 +170,10 @@ fn passing_a_web_or_a_ladder_shortens_the_fall() {
 
 #[test]
 fn lava_halves_the_fall_every_tick() {
-    let mut health = Health::default();
-    health.moved(16.0, 15.0, false, true);
-    health.slow_fall(0.0);
-    assert_eq!(health.fall_distance(0.0), 8.0);
-    health.slow_fall(0.0);
-    assert_eq!(health.fall_distance(0.0), 4.0);
+    let mut exposure = Exposure::default();
+    exposure.moved(16.0, 15.0, false, true);
+    exposure.slow_fall(0.0);
+    assert_eq!(exposure.fall_distance(0.0), 8.0);
+    exposure.slow_fall(0.0);
+    assert_eq!(exposure.fall_distance(0.0), 4.0);
 }

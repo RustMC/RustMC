@@ -1,7 +1,7 @@
 # Harmful blocks and fluids
 
-What the official Java 26.3 server does to a player in lava, fire, water and
-walls, and how it was found out (22 December 2026).
+What the official Java 26.3 server does to players, animals and monsters in
+lava, fire, water and walls, and how it was found out (22 and 23 December 2026).
 
 ## How it was measured
 
@@ -82,7 +82,6 @@ purpose: the official server repeats the speed packet while nothing changes,
 and it also sends it to other players, who see no difference from it.
 
 Leather armor is the item tag `freeze_immune_wearables` of the official data.
-Mobs are not covered: [issue 287](https://github.com/RustMC/RustMC/issues/287).
 
 ## Falls
 
@@ -108,6 +107,48 @@ carpet the block below it (0.2 below the feet).
 The same 30 falls were then made on both servers in the same world, and the
 damage compared. Which blocks end a fall for the feet is the block tag
 `fall_damage_resetting`.
+
+## Animals and monsters
+
+Recorded on 23 December 2026 with a cow, pig, sheep, chicken, zombie, skeleton,
+spider and creeper of 1,000 health each, tick by tick as above.
+
+| Scene | Result |
+| --- | --- |
+| Lava, fire, campfires, magma, cactus, stone at the eyes | the damage of players, at once and every 10 ticks |
+| Zombie | 3.94 from lava, 0.94 from fire, magma, cactus and campfires, 1.92 from the soul ones: its armor of 2. Burning, walls and cold: in full |
+| Fire | `Fire` rests at 0 and becomes 160 at once; it stays 160 in the fire |
+| 60 ticks in fire, then out | hits at 1, 11 ... 51, then at 81, 101 ... : 13 in all |
+| 30 ticks in lava, then out | hits at 1, 11, 21, then at 51, 71 ... : 17 in all |
+| Water or powder snow while burning | `Fire` becomes 0 |
+| Eyes under water | 2 damage at tick 320 and every 20 after, except zombies and skeletons, which lose no air |
+| Powder snow | as players: 1 damage every 40 ticks from 140 on; a skeleton does not freeze |
+| Stone in the cell above the feet | hurts those whose eyes are in it: not pigs, chickens and spiders |
+| Falls of 3.2, 4, 5, 8, 11.6 and 24 blocks | 0, 1, 2, 5, 8 and 21, the rule of players; chickens none; on hay from 12 blocks 1 |
+| Into one block of water, 16 heights from 5 to 17 blocks | none |
+| Zombie and skeleton at noon | `Fire` becomes 160 again and again, in 1,307 of 32,000 ticks (4.1%), and burns on under a roof |
+
+Damage that comes before the move of a tick (burning, walls, drowning) still
+finds the protection of a hit 10 ticks earlier that came after the move; a hit
+of its own kind 10 ticks earlier does not stop it. That is why nothing hits at
+tick 61 of the fire.
+
+Meat that is cooked when a burning animal dies is in the loot tables of the
+official data. The entity type tags `fall_damage_immune`,
+`can_breathe_under_water` and `burn_in_daylight` name the same exceptions as the
+measurements.
+
+Both servers were then given one world with 104 mobs in 13 kinds of pens, and a
+watching client compared them. In 91 pens the kind of hits was the same and the
+deaths were at most 0.25 seconds apart. The other 13: seven mobs stand too high
+on a campfire here ([issue 301](https://github.com/RustMC/RustMC/issues/301));
+four froze to death 0.4 seconds later, since a frozen mob is hurt by a clock of
+40 ticks that starts elsewhere; the official spider climbed out of the snow; and
+a chicken in lava died here in the tick in which it appeared. 48 animals beside
+lava, fire, magma, powder snow and cliffs lost nobody in 80 seconds on either
+server. How RustMC's mobs keep clear of these is its own rule. In the noon sun
+the first of 48 undead died after 16.0 seconds there and 16.5 here; the official
+ones look for shade, which RustMC's do not yet.
 
 ## Read, not measured
 

@@ -19,7 +19,7 @@ use std::sync::Arc;
 
 use super::Game;
 use super::chat::system_message;
-use super::harm::{Body, Hazard, WalkingSpeed};
+use super::harm::{Body, Exposure, Hazard, WalkingSpeed};
 use crate::chunk_adapter::OVERWORLD_MIN_Y as MIN_Y;
 use crate::java_packets::play::clientbound;
 use crate::java_wire::{put_nbt_text, put_varint, read_varint};
@@ -31,9 +31,7 @@ use crate::server::join::{
     wait_for_chunks,
 };
 use crate::server::world::view::{View, chunk_of};
-use crate::storage::players::{
-    FULL_AIR, FULL_FOOD, FULL_HEALTH, NOT_BURNING, PlayerData, START_SATURATION,
-};
+use crate::storage::players::{FULL_FOOD, FULL_HEALTH, PlayerData, START_SATURATION};
 
 /// Food from which health regenerates.
 pub const REGENERATION_FOOD: u32 = 18;
@@ -83,15 +81,9 @@ pub struct Health {
     last_sent_health: f32,
     last_sent_food: u32,
     last_sent_sat_zero: bool,
-    /// Highest point of the current fall, while airborne.
-    pub(super) fall_peak: Option<f64>,
     pub dead: bool,
-    /// Ticks of breath left; below 0 while drowning.
-    pub air: i32,
-    /// Ticks left burning when above 0.
-    pub fire: i32,
-    /// Ticks spent in powder snow, up to `FULLY_FROZEN`.
-    pub frozen: i32,
+    /// Breath, burning, frost and the current fall.
+    pub exposure: Exposure,
     /// The room the player took up last tick.
     pub(super) body: Body,
 }
@@ -108,32 +100,14 @@ impl Default for Health {
             last_sent_health: -1.0,
             last_sent_food: u32::MAX,
             last_sent_sat_zero: true,
-            fall_peak: None,
             dead: false,
-            air: FULL_AIR,
-            fire: NOT_BURNING,
-            frozen: 0,
+            exposure: Exposure::default(),
             body: Body::Standing,
         }
     }
 }
 
 impl Health {
-    /// Tracks a move from height `from` to `y`; returns how far the player
-    /// fell when they land.
-    pub fn moved(&mut self, from: f64, y: f64, on_ground: bool, takes_damage: bool) -> Option<f64> {
-        if !takes_damage {
-            self.fall_peak = None;
-            return None;
-        }
-        let peak = self.fall_peak.take().unwrap_or(from).max(y);
-        if !on_ground {
-            self.fall_peak = Some(peak);
-            return None;
-        }
-        (peak > y).then_some(peak - y)
-    }
-
     /// The state a returning player left with, standing at height `y`.
     pub fn restored(saved: &PlayerData, y: f64) -> Self {
         Self {
@@ -146,11 +120,8 @@ impl Health {
             last_sent_health: -1.0,
             last_sent_food: u32::MAX,
             last_sent_sat_zero: true,
-            fall_peak: (saved.fall_distance > 0.0).then_some(y + saved.fall_distance),
             dead: saved.health <= 0.0,
-            air: saved.air,
-            fire: saved.fire,
-            frozen: saved.frozen,
+            exposure: Exposure::of_player(saved, y),
             body: Body::Standing,
         }
     }
@@ -169,16 +140,6 @@ impl Health {
         self.last_sent_food = self.food;
         self.last_sent_sat_zero = self.saturation == 0.0;
         self.packet()
-    }
-
-    /// Blocks fallen so far, at height `y`.
-    pub fn fall_distance(&self, y: f64) -> f64 {
-        self.fall_peak.map_or(0.0, |peak| (peak - y).max(0.0))
-    }
-
-    /// Forgets the current fall, as a teleport does.
-    pub fn reset_fall(&mut self) {
-        self.fall_peak = None;
     }
 
     fn packet(&self) -> Packet {
@@ -231,7 +192,7 @@ impl Game {
         };
         player.health.dead = true;
         player.consuming = None;
-        player.health.reset_fall();
+        player.health.exposure.reset_fall();
         let message = cause.message(&player.profile.name);
         let mut kill = Vec::new();
         put_varint(player.entity_id as u32, &mut kill);
@@ -414,16 +375,20 @@ mod tests {
     fn a_landing_tells_how_far_the_fall_was() {
         let mut health = Health::default();
         // A jump of half a block, then down.
-        assert_eq!(health.moved(79.5, 80.0, false, true), None);
-        assert_eq!(health.moved(80.0, 78.0, false, true), None);
-        assert_eq!(health.moved(78.0, 70.0, true, true), Some(10.0));
+        assert_eq!(health.exposure.moved(79.5, 80.0, false, true), None);
+        assert_eq!(health.exposure.moved(80.0, 78.0, false, true), None);
+        assert_eq!(health.exposure.moved(78.0, 70.0, true, true), Some(10.0));
         // Off an edge: the first step down counts as well.
-        assert_eq!(health.moved(70.0, 69.9, false, true), None);
-        assert_eq!(health.moved(69.9, 67.0, true, true), Some(3.0));
-        assert_eq!(health.moved(67.0, 67.0, true, true), None, "on the ground");
+        assert_eq!(health.exposure.moved(70.0, 69.9, false, true), None);
+        assert_eq!(health.exposure.moved(69.9, 67.0, true, true), Some(3.0));
+        assert_eq!(
+            health.exposure.moved(67.0, 67.0, true, true),
+            None,
+            "on the ground"
+        );
         // Creative players do not fall.
-        assert_eq!(health.moved(67.0, 80.0, false, false), None);
-        assert_eq!(health.moved(80.0, 60.0, true, false), None);
+        assert_eq!(health.exposure.moved(67.0, 80.0, false, false), None);
+        assert_eq!(health.exposure.moved(80.0, 60.0, true, false), None);
     }
 
     #[test]
