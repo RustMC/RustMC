@@ -104,7 +104,6 @@ fn status_reports_motd_players_and_version_then_pongs() {
     login
         .handle(handshake_packet(PROTOCOL as u32, intent::STATUS))
         .expect("handshake");
-    assert!(login.is_status());
     let actions = login
         .handle(packet(status::serverbound::STATUS_REQUEST, Vec::new()))
         .expect("status");

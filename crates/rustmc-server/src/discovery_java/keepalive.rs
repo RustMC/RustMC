@@ -1,10 +1,9 @@
-//! Java Edition keep-alive challenge-response tracking and disconnect framing.
+//! Java Edition keep-alive challenge-response tracking.
 //!
 //! Why: a player whose connection died without a goodbye would otherwise stay
 //! in the world for ever.
 //!
-//! Implements latency measurement, timeout detection, and graceful disconnection
-//! protocols matching Minecraft Java 26.3 client specifications.
+//! Measures the latency and notices when an answer takes too long.
 //!
 //! # Protocol Specification
 //!
@@ -12,12 +11,8 @@
 //!   Only one keep-alive challenge may be in-flight at any time per connection.
 //! - **Timeout Window**: If a client does not acknowledge the pending challenge within
 //!   15 seconds (300 ticks at 20 TPS), the connection is terminated with a timeout error.
-//! - **Disconnect Framing**: Login disconnects carry a JSON text component; configuration
-//!   and play disconnects carry a network NBT text component (26.3 protocol 777).
 
 use std::fmt;
-
-use crate::java_wire::{put_nbt_text, put_varint};
 
 /// Default keep-alive timeout in server ticks (15 seconds = 300 ticks).
 pub const DEFAULT_TIMEOUT_TICKS: u64 = 300;
@@ -60,7 +55,6 @@ impl std::error::Error for KeepAliveError {}
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct KeepAliveTracker {
     pending_challenge: Option<(i64, u64)>, // (challenge_id, sent_tick)
-    last_ping_ms: Option<u32>,
     timeout_ticks: u64,
 }
 
@@ -74,7 +68,6 @@ impl KeepAliveTracker {
     pub const fn new(timeout_ticks: u64) -> Self {
         Self {
             pending_challenge: None,
-            last_ping_ms: None,
             timeout_ticks: if timeout_ticks == 0 {
                 DEFAULT_TIMEOUT_TICKS
             } else {
@@ -86,24 +79,6 @@ impl KeepAliveTracker {
     #[inline]
     pub const fn has_pending_challenge(&self) -> bool {
         self.pending_challenge.is_some()
-    }
-
-    #[inline]
-    pub const fn pending_challenge_id(&self) -> Option<i64> {
-        match self.pending_challenge {
-            Some((id, _)) => Some(id),
-            None => None,
-        }
-    }
-
-    #[inline]
-    pub const fn last_ping_ms(&self) -> Option<u32> {
-        self.last_ping_ms
-    }
-
-    #[inline]
-    pub const fn timeout_ticks(&self) -> u64 {
-        self.timeout_ticks
     }
 
     /// Issues a new keep-alive challenge to be sent to the client.
@@ -147,7 +122,6 @@ impl KeepAliveTracker {
         }
 
         let latency_ms = (elapsed_ticks as u32).saturating_mul(MS_PER_TICK);
-        self.last_ping_ms = Some(latency_ms);
         Ok(latency_ms)
     }
 
@@ -157,86 +131,5 @@ impl KeepAliveTracker {
             Some((_, sent_tick)) => current_tick.saturating_sub(sent_tick) > self.timeout_ticks,
             None => false,
         }
-    }
-
-    /// Resets tracker state.
-    pub fn reset(&mut self) {
-        self.pending_challenge = None;
-        self.last_ping_ms = None;
-    }
-}
-
-/// Connection phase whose disconnect packet carries a reason.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DisconnectPhase {
-    Login,
-    Configuration,
-    Play,
-}
-
-impl DisconnectPhase {
-    /// Clientbound disconnect packet ID in the official 26.3 packet report:
-    /// `login_disconnect` (login 0), `disconnect` (configuration 2, play 32).
-    pub const fn packet_id(self) -> u32 {
-        match self {
-            Self::Login => 0,
-            Self::Configuration => 2,
-            Self::Play => 32,
-        }
-    }
-}
-
-/// Errors from encoding a disconnect reason.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DisconnectError {
-    /// The reason exceeds the 65,535-byte modified UTF-8 limit of an NBT string.
-    ReasonTooLong,
-}
-
-/// Disconnect reason packet encoder.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DisconnectPayload;
-
-impl DisconnectPayload {
-    /// Formats a plain text reason as a JSON text component, escaping every
-    /// character JSON requires (quotes, backslash, and all control characters).
-    pub fn format_reason_json(reason: &str) -> String {
-        let mut escaped = String::with_capacity(reason.len() + 16);
-        for c in reason.chars() {
-            match c {
-                '"' => escaped.push_str("\\\""),
-                '\\' => escaped.push_str("\\\\"),
-                '\n' => escaped.push_str("\\n"),
-                '\r' => escaped.push_str("\\r"),
-                '\t' => escaped.push_str("\\t"),
-                c if c < ' ' => escaped.push_str(&format!("\\u{:04x}", u32::from(c))),
-                _ => escaped.push(c),
-            }
-        }
-        format!("{{\"text\":\"{escaped}\"}}")
-    }
-
-    /// Encodes a framed disconnect packet for `phase`.
-    ///
-    /// Login carries the reason as a JSON text component string. Configuration
-    /// and play carry an anonymous network NBT text component; a plain text
-    /// component is a single string tag in modified UTF-8.
-    pub fn encode(phase: DisconnectPhase, reason: &str) -> Result<Vec<u8>, DisconnectError> {
-        let mut payload = Vec::with_capacity(reason.len() + 8);
-        put_varint(phase.packet_id(), &mut payload);
-        match phase {
-            DisconnectPhase::Login => {
-                let json = Self::format_reason_json(reason);
-                put_varint(json.len() as u32, &mut payload);
-                payload.extend_from_slice(json.as_bytes());
-            }
-            DisconnectPhase::Configuration | DisconnectPhase::Play => {
-                put_nbt_text(reason, &mut payload).map_err(|_| DisconnectError::ReasonTooLong)?;
-            }
-        }
-        let mut framed = Vec::with_capacity(payload.len() + 5);
-        put_varint(payload.len() as u32, &mut framed);
-        framed.extend_from_slice(&payload);
-        Ok(framed)
     }
 }

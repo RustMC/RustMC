@@ -217,12 +217,6 @@ impl Login {
         }
     }
 
-    /// Whether the connection is still in the status exchange, where the
-    /// caller may apply a shorter idle timeout.
-    pub fn is_status(&self) -> bool {
-        matches!(self.state, State::Status | State::Ping)
-    }
-
     /// Advances on one client packet.
     pub fn handle(&mut self, packet: Packet) -> Result<Vec<Action>, LoginError> {
         let state = std::mem::replace(&mut self.state, State::Finished);

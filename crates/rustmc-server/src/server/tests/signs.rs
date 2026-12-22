@@ -104,7 +104,7 @@ fn editor_opened(client: &mut Client) -> bool {
                 let message =
                     crate::protocol::chat::SystemChatMessagePacket::decode_payload(&packet.body)
                         .expect("system chat");
-                if message.content().to_plain_text().starts_with("RustMC") {
+                if message.content.to_plain_text().starts_with("RustMC") {
                     return false;
                 }
             }

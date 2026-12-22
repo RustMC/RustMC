@@ -25,11 +25,11 @@
 
 mod load;
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 
 use crate::vanilla::random::RandomSource;
 
-pub use load::{LootError, LootTables};
+pub use load::LootTables;
 
 /// A number provider.
 #[derive(Debug, Clone, PartialEq)]
@@ -374,9 +374,6 @@ impl Table {
         drops
     }
 }
-
-/// Block names whose tables were loaded, keyed by `minecraft:` name.
-pub type BlockTables = HashMap<String, Table>;
 
 #[cfg(test)]
 mod tests;

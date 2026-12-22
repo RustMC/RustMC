@@ -6,31 +6,15 @@
 
 use std::{error::Error, fmt};
 
-use crate::java_packets::play::{clientbound, serverbound};
+use crate::java_packets::play::clientbound;
 use crate::java_wire::{
-    self, MAX_NBT_STRING_BYTES, NBT_TAG_STRING, WireError, encode_modified_utf8, put_string,
-    put_varint,
+    self, MAX_NBT_STRING_BYTES, NBT_TAG_STRING, WireError, encode_modified_utf8, put_varint,
 };
 
 // Packet IDs come from `crate::java_packets`. Wire layouts follow the public
 // protocol reference for 26.3 / protocol 777:
 // https://minecraft.wiki/w/Java_Edition_protocol/Packets (revision 3868170) and
 // https://minecraft.wiki/w/Java_Edition_protocol/Data_types (revision 3855787).
-
-/// Serverbound `chat` packet ID.
-pub const CHAT_PACKET_ID: u32 = serverbound::CHAT;
-
-/// Serverbound `chat_ack` packet ID.
-pub const CHAT_ACK_PACKET_ID: u32 = serverbound::CHAT_ACK;
-
-/// Serverbound `chat_command` packet ID (unsigned layout).
-pub const CHAT_COMMAND_PACKET_ID: u32 = serverbound::CHAT_COMMAND;
-
-/// Serverbound `chat_command_signed` packet ID.
-pub const CHAT_COMMAND_SIGNED_PACKET_ID: u32 = serverbound::CHAT_COMMAND_SIGNED;
-
-/// Serverbound `chat_session_update` packet ID.
-pub const CHAT_SESSION_UPDATE_PACKET_ID: u32 = serverbound::CHAT_SESSION_UPDATE;
 
 /// Clientbound `system_chat` packet ID.
 pub const SYSTEM_CHAT_MESSAGE_PACKET_ID: u32 = clientbound::SYSTEM_CHAT;
@@ -69,7 +53,6 @@ pub const MAX_TEXT_COMPONENT_DEPTH: usize = 32;
 pub enum ProtocolError {
     Malformed(String),
     Oversized(String),
-    WrongPacketId { expected: u32, actual: u32 },
     StringTooLong { max: usize, actual: usize },
     InvalidUtf8,
     UnexpectedEof,
@@ -80,12 +63,6 @@ impl fmt::Display for ProtocolError {
         match self {
             Self::Malformed(msg) => write!(f, "Malformed packet: {msg}"),
             Self::Oversized(msg) => write!(f, "Oversized packet: {msg}"),
-            Self::WrongPacketId { expected, actual } => {
-                write!(
-                    f,
-                    "Wrong packet ID: expected 0x{expected:02X}, got 0x{actual:02X}"
-                )
-            }
             Self::StringTooLong { max, actual } => {
                 write!(
                     f,
@@ -131,56 +108,9 @@ fn read_varint(input: &[u8]) -> Result<(u32, usize), ProtocolError> {
         .ok_or(ProtocolError::UnexpectedEof)
 }
 
-/// Unframe a standard Minecraft packet, returning `(packet_id, body_slice)`.
-pub fn unframe(bytes: &[u8]) -> Result<(u32, &[u8]), ProtocolError> {
-    let (length, prefix) = read_varint(bytes)?;
-    let length = length as usize;
-    if bytes.len() != prefix + length {
-        return Err(ProtocolError::Malformed(format!(
-            "Frame length mismatch: header declares {length} bytes, total buffer is {}",
-            bytes.len() - prefix
-        )));
-    }
-    let body_bytes = &bytes[prefix..prefix + length];
-    let (packet_id, id_len) = read_varint(body_bytes)?;
-    Ok((packet_id, &body_bytes[id_len..]))
-}
-
 // ============================================================================
 // Packets
 // ============================================================================
-
-/// Strip a `[VarInt(length), VarInt(id), ...]` frame and return its payload.
-fn expect_frame(bytes: &[u8], expected: u32) -> Result<&[u8], ProtocolError> {
-    let (id, body) = unframe(bytes)?;
-    if id != expected {
-        return Err(ProtocolError::WrongPacketId {
-            expected,
-            actual: id,
-        });
-    }
-    Ok(body)
-}
-
-/// Strip the `VarInt(id)` of an unframed packet and return its payload.
-fn expect_packet(bytes: &[u8], expected: u32) -> Result<&[u8], ProtocolError> {
-    let (id, prefix) = read_varint(bytes)?;
-    if id != expected {
-        return Err(ProtocolError::WrongPacketId {
-            expected,
-            actual: id,
-        });
-    }
-    Ok(&bytes[prefix..])
-}
-
-/// Prefix an unframed packet with its VarInt length.
-fn with_length(packet: Vec<u8>) -> Vec<u8> {
-    let mut out = Vec::with_capacity(packet.len() + 5);
-    put_varint(packet.len() as u32, &mut out);
-    out.extend(packet);
-    out
-}
 
 fn check_utf16_len(value: &str, max: usize) -> Result<(), ProtocolError> {
     let actual = value.encode_utf16().count();

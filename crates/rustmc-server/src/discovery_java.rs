@@ -1,6 +1,5 @@
 //! Java Edition 26.3 protocol constants, keep-alive tracking and the block
-//! action packets (Player Action, Use Item On, Block Changed Ack) the server
-//! decodes.
+//! action packets (Player Action, Use Item On) the server decodes.
 //!
 //! Why: digging and placing arrive in these packets, and a client that stopped
 //! answering has to be noticed.
@@ -10,11 +9,9 @@ pub mod keepalive;
 #[cfg(test)]
 mod tests_keepalive;
 
-use crate::java_packets::play;
-use crate::java_wire::{
-    WireError, frame, pack_block_position, put_varint, read_f32_be, read_i64_be, read_varint,
-    unpack_block_position,
-};
+use crate::java_wire::{WireError, read_f32_be, read_i64_be, read_varint, unpack_block_position};
+#[cfg(test)]
+use crate::java_wire::{pack_block_position, put_varint};
 
 /// The protocol number of Minecraft Java 26.3.
 pub const PROTOCOL: i32 = 777;
@@ -25,8 +22,6 @@ pub const VERSION: &str = "26.3";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
     Malformed,
-    Oversized,
-    WrongState,
 }
 
 /// Maps wire-level decoding failures into [`Error::Malformed`].
@@ -37,7 +32,6 @@ impl From<WireError> for Error {
 }
 
 pub(crate) mod actions;
-pub use actions::*;
 
 #[cfg(test)]
 mod tests;

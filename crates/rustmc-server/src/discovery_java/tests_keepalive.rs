@@ -16,12 +16,10 @@ fn test_keepalive_challenge_response_success() {
         challenge_id
     );
     assert!(tracker.has_pending_challenge());
-    assert_eq!(tracker.pending_challenge_id(), Some(challenge_id));
 
     // Client responds at tick 104 (4 ticks = 200 ms latency)
     let ping = tracker.handle_response(104, challenge_id).unwrap();
     assert_eq!(ping, 200);
-    assert_eq!(tracker.last_ping_ms(), Some(200));
     assert!(!tracker.has_pending_challenge());
 }
 
@@ -65,58 +63,4 @@ fn test_keepalive_timeout_detection() {
     // Responding after timeout threshold fails with TimedOut
     let err = tracker.handle_response(401, 12345).unwrap_err();
     assert_eq!(err, KeepAliveError::TimedOut);
-}
-
-#[test]
-fn login_disconnect_carries_a_json_text_component() {
-    let packet = DisconnectPayload::encode(DisconnectPhase::Login, "Bye").unwrap();
-    let json = br#"{"text":"Bye"}"#;
-    // Frame length, login_disconnect 0, string length, JSON.
-    let mut expected = vec![(2 + json.len()) as u8, 0, json.len() as u8];
-    expected.extend_from_slice(json);
-    assert_eq!(packet, expected);
-}
-
-#[test]
-fn configuration_and_play_disconnects_carry_an_nbt_string() {
-    for (phase, id) in [
-        (DisconnectPhase::Configuration, 2),
-        (DisconnectPhase::Play, 32),
-    ] {
-        let packet = DisconnectPayload::encode(phase, "Bye").unwrap();
-        // Frame length, packet ID, TAG_String, u16 length 3, "Bye".
-        assert_eq!(packet, [7, id, 8, 0, 3, b'B', b'y', b'e']);
-    }
-}
-
-#[test]
-fn nbt_reasons_use_modified_utf8() {
-    let packet = DisconnectPayload::encode(DisconnectPhase::Play, "a\0\u{1F600}").unwrap();
-    // 'a', NUL as C0 80, and U+1F600 as surrogates D83D DE00 in three bytes each.
-    assert_eq!(
-        &packet[3..],
-        &[0, 9, b'a', 0xc0, 0x80, 0xed, 0xa0, 0xbd, 0xed, 0xb8, 0x80]
-    );
-    let too_long = "x".repeat(65_536);
-    assert_eq!(
-        DisconnectPayload::encode(DisconnectPhase::Play, &too_long),
-        Err(DisconnectError::ReasonTooLong)
-    );
-    assert!(DisconnectPayload::encode(DisconnectPhase::Login, &too_long).is_ok());
-}
-
-#[test]
-fn json_reasons_escape_every_control_character() {
-    assert_eq!(
-        DisconnectPayload::format_reason_json("Timed out: connection dropped"),
-        "{\"text\":\"Timed out: connection dropped\"}"
-    );
-    assert_eq!(
-        DisconnectPayload::format_reason_json("Hello \"World\"\nNext\\line"),
-        "{\"text\":\"Hello \\\"World\\\"\\nNext\\\\line\"}"
-    );
-    assert_eq!(
-        DisconnectPayload::format_reason_json("\0\u{8}\u{c}\u{1f}"),
-        "{\"text\":\"\\u0000\\u0008\\u000c\\u001f\"}"
-    );
 }

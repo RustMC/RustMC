@@ -1,5 +1,4 @@
-//! Java Edition 26.3 PlayerInfoUpdate (packet 0x47, protocol 777) packet codec
-//! and player tab-list tracker.
+//! Java Edition 26.3 PlayerInfoUpdate (packet 0x47, protocol 777) packet codec.
 //!
 //! Why: the player list shows who is online, and a client draws another player
 //! only after it got their entry here.
@@ -31,13 +30,9 @@
 //! <https://minecraft.wiki/w/Java_Edition_protocol/Packets> (revision 3868170) and
 //! <https://minecraft.wiki/w/Java_Edition_protocol/Data_types> (revision 3855787).
 
-use std::collections::BTreeMap;
 use std::fmt;
 
 use crate::java_wire::{self, WireError, put_nbt_text, put_string, put_varint};
-
-/// Packet ID for clientbound PlayerInfoUpdate in Java Edition 26.3 (Play state 0x47 / 71).
-pub const PACKET_ID_PLAYER_INFO_UPDATE: u32 = 0x47;
 
 /// Maximum character length for player usernames in Java Edition.
 pub const MAX_NAME_CHARS: usize = 16;
@@ -239,22 +234,6 @@ pub struct ChatSessionData {
     pub key_signature: Vec<u8>,
 }
 
-impl ChatSessionData {
-    pub fn new(
-        session_id: [u8; 16],
-        expires_at: i64,
-        public_key: Vec<u8>,
-        key_signature: Vec<u8>,
-    ) -> Self {
-        Self {
-            session_id,
-            expires_at,
-            public_key,
-            key_signature,
-        }
-    }
-}
-
 /// Entry representing a single player's metadata in the tab-list update packet.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlayerInfoEntry {
@@ -312,28 +291,8 @@ impl PlayerInfoEntry {
         self
     }
 
-    pub fn with_display_name(mut self, display_name: Option<PlayerDisplayName>) -> Self {
-        self.display_name = display_name;
-        self
-    }
-
-    pub fn with_list_order(mut self, list_order: i32) -> Self {
-        self.list_order = list_order;
-        self
-    }
-
-    pub fn with_show_hat(mut self, show_hat: bool) -> Self {
-        self.show_hat = show_hat;
-        self
-    }
-
     pub fn with_properties(mut self, properties: Vec<ProfileProperty>) -> Self {
         self.properties = properties;
-        self
-    }
-
-    pub fn with_chat_session(mut self, chat_session: Option<ChatSessionData>) -> Self {
-        self.chat_session = chat_session;
         self
     }
 }
@@ -440,36 +399,11 @@ pub enum PlayerDisplayName {
 }
 
 impl PlayerDisplayName {
-    /// Creates a new plain text display name.
-    pub fn plain(text: impl Into<String>) -> Self {
-        Self::Plain(text.into())
-    }
-
-    /// Creates a display name from raw Network NBT bytes, parsing and validating
-    /// its structure and extracting visible text.
-    pub fn from_raw_nbt(bytes: &[u8]) -> Result<Self, ProtocolError> {
-        let (dn, consumed) = read_display_name_nbt(bytes, MAX_STRING_CHARS)?;
-        if consumed != bytes.len() {
-            return Err(ProtocolError::TrailingData {
-                remaining: bytes.len() - consumed,
-            });
-        }
-        Ok(dn)
-    }
-
     /// Returns the literal text of the display name.
     pub fn as_str(&self) -> &str {
         match self {
             Self::Plain(s) => s.as_str(),
             Self::RawNbt { text, .. } => text.as_str(),
-        }
-    }
-
-    /// Returns the raw Network NBT bytes if this was parsed from a raw component.
-    pub fn raw_nbt(&self) -> Option<&[u8]> {
-        match self {
-            Self::Plain(_) => None,
-            Self::RawNbt { raw, .. } => Some(raw.as_slice()),
         }
     }
 }

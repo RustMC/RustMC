@@ -4,24 +4,26 @@
 //! server itself.
 //!
 //! Why: the program, its tests and the tools in `rustmc-tools` share this code.
+//! Only what those need is public: of a private module the compiler reports what
+//! nobody uses.
 
 pub mod chunk_adapter;
-pub mod commands;
+mod commands;
 pub mod discovery_bedrock;
-pub mod discovery_java;
+mod discovery_java;
 pub mod item;
 pub mod java_packets;
-pub mod java_wire;
-pub mod loot;
-pub mod net;
-pub mod protocol;
-pub mod recipes;
+mod java_wire;
+mod loot;
+mod net;
+mod protocol;
+mod recipes;
 pub mod registry_manifest;
 pub mod runtime;
 pub mod server;
 pub mod storage;
 pub mod vanilla;
-pub mod world;
+mod world;
 pub mod worldgen;
 
 use std::path::Path;

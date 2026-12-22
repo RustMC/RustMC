@@ -59,9 +59,6 @@ pub fn tokenize_command(input: &str) -> Result<Vec<String>, CommandError> {
 #[cfg(test)]
 mod tests;
 
-/// Maximum absolute coordinate value accepted by the coordinate parser/validator.
-pub const MAX_COORDINATE: f64 = 30_000_000.0;
-
 /// Ticks in one day-night cycle.
 ///
 /// Source for this and the `/time set` presets below:
@@ -159,11 +156,6 @@ impl Coordinate {
     /// Whether this coordinate is a local coordinate (`^`).
     pub fn is_local(&self) -> bool {
         matches!(self, Self::Local(_))
-    }
-
-    /// Whether this coordinate is a relative coordinate (`~`).
-    pub fn is_relative(&self) -> bool {
-        matches!(self, Self::Relative(_))
     }
 
     /// Whether this coordinate is an absolute coordinate.
@@ -448,16 +440,6 @@ impl GameMode {
             Self::Creative => "creative",
             Self::Adventure => "adventure",
             Self::Spectator => "spectator",
-        }
-    }
-
-    /// Human-readable display label.
-    pub const fn display_name(self) -> &'static str {
-        match self {
-            Self::Survival => "Survival Mode",
-            Self::Creative => "Creative Mode",
-            Self::Adventure => "Adventure Mode",
-            Self::Spectator => "Spectator Mode",
         }
     }
 }

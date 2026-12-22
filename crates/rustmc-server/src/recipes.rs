@@ -31,8 +31,6 @@ mod tests;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 
-pub use load::RecipeError;
-
 use crate::item::{ItemComponents, ItemStack, default_max_stack};
 use crate::server::items::ItemTable;
 
