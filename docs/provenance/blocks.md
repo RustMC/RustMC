@@ -51,6 +51,16 @@ resulting state name from Block Update packets.
     leaves `waterlogged=false`), and merging into a double slab clears
     `waterlogged`.
 
+## Where a click may be (23 December 2026)
+
+The real 26.3 client sometimes sends a place slightly outside of the clicked block
+(seen: `-2.2e-16` for 0 while opening a door). 81 clicks with a block in the hand on
+the official 26.3 server, 27 values on each axis:
+
+- From `-0.5` to `1.5` on every axis, both included, the click counts.
+- Anything further, `NaN` and infinity included, is acknowledged and does nothing.
+  The player stays connected.
+
 ## Doors and beds (16 December 2026)
 
 - **Which blocks are full.** A door was placed on the official 26.3 server beside

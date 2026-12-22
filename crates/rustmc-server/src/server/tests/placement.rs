@@ -229,6 +229,14 @@ fn placed_blocks_get_oriented_states_slabs_wall_torches_and_replace_grass() {
     let top = crate::server::world::flat::SURFACE_Y;
     let ground = (2, top - 1, 0);
 
+    // A click too far from the block does nothing and does not disconnect: the
+    // next thing the watcher sees is the log placed after it.
+    hold_item(&mut builder, 2, 1);
+    for (sequence, far) in [(1, 1.6), (2, -0.6), (3, f32::NAN)] {
+        click_block(&mut builder, ground, 1, far, sequence);
+        wait_ack(&mut builder, sequence);
+    }
+
     // 1. Place oak_log on top, then a second oak_log on its east face -> axis=x.
     hold_item(&mut builder, 2, 1);
     click_block(&mut builder, ground, 1, 1.0, 1);
