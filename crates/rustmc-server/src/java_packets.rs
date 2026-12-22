@@ -146,6 +146,7 @@ pub mod play {
         pub const PLAYER_COMBAT_KILL: u32 = 69;
         pub const PLAYER_INFO_REMOVE: u32 = 70;
         pub const PLAYER_INFO_UPDATE: u32 = 71;
+        pub const PLAYER_LOOK_AT: u32 = 72;
         pub const PLAYER_POSITION: u32 = 73;
         pub const RECIPE_BOOK_ADD: u32 = 75;
         pub const RECIPE_BOOK_SETTINGS: u32 = 77;

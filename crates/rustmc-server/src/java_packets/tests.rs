@@ -491,6 +491,12 @@ fn every_packet_id_matches_the_official_report() {
         (
             "play",
             "clientbound",
+            "minecraft:player_look_at",
+            play::clientbound::PLAYER_LOOK_AT,
+        ),
+        (
+            "play",
+            "clientbound",
             "minecraft:player_position",
             play::clientbound::PLAYER_POSITION,
         ),
