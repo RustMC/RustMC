@@ -2,7 +2,7 @@
 //! spider (`minecraft:spider`), and creeper (`minecraft:creeper`) with
 //! chasing AI, melee & ranged bow attacks, spider wall climbing & daylight
 //! neutrality, undead sunlight burning, creeper fuse & block-breaking explosions,
-//! natural night spawning, Peaceful despawning, and vanilla loot + XP drops.
+//! natural night spawning, despawning (`despawn`), and vanilla loot + XP drops.
 //!
 //! Why: Survival gameplay needs genuine nighttime danger and combat loops with
 //! distinct mob behaviors, armor/shield counterplay, and loot rewards.
@@ -11,11 +11,11 @@
 //! sunlight burn; spider daylight neutrality + provocation + vertical wall
 //! climbing; creeper silent approach + 30-tick swell/cancel fuse + `EXPLODE`
 //! (`36`) packet (what it does: `explosion`); natural night spawning
-//! (`24..48` blocks) & Peaceful despawning;
+//! (`24..48` blocks), despawning far from players or on Peaceful;
 //! player melee attacks with knockback, hurt frames, death animation, vanilla
 //! loot, and `5 XP` orb drops.
 //! Kept in the world's entity files (`entity_files`).
-//! TODO: monsters that vanish when players are far away; charged creepers (lightning), spider jockeys, baby zombies, mob
+//! TODO: charged creepers (lightning), spider jockeys, baby zombies, mob
 //! pathfinding around walls (uses direct steering + ledge jump / wall climb),
 //! and cave block-light spawning during daytime.
 //!
@@ -25,6 +25,7 @@
 //! and `entity.*` sound IDs measured live on Official Java 26.3
 //! (`docs/PROVENANCE.md`); minecraft.wiki `Zombie`, `Skeleton`, `Spider`, `Creeper`.
 
+mod despawn;
 mod packets;
 mod persist;
 mod projectiles;
@@ -140,6 +141,7 @@ impl Game {
             swell_changed: false,
             fuse_ticks: 0,
             provoked_ticks: 0,
+            left_alone_ticks: 0,
             wander_target: None,
             idle_ticks: 20 + self.random.next_int() % 60,
             ambient_ticks: 160 + self.random.next_int() % 180,
@@ -215,6 +217,7 @@ impl Game {
         let damage = damage_after_armor(damage, mob.kind.armor(), 0.0);
         mob.health = (mob.health - damage).max(0.0);
         mob.hurt_ticks = HURT_IMMUNITY_TICKS;
+        mob.left_alone_ticks = 0;
         mob.on_ground = false;
         mob.moved = true;
         mob.meta_dirty = true;
@@ -270,6 +273,7 @@ impl Game {
         if !self.monster_types.any_registered() {
             return;
         }
+        self.despawn_far_monsters();
         self.maybe_spawn_natural_monster();
 
         let targets: Vec<(ConnectionId, [f64; 3])> = self

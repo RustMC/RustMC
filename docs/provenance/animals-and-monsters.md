@@ -67,3 +67,24 @@ and `reports/packets.json`:
   `explosion_sound: VarInt(id + 1)` (`703 + 1 = 704` = `entity.generic.explode`),
   2-entry weighted block particle list (`69` `poof` scale `0.5` speed `1.0` w `1`,
   `72` `smoke` scale `1.0` speed `1.0` w `1`), and trailing `0x01`.
+
+## Monsters going away (22 December 2026)
+
+Zombies, skeletons, creepers, spiders and husks were summoned at set distances
+from one player on a flat world at midnight, with no speed, and counted while
+the server ran faster.
+
+| Scene | Result |
+| --- | --- |
+| 128.0 blocks from the player | stays |
+| 128.05 blocks, or 130 straight up | gone at once |
+| 20 or 31 blocks, for 3,000 ticks | stays |
+| 24 zombies at 40 blocks | none gone before 600 ticks; 21, 9, 3 and 0 left after about 700, 1,200, 2,000 and 3,000 |
+| 168 zombies at 40 blocks | 71 left after 800 ticks and 24 after 1,600, close to a chance of 1 in 800 per tick |
+| Only a spectator | none gone |
+| `PersistenceRequired` at 150 blocks | stays |
+| `CustomName` only, or `CanPickUpLoot`, at 150 blocks | gone |
+
+The reset of the 600 ticks when a monster is hit, and that a monster in bright
+light counts them faster, are from minecraft.wiki `Spawn` (despawning); the
+second is not done.
