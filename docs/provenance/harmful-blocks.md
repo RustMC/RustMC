@@ -50,6 +50,40 @@ gave the recorded answer for 1,274 blocks. The nine others (lectern and eight
 light blue blocks) were recorded as hurting in the long run and did no damage
 when each was tried again on its own, as the rule says.
 
+## Powder snow
+
+Recorded on 23 December 2026 in the same way, with `TicksFrozen` as well and
+at the usual 20 ticks per second.
+
+| Scene | Result |
+| --- | --- |
+| Any part of the body in powder snow | `TicksFrozen` rises by 1 per tick up to 140 |
+| Out of the snow | falls by 2 per tick to 0 |
+| At 140 | 1 damage every 40 ticks, damage type `freeze`; none while thawing |
+| Beside the snow | counts when the 0.6 wide box reaches into its cell (at 1.2999 from its far side, not at 1.31) |
+| One piece of leather armor, each of the four | does not freeze; put on while frozen, thaws even in the snow. An iron chestplate changes nothing |
+| Creative | freezes in the same way, no damage. Spectators do not freeze |
+| Fire or lava touched while frozen | `TicksFrozen` becomes 0 at once |
+| Burning, then in snow one or two blocks high | the snow touched breaks (World Event 2001), the fire goes out with the extinguishing sound |
+| Burning, touching two snow blocks side by side | only the nearer one breaks |
+| Saved | `TicksFrozen` as an Int, left out at 0; the frost goes on after joining again |
+
+Entry 7 of the entity data carries the count (VarInt), to the player and those
+who see them. `Update Attributes` tells the player their walking speed whenever
+the count changes: base 0.1 with the modifier `minecraft:powder_snow` of
+`-0.05 * count / 140` (operation 0), left out at 0 and when there is only air
+below the feet. A sprinting player has `minecraft:sprinting` in the same packet
+(0.3, operation 2); the packet is also sent when sprinting starts and stops.
+
+RustMC and the official server were then given the same world and the same
+walk of eleven scenes, and the packets the client received were compared: the
+same counts, damage, speeds and broken blocks. Two differences are left on
+purpose: the official server repeats the speed packet while nothing changes,
+and it also sends it to other players, who see no difference from it.
+
+Leather armor is the item tag `freeze_immune_wearables` of the official data.
+Mobs are not covered: [issue 287](https://github.com/RustMC/RustMC/issues/287).
+
 ## Read, not measured
 
 - A player who does not fit standing crouches, and one who does not fit

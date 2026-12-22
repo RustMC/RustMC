@@ -153,6 +153,8 @@ struct Player {
     pose: u8,
     /// Entity data as last sent to this player and their viewers.
     synced: appearance::PlayerEntityData,
+    /// The walking speed the client was last told.
+    pace: harm::Pace,
     /// Last broadcast visible equipment `[main, off, feet, legs, chest, head]`.
     last_equipment: [Option<crate::item::ItemStack>; appearance::EQUIPMENT_SLOTS],
     /// Sprinting now, as reported via `Player Command` (cleared at food <= 6).
@@ -565,6 +567,7 @@ impl Game {
                 main_hand: join.settings.main_hand,
                 pose: appearance::POSE_STANDING,
                 synced: appearance::PlayerEntityData::DEFAULTS,
+                pace: harm::Pace::default(),
                 last_equipment: appearance::visible_equipment(&data.inventory),
                 sprinting: false,
                 health: health::Health::restored(&data, position[1]),

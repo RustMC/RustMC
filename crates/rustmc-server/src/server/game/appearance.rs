@@ -11,7 +11,8 @@
 //!   order, to the player and to everyone who sees them; a player who comes
 //!   into view, and the player itself at join, get every entry that differs
 //!   from its default. Entries: index 0 entity flags (Byte, `0x01`
-//!   burning, `0x02` crouching), 1 air (VarInt), 6 pose (Pose: 0 standing, 5 crouching), 9 health (Float),
+//!   burning, `0x02` crouching), 1 air (VarInt), 6 pose (Pose: 0 standing, 5
+//!   crouching), 7 how frozen (VarInt), 9 health (Float),
 //!   15 main arm (HumanoidArm: 0 left, 1 right), 16 skin parts (Byte).
 //! - The crouching flag changes when the input arrives; the pose follows on
 //!   the next tick and stays standing while flying.
@@ -52,6 +53,7 @@ use crate::world::inventory::{
 const META_ENTITY_FLAGS: u8 = 0;
 const META_AIR: u8 = 1;
 const META_POSE: u8 = 6;
+const META_FROZEN: u8 = 7;
 const META_HEALTH: u8 = 9;
 const META_MAIN_HAND: u8 = 15;
 const META_SKIN_PARTS: u8 = 16;
@@ -109,6 +111,7 @@ pub struct PlayerEntityData {
     flags: u8,
     air: i32,
     pose: u8,
+    frozen: i32,
     health: f32,
     main_hand: u8,
     skin_parts: u8,
@@ -121,6 +124,7 @@ impl PlayerEntityData {
         flags: 0,
         air: FULL_AIR,
         pose: POSE_STANDING,
+        frozen: 0,
         health: 1.0,
         main_hand: MAIN_HAND_RIGHT,
         skin_parts: 0,
@@ -132,6 +136,7 @@ impl PlayerEntityData {
             flags: entity_flags(player),
             air: player.health.air,
             pose: player.pose,
+            frozen: player.health.frozen,
             health: player.health.health.max(0.0),
             main_hand: player.main_hand,
             skin_parts: player.skin_parts,
@@ -154,6 +159,10 @@ impl PlayerEntityData {
         if self.pose != base.pose {
             body.extend([META_POSE, TYPE_POSE]);
             put_varint(u32::from(self.pose), &mut body);
+        }
+        if self.frozen != base.frozen {
+            body.extend([META_FROZEN, TYPE_VARINT]);
+            put_varint(self.frozen as u32, &mut body);
         }
         if self.health.to_bits() != base.health.to_bits() {
             body.extend([META_HEALTH, TYPE_FLOAT]);
@@ -450,6 +459,7 @@ mod tests {
         flags: FLAG_CROUCHING,
         air: FULL_AIR,
         pose: POSE_CROUCHING,
+        frozen: 0,
         health: 15.0,
         main_hand: 0,
         skin_parts: 0x05,
@@ -507,6 +517,15 @@ mod tests {
         assert_eq!(
             hurt.changes_from(&joined, 1).expect("hurt").body,
             [0x01, 0x09, 0x03, 0x41, 0x88, 0x00, 0x00, 0xff]
+        );
+        // The first tick in powder snow: the frost alone.
+        let cold = PlayerEntityData {
+            frozen: 1,
+            ..joined
+        };
+        assert_eq!(
+            cold.changes_from(&joined, 1).expect("cold").body,
+            [0x01, 0x07, 0x01, 0x01, 0xff]
         );
         assert!(joined.changes_from(&joined, 1).is_none());
         // Every entry differing: all five, in index order.
