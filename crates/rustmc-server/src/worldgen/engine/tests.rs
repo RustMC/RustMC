@@ -202,7 +202,7 @@ fn new_worlds_spawn_where_the_official_server_puts_them() {
         };
         let engine = Engine::start(&settings, |_, _| Lookup::New, |_| {}).expect("engine");
         let begin = Instant::now();
-        let (x, z) = TerrainWorker::new(&engine.shared.terrain).spawn();
+        let (x, z) = engine.search_spawn();
         println!("seed {seed}: {x} {z} in {:.1?}", begin.elapsed());
         assert_eq!((x >> 4, z >> 4), chunk, "seed {seed}");
     }

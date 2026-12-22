@@ -120,6 +120,7 @@ fn level_data_round_trips_and_a_missing_file_is_none() {
         seed: -42,
         world_age: 12_345,
         day_time: 6_000,
+        spawn: Some([-32, 70, -80]),
     };
     files.save_level(&level).expect("save");
     assert_eq!(files.load_level().expect("load"), Some(level));
@@ -135,7 +136,12 @@ fn a_vanilla_save_supplies_its_seed_and_age_and_its_level_dat_is_kept() {
         &settings,
     )
     .expect("settings");
-    let vanilla = compound(&[("Data", compound(&[("Time", Tag::Long(777))]))]);
+    let spawn = compound(&[
+        ("pos", Tag::IntArray(vec![96, 145, -32])),
+        ("dimension", Tag::String("minecraft:overworld".to_owned())),
+    ]);
+    let data = compound(&[("Time", Tag::Long(777)), ("spawn", spawn)]);
+    let vanilla = compound(&[("Data", data)]);
     let level_dat = world.0.join("level.dat");
     write_gzip_nbt(&level_dat, &vanilla).expect("level");
     let before = std::fs::read(&level_dat).expect("read");
@@ -144,7 +150,8 @@ fn a_vanilla_save_supplies_its_seed_and_age_and_its_level_dat_is_kept() {
         Some(LevelData {
             seed: 2026,
             world_age: 777,
-            day_time: 0
+            day_time: 0,
+            spawn: Some([96, 145, -32]),
         })
     );
     files
@@ -152,6 +159,7 @@ fn a_vanilla_save_supplies_its_seed_and_age_and_its_level_dat_is_kept() {
             seed: 2026,
             world_age: 800,
             day_time: 10,
+            spawn: None,
         })
         .expect("save");
     assert_eq!(
@@ -163,4 +171,23 @@ fn a_vanilla_save_supplies_its_seed_and_age_and_its_level_dat_is_kept() {
         files.load_level().expect("load").map(|l| l.world_age),
         Some(800)
     );
+}
+
+#[test]
+fn a_spawn_nobody_could_stand_at_is_not_used() {
+    let spawn = |pos: Vec<i32>, dimension: &str| {
+        let spawn = compound(&[
+            ("pos", Tag::IntArray(pos)),
+            ("dimension", Tag::String(dimension.to_owned())),
+        ]);
+        super::read_spawn(&compound(&[("spawn", spawn)]))
+    };
+    assert_eq!(
+        spawn(vec![1, 64, 2], "minecraft:overworld"),
+        Some([1, 64, 2])
+    );
+    assert_eq!(spawn(vec![1, 64, 2], "minecraft:the_nether"), None);
+    assert_eq!(spawn(vec![1, 64], "minecraft:overworld"), None);
+    assert_eq!(spawn(vec![i32::MIN, 64, 2], "minecraft:overworld"), None);
+    assert_eq!(spawn(vec![1, 4000, 2], "minecraft:overworld"), None);
 }

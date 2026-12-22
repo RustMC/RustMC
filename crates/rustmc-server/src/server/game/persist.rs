@@ -19,13 +19,11 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use super::windows::{OpenKind, OpenWindow};
 use super::{Game, Player};
-use crate::chunk_adapter::{OVERWORLD_MIN_Y, StateKind};
 use crate::item::ItemStack;
 use crate::net::identity::{GameProfile, uuid_text};
 use crate::server::connection::ConnectionId;
 use crate::server::connection::Event;
 use crate::server::log;
-use crate::server::world::column::MAX_Y;
 use crate::server::world::view::chunk_of_block;
 use crate::storage::containers::container_tag;
 use crate::storage::furnaces::furnace_tag;
@@ -171,18 +169,30 @@ impl Game {
             log::event("journal_recovered", &[("edits", &edits.len())]);
             self.save_all();
         }
-        if let Some(chunk) = self.store.spawn_chunk() {
-            self.load([chunk], events, &mut later);
-            self.spawn = self.ground_in(chunk);
-        }
+        self.settle_spawn(events, &mut later);
         for event in later {
             self.handle(event);
         }
         Ok(())
     }
 
+    /// Saves the seed, clocks and spawn; `false` if that failed.
+    pub(super) fn save_level(&self) -> bool {
+        let level = LevelData {
+            seed: self.seed,
+            world_age: self.tick,
+            day_time: self.day_time,
+            spawn: self.world_spawn,
+        };
+        let saved = self.source.files.save_level(&level);
+        if let Err(error) = &saved {
+            log::event("save_failed", &[("what", &"level"), ("error", error)]);
+        }
+        saved.is_ok()
+    }
+
     /// Waits until the workers delivered these columns.
-    fn load(
+    pub(super) fn load(
         &mut self,
         positions: impl IntoIterator<Item = (i32, i32)>,
         events: &Receiver<Event>,
@@ -198,42 +208,6 @@ impl Game {
                 }
             }
         }
-    }
-
-    /// A place to stand under open sky in a loaded chunk: on grass if there is
-    /// any, else on solid ground, else on the water, and as near to the middle
-    /// of the chunk as possible.
-    fn ground_in(&self, (cx, cz): (i32, i32)) -> [f64; 3] {
-        let Some(column) = self.store.column((cx, cz)) else {
-            return self.spawn;
-        };
-        let tables = &self.source.tables;
-        let mut best: Option<((u8, i32), [f64; 3])> = None;
-        for (x, z) in (0..16).flat_map(|z| (0..16).map(move |x| (x, z))) {
-            let top = (OVERWORLD_MIN_Y..MAX_Y).rev().find(|y| {
-                column
-                    .get(x as usize, *y, z as usize)
-                    .is_some_and(|state| tables.kind(state) != Some(StateKind::Air))
-            });
-            let Some(y) = top else { continue };
-            let Some(state) = column.get(x as usize, y, z as usize) else {
-                continue;
-            };
-            let grass = tables
-                .state_name(state)
-                .is_some_and(|name| name.starts_with("minecraft:grass_block"));
-            let ground = match tables.kind(state) {
-                _ if grass => 0,
-                Some(StateKind::Fluid) => 2,
-                _ => 1,
-            };
-            let order = (ground, (x - 8) * (x - 8) + (z - 8) * (z - 8));
-            if best.is_none_or(|(first, _)| order < first) {
-                let place = |chunk: i32, local: i32| f64::from(chunk * 16 + local) + 0.5;
-                best = Some((order, [place(cx, x), f64::from(y + 1), place(cz, z)]));
-            }
-        }
-        best.map_or(self.spawn, |(_, position)| position)
     }
 
     /// Notes that a chest or barrel changed this tick, and the player who
@@ -443,15 +417,7 @@ impl Game {
         for player in self.players.values() {
             complete &= self.save_player(player);
         }
-        let level = LevelData {
-            seed: self.seed,
-            world_age: self.tick,
-            day_time: self.day_time,
-        };
-        if let Err(error) = self.source.files.save_level(&level) {
-            log::event("save_failed", &[("what", &"level"), ("error", &error)]);
-            complete = false;
-        }
+        complete &= self.save_level();
         if complete {
             self.empty_journal();
         }

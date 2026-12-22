@@ -1076,10 +1076,18 @@ fn names_that_differ_only_in_case_need_the_exact_spelling() {
 fn a_new_world_records_its_seed_before_anyone_joins() {
     let dir = temp_dir();
     let server = start_in(&dir, false, None);
-    let level = crate::storage::world_files::WorldFiles::new(&dir.join("world"))
-        .load_level()
-        .expect("load");
-    assert_eq!(level.map(|l| l.seed), Some(0));
+    // Written with the spawn, once the server has found one; players are only
+    // let in after that.
+    let files = crate::storage::world_files::WorldFiles::new(&dir.join("world"));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let level = loop {
+        if let Some(level) = files.load_level().expect("load") {
+            break level;
+        }
+        assert!(std::time::Instant::now() < deadline, "level never saved");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    };
+    assert_eq!(level.seed, 0);
     drop(server);
 }
 

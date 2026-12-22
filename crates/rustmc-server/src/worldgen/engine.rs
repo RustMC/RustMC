@@ -209,8 +209,14 @@ impl Engine {
         self.shared.terrain.sea_level()
     }
 
-    /// A chunk near the origin to spawn in: the nearest looked at with grass
-    /// in its middle, else the nearest not under water, else the origin.
+    /// Where the spawn of a new world should be, as a block column.
+    pub fn search_spawn(&self) -> (i32, i32) {
+        TerrainWorker::new(&self.shared.terrain).spawn()
+    }
+
+    /// The chunk players spawned in with RustMC 0.3 and earlier, for worlds
+    /// that did not save it: the nearest looked at with grass in its middle,
+    /// else the nearest not under water, else the origin.
     pub fn spawn_chunk(&self) -> (i32, i32) {
         let blocks = &self.shared.terrain.blocks;
         let mut worker = TerrainWorker::new(&self.shared.terrain);

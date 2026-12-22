@@ -146,7 +146,9 @@ fn make_game(
                 seed: 0,
                 world_age: 0,
                 day_time: 0,
+                spawn: None,
             },
+            new_world: true,
         },
         Rules {
             ops: Ops::load(&dir.join("ops.json")).expect("ops"),

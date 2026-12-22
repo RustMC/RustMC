@@ -29,6 +29,22 @@ Points that lie one circle distance apart along each circle give exactly 66 and
   5155, 5656 and 5787. Only weights from 100,000 up fit all three, and among
   the 900 none of those differs from climate alone.
 
+## The block in the chunk
+
+The server was started on a new world for each of the 27 seeds and the spawn it
+saved compared with the official one, height included:
+
+- 24 of 27 are the same block.
+- 3 differ in height only (seeds 5, 12345 and -5555555555). The official spawn
+  is on top of a tree in all three. Some trees of RustMC differ from the
+  official ones (issue #176), which is the likely cause; the trees at these
+  three places were not compared block by block.
+- All 27 are the same after a restart.
+
+In all 27 the corner of the chunk itself had dry ground, so the order in which
+other chunks and columns are looked at is not checked against the official
+server.
+
 ## Check it
 
 `new_worlds_spawn_where_the_official_server_puts_them` holds the seeds and
