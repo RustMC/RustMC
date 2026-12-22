@@ -72,6 +72,23 @@ impl MonsterKind {
         }
     }
 
+    /// Height of the eyes above the feet.
+    pub(in crate::server::game) fn eye_height(self) -> f64 {
+        match self {
+            Self::Zombie | Self::Skeleton => 1.74,
+            Self::Spider => 0.65,
+            Self::Creeper => 1.445,
+        }
+    }
+
+    /// Armor points it has without wearing any.
+    pub(super) fn armor(self) -> f32 {
+        match self {
+            Self::Zombie => 2.0,
+            Self::Skeleton | Self::Spider | Self::Creeper => 0.0,
+        }
+    }
+
     pub(super) fn chase_range(self) -> f64 {
         match self {
             Self::Zombie => 35.0,

@@ -245,8 +245,19 @@ impl Animal {
         self.dying_ticks.is_none() && self.health > 0.0
     }
 
-    pub(super) fn bounds(&self) -> (f64, f64) {
+    pub(in crate::server::game) fn bounds(&self) -> (f64, f64) {
         self.kind.bounds(self.is_baby())
+    }
+
+    /// Height of the eyes above the feet.
+    pub(in crate::server::game) fn eye_height(&self) -> f64 {
+        let (grown, baby) = match self.kind {
+            AnimalKind::Cow => (1.3, 0.69),
+            AnimalKind::Pig => (0.765, 0.40625),
+            AnimalKind::Sheep => (1.235, 0.65625),
+            AnimalKind::Chicken => (0.644, 0.28125),
+        };
+        if self.is_baby() { baby } else { grown }
     }
 
     pub(super) fn distance_sq_to_eye(&self, eye: [f64; 3]) -> f64 {

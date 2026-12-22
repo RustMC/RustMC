@@ -117,14 +117,14 @@ impl FallingBlock {
     }
 }
 
-fn split_state(key: &str) -> (&str, &str) {
+pub(super) fn split_state(key: &str) -> (&str, &str) {
     match key.split_once('[') {
         Some((base, rest)) => (base, rest.trim_end_matches(']')),
         None => (key, ""),
     }
 }
 
-fn property<'a>(props: &'a str, name: &str) -> Option<&'a str> {
+pub(super) fn property<'a>(props: &'a str, name: &str) -> Option<&'a str> {
     props.split(',').find_map(|pair| {
         let (k, v) = pair.split_once('=')?;
         (k == name).then_some(v)

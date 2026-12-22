@@ -28,11 +28,16 @@ const ITEM: &str = "minecraft:item";
 /// carry the item out of the world.
 const FASTEST: f64 = 10.0;
 
-/// Tags of a new item that RustMC does not use, as the official server
-/// writes them.
+/// The tag with the health of an entity.
+const HEALTH: &str = "Health";
+/// Health of an item that appears.
+const ITEM_HEALTH: i16 = 5;
+
+/// Tags of a new item as the official server writes them. RustMC uses only its
+/// health.
 fn new_item_tags() -> BTreeMap<String, Tag> {
     let tags = [
-        ("Health", Tag::Short(5)),
+        (HEALTH, Tag::Short(ITEM_HEALTH)),
         ("Invulnerable", Tag::Byte(0)),
         ("fall_distance", Tag::Double(0.0)),
         ("Air", Tag::Short(300)),
@@ -83,6 +88,18 @@ impl GroundItem {
             pickup_delay,
             other: new_item_tags(),
         }
+    }
+
+    /// Takes `damage` from its health. Returns whether anything is left of it.
+    pub fn hurt(&mut self, damage: f32) -> bool {
+        let health = match self.other.get(HEALTH) {
+            Some(Tag::Short(health)) => *health,
+            _ => ITEM_HEALTH,
+        };
+        // Health is a whole number, and what is left of a point is lost.
+        let left = (f32::from(health) - damage) as i16;
+        self.other.insert(HEALTH.to_owned(), Tag::Short(left));
+        left > 0
     }
 
     /// The entity as it stands in a file.
