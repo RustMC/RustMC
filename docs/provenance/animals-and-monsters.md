@@ -68,6 +68,33 @@ and `reports/packets.json`:
   2-entry weighted block particle list (`69` `poof` scale `0.5` speed `1.0` w `1`,
   `72` `smoke` scale `1.0` speed `1.0` w `1`), and trailing `0x01`.
 
+## Skeletons shooting (23 December 2026)
+
+Ten skeletons, each with a bow, shot at ten players with 1,000 health and no armor on
+the official Java 26.3 server: 80 arrows on Easy, 130 on Normal and 115 on Hard.
+
+| | Easy | Normal | Hard |
+| --- | --- | --- | --- |
+| Bow up (entity data index 8, byte `01`) to the shot | 20 ticks | 20 ticks | 20 ticks |
+| Shot to bow up again | 40 ticks | 40 ticks | 20 ticks |
+| Speed in blocks per tick | 1.32 to 1.84 | 1.44 to 1.75 | 1.55 to 1.65 |
+| Standard deviation from the aim, as a part of 1.6 | 0.072 | 0.041 | 0.014 |
+| Largest | 0.165 | 0.100 | 0.031 |
+| Damage | 2.5, 3, 3.5 | 3, 4, 5 | 4.5, 6, 7.5 |
+
+- The arrow starts 0.1 below the eyes of the skeleton. The aim is a third of the way up
+  the player, and 0.2 blocks higher for each block of distance.
+- The numbers fit a speed of 1.6 with the difference of two random numbers, times
+  0.0172275 and times 10, 6 or 2, added on each axis, and a damage of the speed times
+  2 (0.11 more for each step of difficulty, and up to 0.574 more or less by chance),
+  rounded up. After that, Easy halves it and adds 1, and Hard adds half.
+- From 15 blocks the bow goes up, from 16.5 it does not.
+- A target that goes behind a wall or glass while the bow is up is not shot, but the bow
+  stays up, and the arrow flies when the target is seen again. If the target is in
+  Creative or far away, the bow goes down.
+
+RustMC does not do how skeletons walk around their target yet.
+
 ## Monsters going away (22 December 2026)
 
 Zombies, skeletons, creepers, spiders and husks were summoned at set distances

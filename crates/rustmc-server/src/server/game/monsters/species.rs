@@ -221,6 +221,9 @@ pub(in crate::server::game) struct Monster {
     pub fire_damage_ticks: u32,
     pub swelling: bool,
     pub swell_changed: bool,
+    /// How long the bow has been drawn, if it is up.
+    pub bow_ticks: Option<u32>,
+    pub bow_changed: bool,
     pub fuse_ticks: u32,
     pub provoked_ticks: u32,
     /// Ticks since a player was near or hurt it.
@@ -269,6 +272,8 @@ impl Monster {
             fire_damage_ticks: 0,
             swelling: false,
             swell_changed: false,
+            bow_ticks: None,
+            bow_changed: false,
             fuse_ticks: 0,
             provoked_ticks: 0,
             left_alone_ticks: 0,

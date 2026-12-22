@@ -7,7 +7,7 @@
 //! Why: Survival gameplay needs genuine nighttime danger and combat loops with
 //! distinct mob behaviors, armor/shield counterplay, and loot rewards.
 //! Done: `MonsterKind`, `MonsterTypeIds`, `Monster`; zombie melee chase +
-//! sunlight burn; skeleton bow equipment + arrow shooting + strafing/retreat +
+//! sunlight burn; skeleton bow equipment + shooting (`archer`) + retreat +
 //! sunlight burn; spider daylight neutrality + provocation + vertical wall
 //! climbing; creeper silent approach + 30-tick swell/cancel fuse + `EXPLODE`
 //! (`36`) packet (what it does: `explosion`); natural night spawning
@@ -25,6 +25,7 @@
 //! and `entity.*` sound IDs measured live on Official Java 26.3
 //! (`docs/PROVENANCE.md`); minecraft.wiki `Zombie`, `Skeleton`, `Spider`, `Creeper`.
 
+mod archer;
 mod despawn;
 mod packets;
 mod persist;
@@ -38,6 +39,7 @@ use packets::{
     ExplodeIds, explode_packet, monster_metadata_packet, monster_movement_packets,
     monster_spawn_packets, remove_entity,
 };
+use projectiles::Shot;
 pub(super) use projectiles::{ARROW_ENTITY_TYPE, Arrow};
 pub use species::MonsterKind;
 pub(super) use species::{Monster, MonsterTypeIds};
@@ -139,6 +141,8 @@ impl Game {
             fire_damage_ticks: 0,
             swelling: false,
             swell_changed: false,
+            bow_ticks: None,
+            bow_changed: false,
             fuse_ticks: 0,
             provoked_ticks: 0,
             left_alone_ticks: 0,
@@ -288,7 +292,7 @@ impl Game {
         let ids: Vec<i32> = self.monsters.keys().copied().collect();
         let mut to_remove = Vec::new();
         let mut melee_hits: Vec<(ConnectionId, f32, i32, [f64; 3], &'static str)> = Vec::new();
-        let mut shots: Vec<(i32, [f64; 3], [f64; 3], f32)> = Vec::new();
+        let mut shots: Vec<Shot> = Vec::new();
         let mut explosions: Vec<(i32, [f64; 3])> = Vec::new();
         let mut sounds: Vec<([f64; 3], &'static str, f32)> = Vec::new();
 
@@ -395,24 +399,7 @@ impl Game {
                         } else if dist < 4.5 {
                             desired_vel = [-dx / horiz * speed * 0.7, -dz / horiz * speed * 0.7];
                         }
-                        if dist <= 15.0 && mob.attack_cooldown == 0 {
-                            mob.attack_cooldown = match difficulty {
-                                Difficulty::Hard => 25,
-                                Difficulty::Normal => 35,
-                                _ => 40,
-                            };
-                            let arrow_dmg = match difficulty {
-                                Difficulty::Hard => 4.0,
-                                Difficulty::Normal => 3.0,
-                                _ => 2.0,
-                            };
-                            shots.push((
-                                eid,
-                                [mob.position[0], mob.position[1] + 1.5, mob.position[2]],
-                                [target_pos[0], target_pos[1] + 1.0, target_pos[2]],
-                                arrow_dmg,
-                            ));
-                        }
+                        shots.extend(self.aim_bow(&mut mob, tid, dist));
                     }
                     MonsterKind::Creeper => {
                         let speed = mob.kind.move_speed();
@@ -440,6 +427,7 @@ impl Game {
                     }
                 }
             } else {
+                mob.lower_bow();
                 // Cancel swelling if target vanished.
                 if mob.swelling {
                     mob.swelling = false;
@@ -488,8 +476,8 @@ impl Game {
             let _ =
                 self.damage_player_from_entity(tid, dmg, attacker_eid, pos, None, Cause::Mob(name));
         }
-        for (shooter_eid, from, target, dmg) in shots {
-            self.spawn_arrow(shooter_eid, "Skeleton", from, target, dmg);
+        for shot in shots {
+            self.spawn_arrow("Skeleton", shot);
         }
         for (eid, pos) in explosions {
             self.remove_monster_for_viewers(eid);
@@ -762,6 +750,7 @@ impl Game {
             mob.meta_dirty = false;
             mob.fire_changed = false;
             mob.swell_changed = false;
+            mob.bow_changed = false;
 
             for viewer in self.players.values_mut() {
                 let visible = viewer.view.has_sent(chunk);

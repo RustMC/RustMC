@@ -245,11 +245,8 @@ fn zombie_skeleton_creeper_peaceful_and_pvp_combat_work_end_to_end() {
 
     // 2. Summon Skeleton 7 blocks away -> spawns with bow `SET_EQUIPMENT` & shoots an Arrow!
     send_command(&mut hunter, &format!("summon skeleton 7.5 {base_y} 0.5"));
-    let pkts = collect_until(&mut hunter, Duration::from_millis(1_100), |seen| {
-        !added_entities(seen, SKELETON_TYPE).is_empty()
-            && seen
-                .iter()
-                .any(|p| p.id == play::clientbound::SET_EQUIPMENT)
+    let pkts = collect_until(&mut hunter, Duration::from_secs(10), |seen| {
+        !added_entities(seen, ARROW_TYPE).is_empty()
     });
     let skel_eid = pkts
         .iter()
@@ -271,7 +268,22 @@ fn zombie_skeleton_creeper_peaceful_and_pvp_combat_work_end_to_end() {
                 && parse_add_entity(&p.body).1 == ARROW_TYPE),
         "skeleton must shoot minecraft:arrow projectile"
     );
-    let _ = skel_eid;
+    // The bow goes up before the arrow flies.
+    let is_drawn = |p: &Packet| {
+        if p.id != play::clientbound::SET_ENTITY_DATA {
+            return false;
+        }
+        let (entity, n) = read_varint(&p.body).unwrap().unwrap();
+        entity as i32 == skel_eid && p.body[n..].starts_with(&[8, 0, 1])
+    };
+    let drawn = pkts.iter().position(is_drawn).expect("bow drawn");
+    let shot = pkts
+        .iter()
+        .position(|p| {
+            p.id == play::clientbound::ADD_ENTITY && parse_add_entity(&p.body).1 == ARROW_TYPE
+        })
+        .expect("arrow");
+    assert!(drawn < shot);
 
     // 3. Summon Creeper 1.8 blocks away -> swells (`10 01 01`), primes, explodes with 82-byte `EXPLODE` (36)!
     send_command(&mut hunter, "gamemode creative Hunter"); // stay alive for explosion check
