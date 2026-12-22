@@ -360,6 +360,10 @@ impl Game {
             if let Some(hand) = super::appearance::Hand::from_protocol(action.hand) {
                 self.broadcast_use_swing(id, hand);
             }
+            if let Some(&(pos, _)) = edits.as_deref().and_then(<[_]>::first) {
+                // Does nothing unless it is a sign.
+                self.open_sign_editor(id, pos, true);
+            }
         }
         if placed
             && let Some(player) = self.players.get_mut(&id)
@@ -506,6 +510,7 @@ impl Game {
                     .send(Outgoing::Shared(std::sync::Arc::clone(&update)));
             }
         }
+        self.sign_block_changed((x, y, z), current, state);
         self.on_block_changed((x, y, z), previous, state);
         true
     }

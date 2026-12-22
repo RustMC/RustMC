@@ -4,14 +4,16 @@
 //! a small part of generating it. States are numbered through one lookup
 //! table per thread instead of being sorted or hashed, single-state sections
 //! and rows are recognised first, and nothing is allocated per section.
-//! Done: three heightmaps, section counts, block and biome containers, sky
-//! and block light with masks.
-//! TODO: block entities (the list is empty), which the client shows as missing
-//! chest and spawner models.
+//! Done: three heightmaps, section counts, block and biome containers, block
+//! entities with the text of signs, sky and block light with masks.
+//! TODO: what other block entities show, such as the food on a campfire, the
+//! creature in a spawner or the pattern of a banner; they are listed without
+//! data (#200).
 //! Sources: the field layout of RustMC's `crate::chunk_adapter`, which a 26.3
 //! client accepts; minecraft.wiki `Java Edition protocol/Chunk format`
 //! (fetched 2026-12-16) for the section counts: the fluid count includes
-//! waterlogged blocks.
+//! waterlogged blocks; a chunk of the official 26.3 server for the block
+//! entities (docs/provenance/chunk-engine.md).
 
 mod palette;
 
@@ -21,15 +23,22 @@ mod tests;
 use palette::Numbering;
 
 use super::blocks::{AIR, BlockTable, State};
-use super::chunk::{BIOME_CELLS, COLUMNS, SECTION_CELLS, SECTIONS};
+use super::chunk::{BIOME_CELLS, COLUMNS, MIN_Y, SECTION_CELLS, SECTIONS};
 use super::light::{ChunkLight, LAYER_BYTES, LIGHT_LAYERS, Layer, MAX_LEVEL};
 use crate::chunk_adapter::{
     BIOME_PALETTE_MAX_BITS, BIOME_PALETTE_MIN_BITS, BLOCK_PALETTE_MAX_BITS, BLOCK_PALETTE_MIN_BITS,
     HEIGHTMAP_BITS, HeightmapKind as WireHeightmap, ceillog2,
 };
 use crate::java_wire::put_varint;
+use crate::storage::nbt::write_network;
+use crate::storage::signs::Signs;
 use crate::vanilla::feature::HeightmapKind;
 
+/// Blocks along a side of a chunk and of a section.
+const CHUNK_SIDE: i32 = 16;
+const SECTION_SIDE: i32 = 16;
+/// The end tag, in the place of a block entity's data.
+const NO_DATA: u8 = 0;
 /// Biome cells of one section.
 const SECTION_BIOMES: usize = BIOME_CELLS / SECTIONS;
 /// The heightmaps a client expects, in packet order.
@@ -55,6 +64,9 @@ pub struct EncodeScratch {
     state_bits: usize,
     biome_bits: usize,
     sections: Vec<u8>,
+    /// The entries of the block entity list and how many there are.
+    entities: Vec<u8>,
+    entity_count: u32,
     tops: [[u16; COLUMNS]; HEIGHTMAPS.len()],
 }
 
@@ -68,6 +80,8 @@ impl EncodeScratch {
             state_bits: ceillog2(blocks.len() as u32),
             biome_bits: ceillog2(biome_count as u32),
             sections: Vec::with_capacity(TYPICAL_SECTION_BYTES),
+            entities: Vec::new(),
+            entity_count: 0,
             tops: [[0; COLUMNS]; HEIGHTMAPS.len()],
         }
     }
@@ -76,7 +90,8 @@ impl EncodeScratch {
 /// Appends the packet body of the chunk at chunk coordinates `x`, `z`.
 ///
 /// `cells` are all blocks in [`super::chunk::cell`] order and `biomes` the
-/// network ids in [`super::chunk::biome_cell`] order.
+/// network ids in [`super::chunk::biome_cell`] order. `signs` is what is
+/// written on the signs among them.
 #[allow(clippy::too_many_arguments)]
 pub fn encode(
     blocks: &BlockTable,
@@ -84,6 +99,7 @@ pub fn encode(
     z: i32,
     cells: &[State],
     biomes: &[u16],
+    signs: &Signs,
     light: &ChunkLight,
     scratch: &mut EncodeScratch,
     out: &mut Vec<u8>,
@@ -100,16 +116,25 @@ pub fn encode(
     }
 
     scratch.sections.clear();
+    scratch.entities.clear();
+    scratch.entity_count = 0;
     let sections = cells.as_chunks::<SECTION_CELLS>().0;
     let biomes = biomes.as_chunks::<SECTION_BIOMES>().0;
-    for (cells, biomes) in sections.iter().zip(biomes) {
-        section(blocks, cells, biomes, scratch);
+    for (index, (cells, biomes)) in sections.iter().zip(biomes).enumerate() {
+        if section(blocks, cells, biomes, scratch) {
+            let first = (
+                x * CHUNK_SIDE,
+                index as i32 * SECTION_SIDE + MIN_Y,
+                z * CHUNK_SIDE,
+            );
+            block_entities(blocks, cells, first, signs, scratch);
+        }
     }
     put_varint(scratch.sections.len() as u32, out);
     out.extend_from_slice(&scratch.sections);
 
-    let block_entities = 0;
-    put_varint(block_entities, out);
+    put_varint(scratch.entity_count, out);
+    out.extend_from_slice(&scratch.entities);
     put_light(light, out);
 }
 
@@ -143,16 +168,19 @@ fn heightmaps(blocks: &BlockTable, cells: &[State], tops: &mut [[u16; COLUMNS]; 
     }
 }
 
+/// Appends one section; `true` if one of its blocks has a block entity.
 fn section(
     blocks: &BlockTable,
     cells: &[State; SECTION_CELLS],
     biomes: &[u16; SECTION_BIOMES],
     scratch: &mut EncodeScratch,
-) {
+) -> bool {
     let out = &mut scratch.sections;
     let (mut non_air, mut fluid) = (SECTION_CELLS, 0);
+    let mut has_entities = false;
     scratch.states.number(cells);
     for (number, state) in scratch.states.palette().iter().enumerate() {
+        has_entities |= blocks.block_entity(*state).is_some();
         let (air, wet) = (blocks.is_air(*state), blocks.has_fluid(*state));
         if air || wet {
             let count = scratch.states.count(number);
@@ -171,6 +199,35 @@ fn section(
     scratch
         .biomes
         .put_container(biomes, paletted, scratch.biome_bits, out);
+    has_entities
+}
+
+/// Appends the block entities of one section, whose first block is `first`: the
+/// place in the chunk, the type and what it shows, or nothing.
+fn block_entities(
+    blocks: &BlockTable,
+    cells: &[State; SECTION_CELLS],
+    first: (i32, i32, i32),
+    signs: &Signs,
+    scratch: &mut EncodeScratch,
+) {
+    let out = &mut scratch.entities;
+    for (cell, state) in cells.iter().enumerate() {
+        let Some(kind) = blocks.block_entity(*state) else {
+            continue;
+        };
+        let cell = cell as i32;
+        let (x, z) = (cell % CHUNK_SIDE, cell / CHUNK_SIDE % CHUNK_SIDE);
+        let y = first.1 + cell / (CHUNK_SIDE * CHUNK_SIDE);
+        out.push((x << 4 | z) as u8);
+        out.extend_from_slice(&(y as i16).to_be_bytes());
+        put_varint(kind, out);
+        match signs.get(&(first.0 + x, y, first.2 + z)) {
+            Some(sign) => write_network(&sign.client_tag(), out),
+            None => out.push(NO_DATA),
+        }
+        scratch.entity_count += 1;
+    }
 }
 
 /// The light part: which layers are sent and which are dark, for sky and

@@ -150,3 +150,43 @@ stage packets) and probing drops by hand vs. with a Netherite tool:
     matched** (1,257 deterministic + 7 random-chance pools); 1 known
     difference (`minecraft:dragon_egg`, which teleports on Survival left-click
     on official 26.3 instead of being dug).
+
+## Signs (22 December 2026)
+
+Measured on the official 26.3 server with one or two test clients that sent
+packets by hand; the server's answers, `/data get block` and the saved chunk
+files were read.
+
+- **Packets.** Open Sign Editor is the position and whether it is the front.
+  Update Sign is the position, the four lines and then the side. The side in front
+  of the lines, as older protocol pages have it, is refused.
+- **Lines.** Up to 384 characters each, counted as Java does; 385 disconnect the
+  player. `§` with a code (`0`-`9`, `a`-`f`, `k`-`o`, `r`) is taken out; `§` alone
+  or with another letter stays, as do line breaks and control characters.
+- **Placing** opens the editor for the front, for the player who placed it.
+- **Using** a sign opens it on the side the player stands at, whatever they hold,
+  also when they sneak with an empty hand. Front and back are divided by the plane
+  of the sign: through the middle of the block for standing and hanging signs, 1/16
+  from the wall for signs on a wall.
+- **One writer.** While someone writes, the editor does not open for others. The
+  first text ends it. It also ends when the writer dies or is more than 4 blocks
+  beyond their reach (8.92 blocks from the eyes accepted and 9.22 refused in
+  Creative), also if they come back, and when the sign is replaced. Text that
+  comes after that is ignored. The side that counts is the one in the packet.
+- **Dyes, glow ink, ink sacs** change the side the player stands at if it has text
+  and would look different, and one is used up; else the editor opens. Honeycomb
+  waxes a sign, also a blank one. A waxed sign only makes a sound. All sounds and
+  the wax particles go to everyone near, the player included.
+- **Sneaking with an item** skips the sign, so a block can be placed against it.
+  In Adventure and Spectator nothing happens.
+- **Hanging signs.** With a hanging sign in the hand, using one that hangs from
+  the ceiling from below, or one on a wall anywhere but on its two faces, places
+  another one.
+- **Files.** `minecraft:sign` and `minecraft:hanging_sign` have `front_text`,
+  `back_text` (each `messages`, `color`, `has_glowing_text`), `is_waxed`,
+  `components` and `keepPacked`. If one of the lines is formatted, the plain ones
+  stand in a compound under an empty name.
+
+A world with signs went from the official server to RustMC, was written on, had
+its server ended with `kill -9`, and went back: the official server read every
+text, color, glow and wax as RustMC had shown them.

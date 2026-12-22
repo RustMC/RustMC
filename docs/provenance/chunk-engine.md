@@ -48,3 +48,19 @@ compared with the table captured in session 6: same order, same biomes, and ever
 parameter equal after multiplying by 10,000 and rounding. The server now reads the
 report, so operators need no captured table; the captured format is still read when
 present.
+
+## Block entities in the chunk packet (22 December 2026)
+
+No official report says which blocks have a block entity. One of each of the
+1,286 blocks was placed with `/setblock ... strict` on the official 26.3 server,
+and the chunk packet of a player who joined afterwards was read:
+
+- 190 blocks are listed, with 47 types. The table in
+  `worldgen/blocks/entities.rs` gives the same answer for all 1,286 blocks.
+- An entry is the place in the chunk (`x << 4 | z`, one byte), y (two bytes), the
+  type number from the official registry report, and what the client needs to
+  show as network NBT. Most types, such as chests, heads and bells, have none, and
+  a single zero byte stands there.
+- Signs carry `front_text`, `back_text` and `is_waxed`. RustMC lists the types
+  that carry something else (banners, beacons, campfires, shelves, spawners and a
+  few technical blocks) without data for now.

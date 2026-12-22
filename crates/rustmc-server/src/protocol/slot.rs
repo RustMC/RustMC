@@ -126,7 +126,7 @@ use crate::item::{
 };
 use crate::java_wire::{self, MAX_NBT_STRING_BYTES, NBT_TAG_STRING, WireError, put_varint};
 use crate::protocol::ids::{DynamicRegistryIds, ProtocolIds};
-use crate::world::block_entity::{BlockEntityError, NbtTag, read_anonymous_network_nbt};
+use crate::storage::nbt::{NetworkNbtError, Tag, parse_network};
 use crate::world::enchantment::MAX_ENCHANTMENT_LEVEL;
 
 /// RustMC policy bound on component additions or removals in a single network `Slot`.

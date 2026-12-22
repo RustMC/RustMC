@@ -17,6 +17,7 @@ mod hunger;
 mod inventory;
 mod monsters;
 mod placement;
+mod signs;
 mod ticks;
 mod use_block;
 mod xp;

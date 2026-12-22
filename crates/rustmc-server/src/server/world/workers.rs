@@ -25,6 +25,7 @@ use super::store::ReadyChunk;
 use crate::chunk_adapter::{RegistryTables, encode_chunk_body};
 use crate::java_packets::play::clientbound::LEVEL_CHUNK_WITH_LIGHT;
 use crate::net::framing::Packet;
+use crate::protocol::ids::ProtocolIds;
 use crate::server::connection::Event;
 use crate::server::log;
 use crate::storage::entities::is_item;
@@ -132,6 +133,7 @@ impl ChunkWorkers {
         data: &Path,
         seed: i64,
         source: Arc<ColumnSource>,
+        ids: &ProtocolIds,
         results: SyncSender<Event>,
     ) -> Result<Self, String> {
         let tables = Arc::clone(&source.tables);
@@ -146,6 +148,7 @@ impl ChunkWorkers {
                     .and_then(|id| u16::try_from(id).ok())
             },
             biome_count: tables.biome_count() as usize,
+            block_entity_id: &|name| ids.block_entity_type_id(name),
         };
         let files = Arc::clone(&source);
         let lookup = move |x, z| match files.files.load_column(x, z, &files.tables) {
@@ -164,6 +167,7 @@ impl ChunkWorkers {
             let finished = &made.finished;
             let mut column = Column::from_cells(made.x, made.z, &finished.cells, &finished.biomes);
             column.set_ticks(finished.block_ticks.clone(), finished.fluid_ticks.clone());
+            column.set_signs(finished.signs.clone());
             let ready = ReadyChunk {
                 column,
                 packet: Some(Arc::new(Packet {
@@ -242,6 +246,7 @@ fn saved(column: &Column) -> Saved {
             .collect(),
         block_ticks: column.block_ticks().to_vec(),
         fluid_ticks: column.fluid_ticks().to_vec(),
+        signs: column.signs().clone(),
     }
 }
 

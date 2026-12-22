@@ -7,6 +7,7 @@ use std::sync::mpsc::{Receiver, sync_channel};
 use std::time::Duration;
 
 use super::*;
+use crate::protocol::ids::ProtocolIds;
 use crate::server::connection::Event;
 use crate::server::world::flat::Flat;
 use crate::server::world::workers::ColumnSource;
@@ -42,7 +43,9 @@ fn an_edit_at_the_edge_lights_the_next_chunk_and_outlives_unloading() {
     });
     let (results, inbox) = sync_channel(64);
     let data = variable("RUSTMC_VANILLA_DATA");
-    let workers = ChunkWorkers::spawn_vanilla(4, &data, 2026, source, results).expect("engine");
+    let ids = ProtocolIds::load(&data).expect("ids");
+    let workers =
+        ChunkWorkers::spawn_vanilla(4, &data, 2026, source, &ids, results).expect("engine");
     let lamp = workers
         .vanilla_blocks()
         .and_then(|blocks| blocks.default_state("minecraft:glowstone"))

@@ -39,6 +39,7 @@ const REGISTRY_ATTRIBUTE: &str = "minecraft:attribute";
 const REGISTRY_SOUND_EVENT: &str = "minecraft:sound_event";
 const REGISTRY_MENU: &str = "minecraft:menu";
 const REGISTRY_BLOCK: &str = "minecraft:block";
+const REGISTRY_BLOCK_ENTITY_TYPE: &str = "minecraft:block_entity_type";
 /// Registries whose ids the recipe book sends.
 pub const RECIPE_DISPLAY: &str = "minecraft:recipe_display";
 pub const SLOT_DISPLAY: &str = "minecraft:slot_display";
@@ -230,6 +231,7 @@ pub struct ProtocolIds {
     sound_events: RegistryLookup,
     menus: RegistryLookup,
     blocks: RegistryLookup,
+    block_entity_types: RegistryLookup,
     /// The registries the recipe book needs, by name.
     recipe_book: Vec<(&'static str, RegistryLookup)>,
     particle_types: RegistryLookup,
@@ -311,6 +313,10 @@ impl ProtocolIds {
             Some(value) => RegistryLookup::parse(file, REGISTRY_BLOCK, Some(value))?,
             None => RegistryLookup::default(),
         };
+        let block_entity_types = match root_obj.get(REGISTRY_BLOCK_ENTITY_TYPE) {
+            Some(value) => RegistryLookup::parse(file, REGISTRY_BLOCK_ENTITY_TYPE, Some(value))?,
+            None => RegistryLookup::default(),
+        };
 
         let mut recipe_book = Vec::new();
         for registry in RECIPE_BOOK_REGISTRIES {
@@ -337,6 +343,7 @@ impl ProtocolIds {
             sound_events,
             menus,
             blocks,
+            block_entity_types,
             particle_types,
         })
     }
@@ -384,6 +391,12 @@ impl ProtocolIds {
             .iter()
             .find(|(known, _)| *known == registry)
             .and_then(|(_, lookup)| lookup.id(name))
+    }
+
+    /// Returns the `minecraft:block_entity_type` protocol ID for `name`.
+    #[must_use]
+    pub fn block_entity_type_id(&self, name: &str) -> Option<u32> {
+        self.block_entity_types.id(name)
     }
 
     /// Returns the `minecraft:block` protocol ID for `name`.

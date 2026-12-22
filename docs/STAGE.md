@@ -43,7 +43,7 @@ next version" are in the development branch but in no release yet.
 - [ ] Fences, walls, panes and stair corners that connect
 - [x] Chests, barrels, the crafting table and furnaces, saved in official chunks
 - [x] Water and lava flowing, sand and gravel falling (in the next version)
-- [ ] Writing on signs: they can be placed, but stay empty
+- [x] Writing on signs, with dyes, glow ink and wax (in the next version)
 - [ ] Redstone, crops and growing trees
 
 ## Survival

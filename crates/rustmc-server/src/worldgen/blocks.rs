@@ -5,12 +5,14 @@
 //! array read, not a name comparison.
 //! Done: names, properties, defaults and property changes from the official
 //! `reports/blocks.json`; heightmap, fluid, replaceability and light classes;
-//! tag membership as bit sets.
+//! tag membership as bit sets; block entity types.
 //! TODO: exact collision shapes, which no official report contains; `opaque` is
 //! derived from the motion tag and a list of non-full blocks.
 //!
 //! Sources: the official 26.3 block report and block tags; minecraft.wiki
 //! `Light` (emission and opacity), `Heightmap`, `Opacity`.
+
+mod entities;
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -47,6 +49,8 @@ pub struct Block {
     /// Property name, its values in state order and the id step between two
     /// neighbouring values.
     properties: Vec<(String, Vec<String>, u16)>,
+    /// The network number of its block entity type, if it has one.
+    entity: Option<u32>,
 }
 
 /// A set of block states, such as the members of a tag.
@@ -92,6 +96,27 @@ impl BlockTable {
     pub fn load(report: &Path, tags: BlockTags) -> Result<Self, WorldgenError> {
         Self::from_report(&read_json(report)?, tags)
             .map_err(|error| WorldgenError::Invalid(format!("{}: {error}", report.display())))
+    }
+
+    /// Gives the blocks that have a block entity the network number of its
+    /// type.
+    pub fn number_block_entities(
+        &mut self,
+        id: impl Fn(&str) -> Option<u32>,
+    ) -> Result<(), String> {
+        for block in &mut self.blocks {
+            if let Some(kind) = entities::block_entity_type(&block.name) {
+                let kind = format!("minecraft:{kind}");
+                let id = id(&kind).ok_or_else(|| format!("no block entity type {kind}"))?;
+                block.entity = Some(id);
+            }
+        }
+        Ok(())
+    }
+
+    /// The network number of the block entity type of a state's block.
+    pub fn block_entity(&self, state: State) -> Option<u32> {
+        self.block(state).entity
     }
 
     /// Builds the table from a parsed block report.
@@ -181,6 +206,7 @@ impl BlockTable {
             default,
             first,
             properties,
+            entity: None,
         });
         self.by_name.insert(name.to_owned(), index);
         for offset in 0..states.len() {

@@ -107,6 +107,7 @@ pub mod play {
         pub const RECIPE_BOOK_SEEN_RECIPE: u32 = 48;
         pub const SET_CARRIED_ITEM: u32 = 54;
         pub const SET_CREATIVE_MODE_SLOT: u32 = 57;
+        pub const SIGN_UPDATE: u32 = 62;
         pub const SPECTATOR_ACTION: u32 = 63;
         pub const USE_ITEM_ON: u32 = 66;
         pub const USE_ITEM: u32 = 67;
@@ -115,6 +116,7 @@ pub mod play {
         pub const ADD_ENTITY: u32 = 1;
         pub const BLOCK_CHANGED_ACK: u32 = 4;
         pub const BLOCK_DESTRUCTION: u32 = 5;
+        pub const BLOCK_ENTITY_DATA: u32 = 6;
         pub const BLOCK_EVENT: u32 = 7;
         pub const BLOCK_UPDATE: u32 = 8;
         pub const CHANGE_DIFFICULTY: u32 = 10;
@@ -138,6 +140,7 @@ pub mod play {
         pub const LEVEL_EVENT: u32 = 47;
         pub const LOGIN: u32 = 50;
         pub const OPEN_SCREEN: u32 = 60;
+        pub const OPEN_SIGN_EDITOR: u32 = 61;
         pub const PLACE_GHOST_RECIPE: u32 = 64;
         pub const PLAYER_ABILITIES: u32 = 65;
         pub const PLAYER_COMBAT_KILL: u32 = 69;

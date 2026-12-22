@@ -19,6 +19,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use super::nbt::{Tag, compound};
+use super::signs::{SignKind, read_signs};
 use crate::chunk_adapter::{
     OVERWORLD_MIN_Y, RegistryTables, SECTION_BIOME_CELLS, SECTION_CELLS, SECTION_HEIGHT, SECTIONS,
     ceillog2,
@@ -386,6 +387,22 @@ pub fn decode(tag: &Tag, tables: &RegistryTables) -> Result<Column, ChunkError> 
     let block_ticks = decode_ticks(tag, "block_ticks")?;
     let fluid_ticks = decode_ticks(tag, "fluid_ticks")?;
     column.set_ticks(block_ticks, fluid_ticks);
+    // An entry that does not belong to a sign block there is a leftover.
+    let mut signs = read_signs(tag);
+    signs.retain(|&(sign_x, y, sign_z), sign| {
+        if (sign_x.div_euclid(16), sign_z.div_euclid(16)) != (x, z) {
+            return false;
+        }
+        let state = column.get(
+            sign_x.rem_euclid(16) as usize,
+            y,
+            sign_z.rem_euclid(16) as usize,
+        );
+        let name = state.and_then(|state| tables.state_name(state));
+        let base = name.map(|name| name.split('[').next().unwrap_or(name));
+        base.and_then(SignKind::of_block) == Some(sign.kind)
+    });
+    column.set_signs(signs);
     Ok(column)
 }
 

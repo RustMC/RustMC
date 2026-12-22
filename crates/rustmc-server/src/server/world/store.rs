@@ -15,7 +15,9 @@ use super::workers::{ChunkWorkers, encode};
 use crate::chunk_adapter::RegistryTables;
 use crate::java_packets::play::clientbound::LEVEL_CHUNK_WITH_LIGHT;
 use crate::net::framing::Packet;
+use crate::server::world::view::chunk_of_block;
 use crate::storage::nbt::Tag;
+use crate::storage::signs::Sign;
 use crate::worldgen::BlockTable;
 use crate::worldgen::chunk::CELLS;
 use crate::worldgen::encode::{EncodeScratch, encode as encode_lit};
@@ -115,6 +117,7 @@ impl Relight {
             z,
             &column.cells(),
             &biomes,
+            column.signs(),
             &light,
             &mut self.packets,
             &mut body,
@@ -302,6 +305,21 @@ impl ChunkStore {
             y,
             z.rem_euclid(16) as usize,
         )
+    }
+
+    /// Replaces or removes what is written on the sign at `pos`, for the next
+    /// save and for players who get the chunk later.
+    pub fn set_sign(&mut self, pos: (i32, i32, i32), sign: Option<Sign>) {
+        if let Some(stored) = self.columns.get_mut(&chunk_of_block(pos)) {
+            stored.column.set_sign(pos, sign);
+            stored.packet = None;
+        }
+        self.mark_dirty(pos.0, pos.2);
+    }
+
+    /// What is written on the sign at `pos`, if anything ever was.
+    pub fn sign(&self, pos: (i32, i32, i32)) -> Option<&Sign> {
+        self.column(chunk_of_block(pos))?.signs().get(&pos)
     }
 
     /// Marks the column containing `(x, z)` dirty so container content changes

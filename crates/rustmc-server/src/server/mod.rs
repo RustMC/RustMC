@@ -253,7 +253,7 @@ pub fn run(
     let workers = ChunkWorkers::spawn(config.generation_workers, Arc::clone(&source), results)
         .map_err(ServerError::Bind)?;
     #[cfg(not(test))]
-    let workers = spawn_vanilla_workers(&config, level.seed, &source, results)?;
+    let workers = spawn_vanilla_workers(&config, level.seed, &source, &ids, results)?;
     let listener = TcpListener::bind(config.address)
         .map_err(|error| ServerError::Listen(config.address, error))?;
     let address = listener
@@ -317,6 +317,7 @@ fn spawn_vanilla_workers(
     config: &ServerConfig,
     seed: i64,
     source: &Arc<ColumnSource>,
+    ids: &ProtocolIds,
     results: std::sync::mpsc::SyncSender<connection::Event>,
 ) -> Result<ChunkWorkers, ServerError> {
     ChunkWorkers::spawn_vanilla(
@@ -324,6 +325,7 @@ fn spawn_vanilla_workers(
         &config.worldgen_data,
         seed,
         Arc::clone(source),
+        ids,
         results,
     )
     .map_err(ServerError::Worldgen)
