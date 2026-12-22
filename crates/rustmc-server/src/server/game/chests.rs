@@ -445,10 +445,15 @@ impl Game {
     /// from `previous` to `state`.
     pub(super) fn chest_block_changed(&mut self, pos: BlockPos, previous: u32, state: u32) {
         let name = |state| self.source.tables.state_name(state);
-        let beside = name(previous)
-            .zip(name(state))
-            .and_then(|(old, new)| self.chest_halves().beside_changed(pos, old, new));
-        if let Some((beside, state)) = beside {
+        let (Some(old), Some(new)) = (name(previous), name(state)) else {
+            return;
+        };
+        // Most changes are of other blocks, such as flowing water.
+        let is_chest = |name| is_chest_block(split_state(name).0, &self.block_tags);
+        if !is_chest(old) && !is_chest(new) {
+            return;
+        }
+        if let Some((beside, state)) = self.chest_halves().beside_changed(pos, old, new) {
             self.set_block(beside, state);
         }
     }
