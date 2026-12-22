@@ -4,7 +4,8 @@
 //! rather than a fixed block enum. Sections that hold a single state (open
 //! air, solid rock) keep one value instead of 4,096.
 //! Done: reads, writes with section promotion, conversion to the chunk
-//! adapter's column for encoding; the text of its signs.
+//! adapter's column for encoding; the text of its signs and
+//! what its saved block entities show.
 //! TODO: palette compression of mixed sections in memory (a full section costs
 //! 8 KiB).
 
@@ -13,6 +14,7 @@ use crate::chunk_adapter::{
     SECTION_HEIGHT, SECTIONS, VanillaChunk,
 };
 
+use crate::storage::shown::Shown;
 use crate::storage::signs::{Sign, Signs};
 
 /// Highest buildable Y (exclusive) in the overworld.
@@ -56,6 +58,7 @@ pub struct Column {
     block_ticks: Vec<SavedTick>,
     fluid_ticks: Vec<SavedTick>,
     signs: Signs,
+    shown: Shown,
 }
 
 fn cell(x: usize, local_y: usize, z: usize) -> usize {
@@ -73,6 +76,7 @@ impl Column {
             block_ticks: Vec::new(),
             fluid_ticks: Vec::new(),
             signs: Signs::new(),
+            shown: Shown::default(),
         }
     }
 
@@ -252,6 +256,21 @@ impl Column {
             Some(sign) => self.signs.insert(pos, sign),
             None => self.signs.remove(&pos),
         };
+    }
+
+    /// The block entities of the saved column that show data.
+    pub fn shown(&self) -> &Shown {
+        &self.shown
+    }
+
+    /// Replaces them.
+    pub fn set_shown(&mut self, shown: Shown) {
+        self.shown = shown;
+    }
+
+    /// Forgets the one at `pos`, where another block now stands.
+    pub fn forget_shown(&mut self, pos: (i32, i32, i32)) {
+        self.shown.forget(pos);
     }
 
     /// The full column in the chunk adapter's layout, for encoding.

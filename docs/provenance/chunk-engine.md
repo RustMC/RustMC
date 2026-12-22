@@ -61,6 +61,27 @@ and the chunk packet of a player who joined afterwards was read:
   type number from the official registry report, and what the client needs to
   show as network NBT. Most types, such as chests, heads and bells, have none, and
   a single zero byte stands there.
-- Signs carry `front_text`, `back_text` and `is_waxed`. RustMC lists the types
-  that carry something else (banners, beacons, campfires, shelves, spawners and a
-  few technical blocks) without data for now.
+- Signs carry `front_text`, `back_text` and `is_waxed`.
+- What else a client is sent, recorded on 22 December 2026 by giving each kind
+  data with `/setblock` (food was put on the campfire by hand) and reading the
+  chunk and `Block Entity Data` packets:
+
+  | Type | Tags sent |
+  | --- | --- |
+  | `banner` | `CustomName`, `patterns`, `components` |
+  | `beacon` | `CustomName`, `Levels`, `primary_effect`, `secondary_effect` |
+  | `brushable_block` | `item` |
+  | `campfire` | `Items` |
+  | `conduit` | `Target` |
+  | `decorated_pot` | `item`, `sherds` |
+  | `end_gateway` | `Age`, `ExactTeleport`, `exit_portal` |
+  | `mob_spawner` | its own tags without `SpawnPotentials` and `CustomName` |
+  | `shelf` | `Items`, `align_items_to_bottom` |
+  | `skull` | `custom_name`, `note_block_sound`, `profile` |
+  | `trial_spawner` | `spawn_data` |
+  | `vault` | `shared_data` |
+  | structure, jigsaw and test blocks | all their own tags |
+  | chests and other containers, and the rest | none |
+
+  RustMC sends these from the saved chunk. For 15 blocks built on the official
+  server, both servers sent a client the same data.

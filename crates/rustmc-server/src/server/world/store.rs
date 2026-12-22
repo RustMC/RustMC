@@ -120,6 +120,7 @@ impl Relight {
             &column.cells(),
             &biomes,
             column.signs(),
+            column.shown(),
             &light,
             &mut self.packets,
             &mut body,
@@ -283,6 +284,13 @@ impl ChunkStore {
             state,
         )?;
         if previous != state {
+            let name = |state| {
+                let key = self.tables.state_name(state)?;
+                Some(key.split('[').next().unwrap_or(key))
+            };
+            if name(previous) != name(state) {
+                stored.column.forget_shown((x, y, z));
+            }
             stored.packet = None;
             stored.edited = true;
             if stored.damaged {

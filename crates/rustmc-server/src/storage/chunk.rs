@@ -19,6 +19,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use super::nbt::{Tag, compound};
+use super::shown::Shown;
 use super::signs::{SignKind, read_signs};
 use crate::chunk_adapter::{
     OVERWORLD_MIN_Y, RegistryTables, SECTION_BIOME_CELLS, SECTION_CELLS, SECTION_HEIGHT, SECTIONS,
@@ -403,6 +404,20 @@ pub fn decode(tag: &Tag, tables: &RegistryTables) -> Result<Column, ChunkError> 
         base.and_then(SignKind::of_block) == Some(sign.kind)
     });
     column.set_signs(signs);
+    let entities = tag.get("block_entities").and_then(Tag::as_list);
+    let shown = Shown::read(entities.unwrap_or_default(), |(at_x, y, at_z)| {
+        if (at_x.div_euclid(16), at_z.div_euclid(16)) != (x, z) {
+            return None;
+        }
+        let state = column.get(
+            at_x.rem_euclid(16) as usize,
+            y,
+            at_z.rem_euclid(16) as usize,
+        )?;
+        let key = tables.state_name(state)?;
+        Some(key.split('[').next().unwrap_or(key))
+    });
+    column.set_shown(shown);
     Ok(column)
 }
 

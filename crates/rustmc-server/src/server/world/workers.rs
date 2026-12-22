@@ -165,6 +165,7 @@ impl ChunkWorkers {
             let mut column = Column::from_cells(made.x, made.z, &finished.cells, &finished.biomes);
             column.set_ticks(finished.block_ticks.clone(), finished.fluid_ticks.clone());
             column.set_signs(finished.signs.clone());
+            column.set_shown(finished.shown.clone());
             let ready = ReadyChunk {
                 column,
                 packet: Some(Arc::new(Packet {
@@ -248,6 +249,7 @@ fn saved(column: &Column, block_entities: Vec<Tag>) -> Saved {
         block_ticks: column.block_ticks().to_vec(),
         fluid_ticks: column.fluid_ticks().to_vec(),
         signs: column.signs().clone(),
+        shown: column.shown().clone(),
         block_entities: block_entities.into(),
     }
 }

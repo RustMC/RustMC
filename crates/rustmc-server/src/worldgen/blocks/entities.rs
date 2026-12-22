@@ -68,7 +68,7 @@ const FAMILIES: [(&str, &str); 10] = [
 
 /// The block entity type of the block `name`, without `minecraft:` in front;
 /// none for most blocks.
-pub(super) fn block_entity_type(name: &str) -> Option<&'static str> {
+pub(crate) fn block_entity_type(name: &str) -> Option<&'static str> {
     let name = name.strip_prefix("minecraft:")?;
     if let Some(same) = SAME_NAME.into_iter().find(|same| *same == name) {
         return Some(same);
