@@ -101,11 +101,25 @@ pub enum Command {
         reason: Option<String>,
     },
     Pardon(String),
-    BanList,
+    /// An address, or a player who is on.
+    BanIp {
+        target: String,
+        reason: Option<String>,
+    },
+    PardonIp(String),
+    BanList(BanKind),
     Whitelist(WhitelistAction),
     Op(String),
     Deop(String),
     Stop,
+}
+
+/// Which bans `banlist` shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BanKind {
+    All,
+    Players,
+    Addresses,
 }
 
 impl Command {
@@ -125,7 +139,9 @@ impl Command {
             Self::Kick { .. } => "kick",
             Self::Ban { .. } => "ban",
             Self::Pardon(_) => "pardon",
-            Self::BanList => "banlist",
+            Self::BanIp { .. } => "ban-ip",
+            Self::PardonIp(_) => "pardon-ip",
+            Self::BanList(_) => "banlist",
             Self::Whitelist(_) => "whitelist",
             Self::Op(_) => "op",
             Self::Deop(_) => "deop",
@@ -136,7 +152,7 @@ impl Command {
 
 /// Every command name with its required permission level and usage, in the
 /// order `help` lists them. Levels follow the vanilla command pages.
-pub const COMMANDS: [(&str, u8, &str); 18] = [
+pub const COMMANDS: [(&str, u8, &str); 20] = [
     ("help", 0, "/help"),
     ("version", 0, "/version"),
     ("list", 0, "/list"),
@@ -158,7 +174,9 @@ pub const COMMANDS: [(&str, u8, &str); 18] = [
     ("kick", 3, "/kick <target> [<reason>]"),
     ("ban", 3, "/ban <player> [<reason>]"),
     ("pardon", 3, "/pardon <player>"),
-    ("banlist", 3, "/banlist [players]"),
+    ("ban-ip", 3, "/ban-ip <address|player> [<reason>]"),
+    ("pardon-ip", 3, "/pardon-ip <address>"),
+    ("banlist", 3, "/banlist [ips|players]"),
     (
         "whitelist",
         3,
@@ -185,6 +203,17 @@ pub fn required_level(name: &str) -> Option<u8> {
         .iter()
         .find(|(command, _, _)| *command == name)
         .map(|(_, level, _)| *level)
+}
+
+/// The argument of a command that clients sign, with its name in the command
+/// tree and its text exactly as typed.
+pub fn message_argument(line: &str) -> Option<(&'static str, &str)> {
+    let (name, rest) = line.split_once(' ')?;
+    match listed_name(name) {
+        "say" => Some(("message", rest)),
+        "kick" | "ban" | "ban-ip" => rest.split_once(' ').map(|(_, reason)| ("reason", reason)),
+        _ => None,
+    }
 }
 
 /// Parses a command line, with or without its leading `/`.
@@ -269,7 +298,14 @@ pub fn parse(input: &str) -> Result<Command, String> {
             reason: (!reason.is_empty()).then(|| reason.join(" ")),
         },
         ("pardon", [player]) => Command::Pardon(player_name(player)?),
-        ("banlist", []) | ("banlist", ["players"]) => Command::BanList,
+        ("ban-ip", [target, reason @ ..]) => Command::BanIp {
+            target: (*target).to_owned(),
+            reason: (!reason.is_empty()).then(|| reason.join(" ")),
+        },
+        ("pardon-ip", [address]) => Command::PardonIp((*address).to_owned()),
+        ("banlist", []) => Command::BanList(BanKind::All),
+        ("banlist", ["players"]) => Command::BanList(BanKind::Players),
+        ("banlist", ["ips"]) => Command::BanList(BanKind::Addresses),
         ("whitelist", ["on"]) => Command::Whitelist(WhitelistAction::On),
         ("whitelist", ["off"]) => Command::Whitelist(WhitelistAction::Off),
         ("whitelist", ["list"]) => Command::Whitelist(WhitelistAction::List),

@@ -21,7 +21,7 @@ Version 0.3.0 for Minecraft Java 26.3. Last updated 22 December 2026.
 - [x] Shows up in the server list
 - [x] Join with the normal client, in offline mode
 - [ ] Join with a checked Minecraft account: built, but not tried with a real one
-- [x] Whitelist and player bans (bans by IP address are missing)
+- [x] Whitelist, and bans of players and IP addresses
 - [ ] Bedrock Edition
 
 ## World
@@ -51,7 +51,8 @@ Version 0.3.0 for Minecraft Java 26.3. Last updated 22 December 2026.
 
 - [x] A start on land in new worlds, players spread around it, and compasses that point at it
 - [x] Health, fall damage, death and respawning
-- [x] Lava, fire, drowning, suffocation, magma blocks, cactus and campfires
+- [x] Lava, fire, drowning, suffocation, powder snow, magma blocks, cactus and campfires
+- [x] Water, hay, slime, beds, ladders and webs that soften or end a fall
 - [x] Mined blocks drop items, and you pick them up
 - [x] The whole inventory, armor slots, off hand and throwing items
 - [x] Faster and slower tools that wear out
@@ -75,7 +76,7 @@ Version 0.3.0 for Minecraft Java 26.3. Last updated 22 December 2026.
 - [x] Worlds and players saved in Minecraft's own formats
 - [x] Operators and permission levels
 - [x] One command to start, with `server.properties`
-- [ ] Pterodactyl: the egg is written, but not tried in a panel yet
+- [x] Pterodactyl: the egg installs and runs in the panel's own containers (not clicked through in a whole panel yet)
 - [ ] Plugins
 
 Known problems are in the [issues](https://github.com/RustMC/RustMC/issues).

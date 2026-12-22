@@ -286,8 +286,10 @@ fn zombie_skeleton_creeper_peaceful_and_pvp_combat_work_end_to_end() {
     assert!(drawn < shot);
 
     // 3. Summon Creeper 1.8 blocks away -> swells (`10 01 01`), primes, explodes with 82-byte `EXPLODE` (36)!
-    send_command(&mut hunter, "gamemode creative Hunter"); // stay alive for explosion check
-    send_command(&mut hunter, "gamemode survival Hunter");
+    // The skeleton goes first: on a slow runner its arrows killed the player
+    // before the creeper was done, and creepers leave the dead alone.
+    send_command(&mut hunter, "difficulty peaceful");
+    send_command(&mut hunter, "difficulty normal");
     send_command(&mut hunter, &format!("summon creeper 2.0 {base_y} 0.5"));
     // The fuse is 30 ticks; a slow runner takes longer, so read until the
     // explosion arrives, within 10 s.

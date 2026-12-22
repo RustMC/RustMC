@@ -3,15 +3,15 @@
 //! Why: the client shows these with the sender's name to click and hover, and
 //! lets a player hide them or block the sender. Text from the server itself
 //! has none of that.
-//! Done: messages without a signature.
-//! TODO: signed messages, with the ones the receiver has seen before; text
-//! that the server changed or filtered.
+//! Done: messages with and without a signature.
+//! TODO: text that the server changed or filtered.
 //!
 //! Sources: minecraft.wiki `Java Edition protocol/Packets` (Player Chat
 //! Message, Disguised Chat Message) and packets of the official 26.3 server
 //! (docs/provenance/chat.md).
 
 use super::component::{TAG_COMPOUND, TAG_END, TAG_STRING, put_nbt_named, put_nbt_string};
+use super::signing::{Signature, SignatureMemory};
 use super::{ProtocolError, put_varint};
 use crate::java_wire::put_string;
 
@@ -78,7 +78,17 @@ fn put_chat_type(kind: u32, from: ChatName<'_>, out: &mut Vec<u8>) -> Result<(),
     Ok(())
 }
 
-/// A message a player typed, without a signature.
+/// The signature of a message and what it covers besides the text.
+#[derive(Debug, Clone)]
+pub struct Signed {
+    pub signature: Signature,
+    /// Its place among the sender's messages.
+    pub index: i32,
+    /// The messages the sender had seen, oldest first.
+    pub seen: Vec<Signature>,
+}
+
+/// A message a player typed.
 #[derive(Debug, Clone, Copy)]
 pub struct PlayerChat<'a> {
     pub name: &'a str,
@@ -89,20 +99,42 @@ pub struct PlayerChat<'a> {
     pub salt: i64,
     /// Id of the chat type.
     pub kind: u32,
+    pub signed: Option<&'a Signed>,
 }
 
 impl PlayerChat<'_> {
-    /// The body of Player Chat Message as the `index`-th one of a receiver.
-    pub fn body(&self, index: u32) -> Result<Vec<u8>, ProtocolError> {
+    /// The body of Player Chat Message as the `index`-th one of a receiver who
+    /// remembers `memory`.
+    pub fn body(&self, index: u32, memory: &SignatureMemory) -> Result<Vec<u8>, ProtocolError> {
         let mut out = Vec::new();
         put_varint(index, &mut out);
         out.extend_from_slice(self.uuid);
-        put_varint(0, &mut out); // its place among the sender's signed messages
-        out.push(0); // no signature
+        match self.signed {
+            Some(signed) => {
+                put_varint(signed.index.cast_unsigned(), &mut out);
+                out.push(1);
+                out.extend_from_slice(&signed.signature[..]);
+            }
+            None => {
+                put_varint(0, &mut out);
+                out.push(0);
+            }
+        }
         put_string(self.text, &mut out);
         out.extend_from_slice(&self.timestamp.to_be_bytes());
         out.extend_from_slice(&self.salt.to_be_bytes());
-        put_varint(0, &mut out); // no messages seen before
+        let seen = self.signed.map_or(&[][..], |signed| &signed.seen);
+        put_varint(seen.len() as u32, &mut out);
+        for signature in seen {
+            // 0 means that the signature follows, since they do not have it.
+            match memory.number_of(signature) {
+                Some(number) => put_varint(number as u32 + 1, &mut out),
+                None => {
+                    out.push(0);
+                    out.extend_from_slice(&signature[..]);
+                }
+            }
+        }
         out.push(0); // the text is as the sender wrote it
         put_varint(NOT_FILTERED, &mut out);
         let from = ChatName::Player {
@@ -114,11 +146,11 @@ impl PlayerChat<'_> {
     }
 }
 
-/// The body of System Chat Message that tells a player who wrote something why
-/// nobody got it: their own chat is off.
-pub fn chat_is_off() -> Result<Vec<u8>, ProtocolError> {
+/// The body of System Chat Message that tells a player why nobody got what they
+/// wrote; `reason` is a key the client translates.
+pub fn chat_refused(reason: &str) -> Result<Vec<u8>, ProtocolError> {
     let mut out = vec![TAG_COMPOUND];
-    for (key, value) in [("color", "red"), ("translate", "chat.disabled.options")] {
+    for (key, value) in [("color", "red"), ("translate", reason)] {
         put_nbt_named(TAG_STRING, key, &mut out)?;
         put_nbt_string(value, &mut out)?;
     }
@@ -157,8 +189,9 @@ mod tests {
             timestamp: 0x01a2_9edb_f0b1,
             salt: 0,
             kind: 0,
+            signed: None,
         }
-        .body(1)
+        .body(1, &SignatureMemory::default())
         .expect("body");
         assert_eq!(
             hex(&body),

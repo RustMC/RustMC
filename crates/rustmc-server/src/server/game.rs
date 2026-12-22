@@ -78,10 +78,12 @@ use crate::discovery_java::keepalive::KeepAliveTracker;
 use crate::java_packets::play::{clientbound, serverbound};
 use crate::java_wire::{put_nbt_text, put_nbt_translate, read_f32_be};
 use crate::loot::LootTables;
+use crate::net::chat_keys::ServiceKeys;
 use crate::net::crypto::random_bytes;
 use crate::net::framing::Packet;
 use crate::net::identity::{GameProfile, uuid_text};
 use crate::net::login::{ChatMode, JoinRequest};
+use crate::protocol::chat::SignatureMemory;
 use crate::protocol::ids::{DynamicRegistryIds, ProtocolIds};
 use crate::protocol::movement::AcceptTeleportation;
 use crate::recipes::Recipes;
@@ -129,6 +131,10 @@ struct Player {
     next_teleport_id: u32,
     /// Player Chat Messages sent to them so far.
     chat_index: u32,
+    /// Their key and chain of messages, once their client sent one.
+    chat_session: Option<chat::ChatSession>,
+    seen_messages: chat::SeenMessages,
+    signature_memory: SignatureMemory,
     position: [f64; 3],
     yaw: f32,
     pitch: f32,
@@ -147,6 +153,8 @@ struct Player {
     pose: u8,
     /// Entity data as last sent to this player and their viewers.
     synced: appearance::PlayerEntityData,
+    /// The walking speed the client was last told.
+    walking_speed: harm::WalkingSpeed,
     /// Last broadcast visible equipment `[main, off, feet, legs, chest, head]`.
     last_equipment: [Option<crate::item::ItemStack>; appearance::EQUIPMENT_SLOTS],
     /// Sprinting now, as reported via `Player Command` (cleared at food <= 6).
@@ -170,6 +178,8 @@ struct Player {
     view: View,
     entity_id: i32,
     on_ground: bool,
+    /// How much they moved lately.
+    pace: movement::pace::Pace,
     /// Moved since other players were last told.
     moved: bool,
     /// Entity ids of the other players spawned on this client.
@@ -206,8 +216,12 @@ pub struct Game {
     ops: Ops,
     access: SharedAccess,
     profiles: Profiles,
+    /// What players' chat keys are checked with, once the service answered.
+    chat_keys: Option<ServiceKeys>,
     items: ItemTable,
     block_tags: crate::vanilla::feature::BlockTags,
+    /// What blocks stop players with, as far as it was needed.
+    wall_shapes: movement::WallShapes,
     /// Set by `/stop`; the loop then shuts the server down.
     stop_requested: bool,
     tick_stats: stats::TickStats,
@@ -309,8 +323,10 @@ impl Game {
             ops: rules.ops,
             access: rules.access,
             profiles: rules.profiles,
+            chat_keys: None,
             items: rules.items,
             block_tags: rules.block_tags,
+            wall_shapes: movement::WallShapes::default(),
             stop_requested: false,
             tick_stats: stats::TickStats::default(),
             recent_ticks: about::RecentTicks::default(),
@@ -434,6 +450,7 @@ impl Game {
             Event::Packet { id, packet } => self.packet(id, packet),
             Event::Console(line) => self.run_command(chat::Sender::Console, &line),
             Event::ProfileLookedUp(answer) => self.profile_looked_up(*answer),
+            Event::ChatKeys(keys) => self.chat_keys = Some(*keys),
             Event::Left { id, reason } => {
                 if let Some(player) = self.take_leaving_player(id) {
                     log::event(
@@ -449,7 +466,10 @@ impl Game {
         let profile = join.profile;
         // Checked again here: a ban or whitelist change can land while the
         // player is still configuring, after the check at login.
-        if let Some(refusal) = self.access.read(|access| access.check(&profile)) {
+        if let Some(refusal) = self
+            .access
+            .read(|access| access.check(&profile, handle.peer.ip()))
+        {
             log::event("player_refused", &[("name", &profile.name)]);
             disconnect_refused(&handle, &refusal);
             return;
@@ -498,6 +518,7 @@ impl Game {
             max_players: self.config.max_players as u32,
             sea_level: self.store.sea_level(),
             online_mode: self.config.online_mode,
+            secure_chat: self.needs_chat_key(),
             day_time: self.day_time,
             world_age: self.tick,
             compass: self.compass_target(),
@@ -537,6 +558,9 @@ impl Game {
                 awaiting_teleport: Some(teleport_id),
                 next_teleport_id: teleport_id,
                 chat_index: 0,
+                chat_session: None,
+                seen_messages: chat::SeenMessages::default(),
+                signature_memory: SignatureMemory::default(),
                 position,
                 yaw: data.yaw,
                 pitch: data.pitch,
@@ -548,6 +572,7 @@ impl Game {
                 main_hand: join.settings.main_hand,
                 pose: appearance::POSE_STANDING,
                 synced: appearance::PlayerEntityData::DEFAULTS,
+                walking_speed: harm::WalkingSpeed::default(),
                 last_equipment: appearance::visible_equipment(&data.inventory),
                 sprinting: false,
                 health: health::Health::restored(&data, position[1]),
@@ -566,6 +591,7 @@ impl Game {
                 view: View::new(chunk_of(position[0], position[2]), view_distance),
                 entity_id,
                 on_ground: false,
+                pace: movement::pace::Pace::default(),
                 moved: false,
                 seen: HashSet::new(),
                 chat_spam: chat::SpamCount::default(),
@@ -616,6 +642,8 @@ impl Game {
             serverbound::INTERACT => Some(self.interact_entity(id, body)),
             serverbound::ATTACK => Some(self.attack_entity(id, body)),
             serverbound::CHAT => Some(self.chat(id, body)),
+            serverbound::CHAT_ACK => Some(self.chat_seen(id, body)),
+            serverbound::CHAT_SESSION_UPDATE => Some(self.chat_session(id, body)),
             serverbound::CLIENT_COMMAND => Some(self.client_command(id, body)),
             serverbound::CHAT_COMMAND | serverbound::CHAT_COMMAND_SIGNED => {
                 Some(self.chat_command(id, packet.id, body))
@@ -646,11 +674,16 @@ impl Game {
                 Ok(confirmed) => {
                     if player.awaiting_teleport == u32::try_from(confirmed.teleport_id).ok() {
                         player.awaiting_teleport = None;
+                        player.pace.restart(player.position);
                     }
                     Ok(())
                 }
                 Err(_) => Err(reason::BAD_PACKET),
             },
+            serverbound::CLIENT_TICK_END => {
+                player.pace.client_tick();
+                Ok(())
+            }
             serverbound::PLAYER_ABILITIES => match body {
                 [flags] => {
                     let allowed = player.game_mode.ability_flags() & ability::ALLOW_FLYING != 0;
@@ -715,6 +748,7 @@ impl Game {
         for (id, text) in dropped {
             self.remove_player(id, text);
         }
+        self.tick_pace();
         // Changes go to those who already see a player before new viewers
         // get the player whole.
         self.sync_entity_data();

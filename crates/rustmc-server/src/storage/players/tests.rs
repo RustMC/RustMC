@@ -98,6 +98,7 @@ fn a_player_comes_back_as_they_left() {
         .expect("slot");
     player.air = -7;
     player.fire = 140;
+    player.frozen = 75;
     files.save_player(&UUID, &player).expect("save");
     let back = files
         .load_player(&UUID, sizes)
@@ -108,6 +109,16 @@ fn a_player_comes_back_as_they_left() {
     player.inventory = back.inventory.clone();
     player.other = back.other.clone();
     assert_eq!(back, player);
+
+    // Thawed: the tag goes away, as in the official server's files.
+    assert_eq!(back.other.get("TicksFrozen"), Some(&Tag::Int(75)));
+    player.frozen = 0;
+    files.save_player(&UUID, &player).expect("save");
+    let warm = files
+        .load_player(&UUID, sizes)
+        .expect("load")
+        .expect("saved");
+    assert_eq!((warm.frozen, warm.other.get("TicksFrozen")), (0, None));
 }
 
 #[test]

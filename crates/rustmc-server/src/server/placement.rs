@@ -33,7 +33,7 @@
 
 mod chest;
 mod connect;
-mod double;
+pub(super) mod double;
 mod single;
 pub mod support;
 pub mod surfaces;

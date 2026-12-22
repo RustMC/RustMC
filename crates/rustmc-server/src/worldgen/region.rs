@@ -103,7 +103,7 @@ impl<'a> Region<'a> {
         let index = cell(lx, (y - MIN_Y) as usize, lz);
         match &self.changed[slot * SECTIONS + index / SECTION_CELLS] {
             Some(section) => section[index % SECTION_CELLS],
-            None => self.chunks[slot].blocks[index],
+            None => self.chunks[slot].at(index),
         }
     }
 
@@ -179,7 +179,10 @@ impl<'a> Region<'a> {
         self.changed[slot * SECTIONS + section].get_or_insert_with(|| {
             let mut copy = Box::new([AIR; SECTION_CELLS]);
             let start = section * SECTION_CELLS;
-            copy.copy_from_slice(&base.blocks[start..start + SECTION_CELLS]);
+            // Sections of nothing but sky at the top are not kept.
+            if let Some(cells) = base.blocks.get(start..start + SECTION_CELLS) {
+                copy.copy_from_slice(cells);
+            }
             copy
         })
     }
@@ -235,7 +238,7 @@ impl<'a> Region<'a> {
                 for map in 2..LIVE.len() {
                     let mut top = i32::from(chunk.surface[at]);
                     while top > MIN_Y {
-                        let state = chunk.blocks[(top - 1 - MIN_Y) as usize * COLUMNS + at];
+                        let state = chunk.at((top - 1 - MIN_Y) as usize * COLUMNS + at);
                         if blocks.in_heightmap(state, LIVE[map]) {
                             break;
                         }
@@ -305,21 +308,26 @@ impl<'a> Region<'a> {
 
     /// The recorded writes, ending the decoration.
     pub fn finish(self) -> Decoration {
-        Decoration {
-            writes: self.writes,
+        let mut writes = self.writes;
+        for list in &mut writes {
+            list.shrink_to_fit();
         }
+        Decoration { writes }
     }
 }
 
 /// Lays the writes of the nine decorations around a chunk over its terrain.
 /// `around` holds them by the decorated chunk's offset from this one, indexed
-/// `(dz + 1) * 3 + (dx + 1)`.
+/// `(dz + 1) * 3 + (dx + 1)`. The blocks replace what `cells` held.
 pub fn merge(
     blocks: &BlockTable,
     terrain: &TerrainChunk,
     around: [&Decoration; REGION_CHUNKS],
-) -> Vec<State> {
-    let mut cells = terrain.blocks.clone();
+    cells: &mut Vec<State>,
+) {
+    cells.clear();
+    cells.extend_from_slice(&terrain.blocks);
+    cells.resize(COLUMNS * HEIGHT, AIR);
     // The chunk's own decoration first: later writes only fill what it left.
     for &(index, state) in &around[4].writes[4] {
         cells[index as usize] = state;
@@ -331,7 +339,7 @@ pub fn merge(
         // This chunk seen from the neighbour is the opposite slot.
         for &(index, state) in &decoration.writes[REGION_CHUNKS - 1 - slot] {
             let current = &mut cells[index as usize];
-            let untouched = *current == terrain.blocks[index as usize];
+            let untouched = *current == terrain.at(index as usize);
             let wins = blocks.is_log(state) && !blocks.is_log(*current);
             let fills = blocks.is_air(*current) && !blocks.is_air(state);
             if untouched || wins || fills {
@@ -340,7 +348,6 @@ pub fn merge(
         }
     }
     debug_assert_eq!(cells.len(), COLUMNS * HEIGHT);
-    cells
 }
 
 #[cfg(test)]

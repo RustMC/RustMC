@@ -6,6 +6,7 @@
 //! TODO: see `docs/STAGE.md` for what the game still misses.
 
 pub mod access;
+pub mod chat_keys;
 pub mod config;
 pub mod connection;
 pub mod console;
@@ -60,6 +61,8 @@ pub enum ServerError {
     BlockTags(std::path::PathBuf),
     /// The operator list could not be read.
     Ops(String),
+    /// A ban list could not be read.
+    Access(access::AccessError),
     /// The encryption key for online mode could not be made.
     Key(crate::net::crypto::CryptoError),
     /// The game port could not be opened, usually because another program
@@ -72,6 +75,10 @@ pub enum ServerError {
 impl fmt::Display for ServerError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Access(error) => write!(
+                f,
+                "ban list: {error}. Repair the file, or move it away to start without these bans"
+            ),
             Self::Ops(error) => write!(f, "operator list: {error}"),
             Self::BlockTags(root) => write!(
                 f,
@@ -205,13 +212,17 @@ pub fn run(
     }
     let ops =
         ops::Ops::load(&config.ops_file).map_err(|error| ServerError::Ops(error.to_string()))?;
-    let access = access::SharedAccess::new(access::AccessControl::load(
-        &config.whitelist_file,
-        &config.banned_players_file,
-        config.whitelist,
-        config.enforce_whitelist,
-        ops.uuids(),
-    ));
+    let access = access::SharedAccess::new(
+        access::AccessControl::load(
+            &config.whitelist_file,
+            &config.banned_players_file,
+            &config.banned_ips_file,
+            config.whitelist,
+            config.enforce_whitelist,
+            ops.uuids(),
+        )
+        .map_err(ServerError::Access)?,
+    );
     let tags_root = config.loot_data.parent().unwrap_or(&config.worldgen_data);
     let block_tags = match crate::vanilla::feature::BlockTags::load(tags_root) {
         Ok(tags) if !tags.is_empty() => tags,
@@ -248,8 +259,10 @@ pub fn run(
     });
     let (events, queue) = sync_channel(config.max_players * EVENTS_PER_PLAYER);
     let results = events.clone();
-    let profiles =
-        profiles::Profiles::spawn(verifier, events.clone()).map_err(ServerError::Bind)?;
+    let profiles = profiles::Profiles::spawn(Arc::clone(&verifier), events.clone())
+        .map_err(ServerError::Bind)?;
+    let _key_fetcher =
+        chat_keys::KeyFetcher::spawn(verifier, events.clone()).map_err(ServerError::Bind)?;
     // Loaded before the port opens: nobody can connect to a server that then
     // fails to start, and an error leaves no thread behind that listens.
     #[cfg(test)]

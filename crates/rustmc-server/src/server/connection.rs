@@ -17,6 +17,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::config::ServerConfig;
+use crate::net::chat_keys::ServiceKeys;
 use crate::net::crypto::SHARED_SECRET_BYTES;
 use crate::net::framing::{FrameDecoder, FrameEncoder, Packet};
 use crate::net::login::{Action, JoinRequest, Login, LoginContext};
@@ -124,6 +125,8 @@ pub enum Event {
     Console(String),
     /// Mojang answered who a player name belongs to.
     ProfileLookedUp(Box<super::profiles::Answer>),
+    /// The account service named the keys that signed chat rests on.
+    ChatKeys(Box<ServiceKeys>),
 }
 
 /// Starts the reader and writer threads for an accepted socket. `guard` is
@@ -225,7 +228,7 @@ fn read_loop(
     events: &SyncSender<Event>,
 ) -> Result<(), String> {
     let mut decoder = FrameDecoder::new(config.max_packet_bytes);
-    let mut login = Some(Login::new(context));
+    let mut login = Some(Login::new(context, handle.peer.ip()));
     let deadline = Instant::now() + Duration::from_millis(config.login_timeout_ms);
     let mut rate = RateLimit::new(config.read_bytes_per_second);
     let mut buffer = [0u8; READ_CHUNK];

@@ -43,6 +43,7 @@ save and quit.
 | `difficulty` | `easy` | `peaceful`, `easy`, `normal` or `hard` |
 | `white-list` | `false` | Only players on the [whitelist](COMMANDS.md), and operators, may join |
 | `enforce-whitelist` | `false` | Turning the whitelist on also disconnects players who are not on it |
+| `enforce-secure-profile` | `true` | With `online-mode`, only players whose game signs their messages can chat; the normal game does |
 | `chat-spam-threshold-seconds` | `10` | Players who send about this many messages at once are disconnected, except operators; `0` is no limit |
 | `command-spam-threshold-seconds` | `10` | The same for commands |
 | `view-distance` | `10` | In chunks, 2 to 32 |
@@ -57,6 +58,11 @@ Other settings in the file are left alone, but do nothing yet.
 Download `egg-rustmc.json` from the release and import it in the admin area
 under *Nests*. Then make a server with it as with any other Minecraft server:
 the panel asks for the EULA, sets the port and knows when the server is up.
+The first start downloads the official data and needs the internet. To update,
+stop the server and use *Reinstall Server*: the world and the settings stay.
+
+The egg that came with version 0.3.0 no longer installs. Take the
+[current one](https://github.com/RustMC/RustMC/blob/dev/26.3/pterodactyl/egg-rustmc.json).
 
 ## Good to know
 

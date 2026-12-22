@@ -17,6 +17,7 @@
 //! from the official 26.3 packet report via `java_packets`.
 
 use std::fmt;
+use std::net::IpAddr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -50,7 +51,7 @@ const UUID_BYTES: usize = 16;
 /// Policy check run once the player's identity is known (bans, whitelist).
 /// Returns a JSON text component for `login_disconnect` when login is refused.
 pub trait AccessCheck: Send + Sync {
-    fn check_login(&self, profile: &GameProfile) -> Option<String>;
+    fn check_login(&self, profile: &GameProfile, address: IpAddr) -> Option<String>;
 }
 
 /// Settings and shared services every login on this server uses.
@@ -240,13 +241,16 @@ impl State {
 /// The login state machine of one connection.
 pub struct Login {
     context: Arc<LoginContext>,
+    /// Where the client connects from, for address bans.
+    address: IpAddr,
     state: State,
 }
 
 impl Login {
-    pub fn new(context: Arc<LoginContext>) -> Self {
+    pub fn new(context: Arc<LoginContext>, address: IpAddr) -> Self {
         Self {
             context,
+            address,
             state: State::Handshake,
         }
     }
@@ -448,7 +452,7 @@ impl Login {
         profile: GameProfile,
         mut actions: Vec<Action>,
     ) -> Result<(State, Vec<Action>), LoginError> {
-        if let Some(reason_json) = self.context.access.check_login(&profile) {
+        if let Some(reason_json) = self.context.access.check_login(&profile, self.address) {
             actions.extend(disconnect_json(&reason_json));
             return Ok((State::Finished, actions));
         }

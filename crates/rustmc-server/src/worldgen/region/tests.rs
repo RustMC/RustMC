@@ -8,6 +8,7 @@ use serde_json::json;
 
 use super::*;
 use crate::vanilla::feature::BlockTags;
+use crate::worldgen::chunk::without_sky;
 
 const STONE: State = 1;
 const LOG: State = 2;
@@ -106,9 +107,67 @@ fn merging_applies_every_neighbour_and_logs_win() {
     let mut around = [&none; 9];
     around[3] = &west;
     around[4] = &own;
-    let merged = merge(&table, &chunks[4], around);
+    // What an earlier chunk left in the buffer does not matter.
+    let mut merged = vec![LOG; 5];
+    merge(&table, &chunks[4], around, &mut merged);
     assert_eq!(merged[cell(0, 134, 0)], LOG, "a log replaces leaves");
     assert_eq!(merged[cell(1, 134, 0)], LOG, "leaves never replace a log");
     assert_eq!(merged[cell(2, 134, 0)], LEAVES, "free space is filled");
     assert_eq!(merged[cell(2, 100, 0)], STONE);
+}
+
+#[test]
+fn chunks_kept_without_their_sky_are_decorated_the_same() {
+    let (table, full) = (blocks(), square());
+    let short: Vec<TerrainChunk> = full
+        .iter()
+        .cloned()
+        .map(|mut chunk| {
+            chunk.blocks = without_sky(&chunk.blocks);
+            chunk
+        })
+        .collect();
+    assert_eq!(short[4].blocks.len(), 8 * SECTION_CELLS);
+    let [full, short] = [&full, &short].map(|chunks| {
+        let mut region = Region::new(&table, refs(chunks));
+        // In the last section kept, just above it, and at the top of the world.
+        for y in [63, 64, 200, 319] {
+            assert!(region.set(3, y, 3, LOG));
+        }
+        assert_eq!(region.get(4, 319, 3), AIR);
+        assert_eq!(region.height(HeightmapKind::WorldSurface, 3, 3), 320);
+        assert_eq!(region.height(HeightmapKind::MotionBlocking, 4, 3), 64);
+        let own = region.finish();
+        let none = Decoration::default();
+        let mut around = [&none; 9];
+        around[4] = &own;
+        // The same decoration as a neighbour's, for the other way in.
+        let west = Decoration {
+            writes: std::array::from_fn(|slot| {
+                let at = cell(9, HEIGHT - 1, 9) as u32;
+                if slot == 5 {
+                    vec![(at, LEAVES)]
+                } else {
+                    Vec::new()
+                }
+            }),
+        };
+        around[3] = &west;
+        let mut merged = Vec::new();
+        merge(&table, &chunks[4], around, &mut merged);
+        merged
+    });
+    assert!(full == short);
+    assert_eq!(full.len(), COLUMNS * HEIGHT);
+    assert_eq!(full[cell(9, HEIGHT - 1, 9)], LEAVES);
+}
+
+#[test]
+fn only_empty_sections_at_the_top_are_dropped() {
+    assert!(without_sky(&[AIR; 3 * SECTION_CELLS]).is_empty());
+    let mut cells = vec![AIR; 3 * SECTION_CELLS];
+    cells[SECTION_CELLS] = STONE;
+    assert_eq!(without_sky(&cells), cells[..2 * SECTION_CELLS]);
+    cells[3 * SECTION_CELLS - 1] = STONE;
+    assert_eq!(without_sky(&cells), cells);
 }

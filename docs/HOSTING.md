@@ -141,16 +141,22 @@ version than the one that saved it last.
   ones, but has no limit for one address yet. A provider that filters attacks
   helps against the rest.
 
+If you edit a ban list by hand and make a slip, the server does not start and
+names the file, so that nobody on it gets in. Repair it, or move it away to start
+without those bans.
+
 Somebody causes trouble? `kick`, `ban` and the whitelist work at once, also from
-the console. If they found a hole in RustMC, please
+the console. `ban-ip <name>` keeps out everybody who plays from the same address,
+which can be a whole family or school. If they found a hole in RustMC, please
 [tell me privately](../SECURITY.md).
 
 ## What the server stores about players
 
 | Where | What |
 | --- | --- |
-| `world/players/data/<uuid>.dat` | Place, inventory, health, experience and settings of the game |
+| `world/players/data/<uuid>.dat` | Place, inventory, health, experience and game mode |
 | `ops.json`, `whitelist.json`, `banned-players.json` | Name and UUID; for bans also who banned them, when and why |
+| `banned-ips.json` | Banned IP addresses, who banned them, when and why |
 | The log | Name, UUID and IP address at every join, chat messages and commands |
 
 RustMC sends none of this to us. In online mode, Mojang's servers are asked
