@@ -23,3 +23,6 @@ sha1 = "=0.11.0"
 base64 = "=0.23.1"
 getrandom = { version = "=0.4.4", features = ["sys_rng"] }
 ureq = { version = "=3.5.2", default-features = false, features = ["rustls"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+tikv-jemallocator = { version = "=0.8.0", features = ["background_threads"] }
