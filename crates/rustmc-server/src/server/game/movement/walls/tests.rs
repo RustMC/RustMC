@@ -23,18 +23,32 @@ fn tags() -> BlockTags {
     ])
 }
 
-/// Whether a move is undone among `blocks` that stand on a floor at height 0.
+/// Named blocks at some places, on a floor at height 0.
+struct Scene<'a> {
+    cells: HashMap<[i32; 3], &'a str>,
+    tags: BlockTags,
+    looked_at: usize,
+}
+
+impl Blocks for Scene<'_> {
+    fn each_box(&mut self, cell: [i32; 3], take: &mut dyn FnMut(&Cuboid)) {
+        self.looked_at += 1;
+        let floor = (cell[1] < 0).then_some(STONE);
+        if let Some(state) = self.cells.get(&cell).copied().or(floor) {
+            known_shape(state, &self.tags).iter().for_each(take);
+        }
+    }
+}
+
+/// Whether a move is undone among `blocks`.
 fn undone(blocks: &[([i32; 3], &str)], from: [f64; 3], by: [f64; 3], crosses: bool) -> bool {
-    let cells: HashMap<[i32; 3], &str> = blocks.iter().copied().collect();
+    let mut scene = Scene {
+        cells: blocks.iter().copied().collect(),
+        tags: tags(),
+        looked_at: 0,
+    };
     let to = std::array::from_fn(|axis| from[axis] + by[axis]);
-    is_blocked(from, to, TALL, crosses, &tags(), |x, y, z| {
-        let floor = if y < 0 {
-            "minecraft:stone"
-        } else {
-            "minecraft:air"
-        };
-        Some(cells.get(&[x, y, z]).copied().unwrap_or(floor))
-    })
+    is_blocked(from, to, TALL, crosses, &mut scene)
 }
 
 const STONE: &str = "minecraft:stone";
@@ -151,4 +165,25 @@ fn a_block_beside_or_under_a_player_holds_them() {
         is_near_block([0.5; 3], TALL, |_, _, _| None),
         "nothing loaded"
     );
+}
+
+/// A client chooses how far it moves and how often, so the work must not grow
+/// with the space between the two places.
+#[test]
+fn a_long_move_looks_only_along_its_way() {
+    let mut scene = Scene {
+        cells: HashMap::new(),
+        tags: tags(),
+        looked_at: 0,
+    };
+    // The longest move that `pace` lets pass, across all three axes.
+    let far = 500_f64.sqrt() / 3_f64.sqrt();
+    assert!(!is_blocked(
+        [0.5; 3],
+        [0.5 + far; 3],
+        TALL,
+        false,
+        &mut scene
+    ));
+    assert!(scene.looked_at < 400, "{} cells", scene.looked_at);
 }

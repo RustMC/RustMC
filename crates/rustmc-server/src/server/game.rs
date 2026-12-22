@@ -204,6 +204,8 @@ pub struct Game {
     profiles: Profiles,
     items: ItemTable,
     block_tags: crate::vanilla::feature::BlockTags,
+    /// What blocks stop players with, as far as it was needed.
+    wall_shapes: movement::WallShapes,
     /// Set by `/stop`; the loop then shuts the server down.
     stop_requested: bool,
     tick_stats: stats::TickStats,
@@ -307,6 +309,7 @@ impl Game {
             profiles: rules.profiles,
             items: rules.items,
             block_tags: rules.block_tags,
+            wall_shapes: movement::WallShapes::default(),
             stop_requested: false,
             tick_stats: stats::TickStats::default(),
             recent_ticks: about::RecentTicks::default(),

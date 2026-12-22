@@ -31,12 +31,12 @@ pub struct Pace {
 }
 
 impl Pace {
-    /// Starts anew at `position`, after a teleport.
+    /// Starts anew at `position`, after a teleport. Time in the air counts on:
+    /// a client could otherwise ask to be sent back again and again to hover.
     pub fn restart(&mut self, position: [f64; 3]) {
-        *self = Self {
-            origin: position,
-            ..Self::default()
-        };
+        self.origin = position;
+        self.moves = 0;
+        self.moved = false;
     }
 
     /// The client ended one of its ticks.
@@ -137,5 +137,16 @@ mod tests {
         assert_eq!(hovers(-0.05, false, false), None);
         assert_eq!(hovers(0.0, true, false), None);
         assert_eq!(hovers(0.0, false, true), None);
+    }
+
+    #[test]
+    fn being_sent_back_does_not_reset_the_time_in_the_air() {
+        let mut pace = Pace::default();
+        pace.note_height(0.0, false);
+        let kicked = (1..=200).find(|_| {
+            pace.restart([0.0; 3]);
+            pace.server_tick([0.0; 3], false)
+        });
+        assert_eq!(kicked, Some(81));
     }
 }

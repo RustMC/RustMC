@@ -14,10 +14,13 @@
 //! Sources: moves sent to the official 26.3 server
 //! (docs/provenance/movement-checks.md).
 
+use std::collections::HashMap;
+
 use super::super::animals::physics::is_passable_block;
-use super::super::explosion::shapes::cuboids;
+use super::super::explosion::shapes::{Cuboid, cuboids};
 use super::super::falling::split_state;
 use crate::server::placement::double::is_full_block;
+use crate::server::placement::surfaces::is_air;
 use crate::vanilla::feature::BlockTags;
 
 const HALF_WIDTH: f64 = super::super::blocks::PLAYER_WIDTH / 2.0;
@@ -89,95 +92,135 @@ impl Room {
         })
     }
 
-    /// Moves up or down first and then along the longer side, and gives how far
-    /// it got on each axis.
-    fn slide(self, by: [f64; 3], walls: &[Self]) -> [f64; 3] {
+    /// The room this one passes on its way of `by` along `axis`.
+    fn swept(mut self, axis: usize, by: f64) -> Self {
+        if by < 0.0 {
+            self.from[axis] += by;
+        } else {
+            self.to[axis] += by;
+        }
+        self
+    }
+}
+
+/// The boxes blocks stop players with, by block-state id. They cannot change
+/// while the server runs.
+#[derive(Debug, Default)]
+pub struct Shapes(HashMap<u32, Vec<Cuboid>>);
+
+impl Shapes {
+    /// The boxes of block state `id`, whose key is `state`.
+    pub(super) fn of(&mut self, id: u32, state: &str, tags: &BlockTags) -> &[Cuboid] {
+        self.0.entry(id).or_insert_with(|| known_shape(state, tags))
+    }
+}
+
+/// The boxes of a block whose shape is known exactly; none for any other.
+fn known_shape(state: &str, tags: &BlockTags) -> Vec<Cuboid> {
+    let (base, _) = split_state(state);
+    let known = is_full_block(state, tags)
+        || base.ends_with("glass_pane")
+        || KNOWN
+            .iter()
+            .any(|tag| tags.contains(&format!("minecraft:{tag}"), base));
+    if known && !is_passable_block(state) {
+        cuboids(state, tags)
+    } else {
+        Vec::new()
+    }
+}
+
+/// Gives each box of the block in a cell to a function.
+pub(super) trait Blocks {
+    fn each_box(&mut self, cell: [i32; 3], take: &mut dyn FnMut(&Cuboid));
+}
+
+/// A player on the way from one place to another.
+struct Way<'a, B> {
+    start: Room,
+    blocks: &'a mut B,
+}
+
+impl<B: Blocks> Way<'_, B> {
+    /// The boxes that reach into `room`. Who is in a block already, such as sand
+    /// that fell on them, may get out, so those do not count.
+    fn walls_in(&mut self, room: &Room) -> Vec<Room> {
+        let mut walls = Vec::new();
+        let start = self.start;
+        let cells = |axis: usize| (room.from[axis].floor() as i32)..=(room.to[axis].floor() as i32);
+        // Fences and walls reach half a block into the cell above them.
+        for y in (*cells(1).start() - 1)..=*cells(1).end() {
+            for x in cells(0) {
+                for z in cells(2) {
+                    let corner = [x, y, z].map(f64::from);
+                    self.blocks.each_box([x, y, z], &mut |cuboid| {
+                        let (from, to) = cuboid.corners();
+                        let wall = Room {
+                            from: std::array::from_fn(|axis| corner[axis] + from[axis]),
+                            to: std::array::from_fn(|axis| corner[axis] + to[axis]),
+                        };
+                        if !wall.overlaps(&start) {
+                            walls.push(wall);
+                        }
+                    });
+                }
+            }
+        }
+        walls
+    }
+
+    fn reach(&mut self, room: Room, axis: usize, by: f64) -> f64 {
+        if by == 0.0 {
+            return 0.0;
+        }
+        let walls = self.walls_in(&room.swept(axis, by));
+        room.reach(axis, by, &walls)
+    }
+
+    /// Moves `room` up or down first and then along the longer side, and gives
+    /// how far short of `by` it ends, sideways. Only the way itself is searched:
+    /// a client picks the distance, and the whole space between two corners of
+    /// a long move is too much to look through.
+    fn missing(&mut self, mut room: Room, by: [f64; 3]) -> f64 {
         let sides = if by[0].abs() < by[2].abs() {
             [1, 2, 0]
         } else {
             [1, 0, 2]
         };
-        let mut room = self;
         let mut done = [0.0; 3];
         for axis in sides {
-            done[axis] = room.reach(axis, by[axis], walls);
+            done[axis] = self.reach(room, axis, by[axis]);
             room = room.moved(axis, done[axis]);
         }
-        done
+        (by[0] - done[0]).hypot(by[2] - done[2])
     }
 }
 
-/// The boxes of the blocks that reach into the cells between `from` and `to`.
-fn walls_between<'a>(
-    from: [f64; 3],
-    to: [f64; 3],
-    tags: &BlockTags,
-    state_at: impl Fn(i32, i32, i32) -> Option<&'a str>,
-) -> Vec<Room> {
-    let cells =
-        |axis: usize, below: i32| (from[axis].floor() as i32 - below)..=(to[axis].floor() as i32);
-    let mut walls = Vec::new();
-    // Fences and walls reach half a block into the cell above them.
-    for y in cells(1, 1) {
-        for x in cells(0, 0) {
-            for z in cells(2, 0) {
-                let Some(state) = state_at(x, y, z).filter(|state| !is_passable_block(state))
-                else {
-                    continue;
-                };
-                let (base, _) = split_state(state);
-                let known = is_full_block(state, tags)
-                    || base.ends_with("glass_pane")
-                    || KNOWN
-                        .iter()
-                        .any(|tag| tags.contains(&format!("minecraft:{tag}"), base));
-                if known {
-                    let corner = [f64::from(x), f64::from(y), f64::from(z)];
-                    walls.extend(cuboids(state, tags).iter().map(|cuboid| {
-                        let (from, to) = cuboid.corners();
-                        Room {
-                            from: std::array::from_fn(|axis| corner[axis] + from[axis]),
-                            to: std::array::from_fn(|axis| corner[axis] + to[axis]),
-                        }
-                    }));
-                }
-            }
-        }
-    }
-    walls
-}
-
-/// Whether blocks forbid a player of `height` the move from `from` to `to`.
+/// Whether `blocks` forbid a player of `height` the move from `from` to `to`.
 /// `crosses` players may pass through a wall if there is room behind it, as in
 /// Creative.
-pub(super) fn is_blocked<'a>(
+pub(super) fn is_blocked(
     from: [f64; 3],
     to: [f64; 3],
     height: f64,
     crosses: bool,
-    tags: &BlockTags,
-    state_at: impl Fn(i32, i32, i32) -> Option<&'a str>,
+    blocks: &mut impl Blocks,
 ) -> bool {
-    let (start, end) = (Room::of_player(from, height), Room::of_player(to, height));
-    let least = std::array::from_fn(|axis| start.from[axis].min(end.from[axis]));
-    let mut greatest: [f64; 3] = std::array::from_fn(|axis| start.to[axis].max(end.to[axis]));
-    greatest[1] += STEP;
-    let mut walls = walls_between(least, greatest, tags, state_at);
-    // Who is in a block already, such as sand that fell on them, may get out.
-    walls.retain(|wall| !wall.overlaps(&start));
-    if walls.iter().any(|wall| wall.overlaps(&end)) {
+    let start = Room::of_player(from, height);
+    let end = Room::of_player(to, height);
+    let mut way = Way { start, blocks };
+    if way.walls_in(&end).iter().any(|wall| wall.overlaps(&end)) {
         return true;
     }
-    if crosses || walls.is_empty() {
+    if crosses {
         return false;
     }
     let by: [f64; 3] = std::array::from_fn(|axis| to[axis] - from[axis]);
-    let missing = |done: [f64; 3]| (by[0] - done[0]).hypot(by[2] - done[2]);
-    if missing(start.slide(by, &walls)) <= DRIFT {
+    if way.missing(start, by) <= DRIFT {
         return false;
     }
-    let up = start.reach(1, STEP, &walls);
-    missing(start.moved(1, up).slide([by[0], 0.0, by[2]], &walls)) > DRIFT
+    let up = way.reach(start, 1, STEP);
+    way.missing(start.moved(1, up), [by[0], 0.0, by[2]]) > DRIFT
 }
 
 /// Whether the player at `position` has any block around, which may hold them.
@@ -197,8 +240,7 @@ pub(super) fn is_near_block<'a>(
         cells(0, AROUND).any(|x| {
             cells(2, AROUND).any(|z| {
                 // A place that is not loaded says nothing against the player.
-                state_at(x, y, z)
-                    .is_none_or(|state| !crate::server::placement::surfaces::is_air(state))
+                state_at(x, y, z).is_none_or(|state| !is_air(state))
             })
         })
     })

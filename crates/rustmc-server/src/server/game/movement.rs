@@ -19,14 +19,20 @@
 pub(super) mod pace;
 mod walls;
 
+pub(super) use walls::Shapes as WallShapes;
+
+use super::explosion::shapes::Cuboid;
 use super::fluids::FluidKind;
 use super::harm::{Body, body_that_fits, fluid_in};
 use super::{Game, reason};
+use crate::chunk_adapter::registry::RegistryTables;
 use crate::java_packets::play::serverbound;
 use crate::protocol::movement::{ServerboundMovementPacket, decode_serverbound_movement_packet};
 use crate::server::connection::{ConnectionId, Outgoing};
 use crate::server::join::{GameMode, ability, teleport};
+use crate::server::world::store::ChunkStore;
 use crate::server::world::view::chunk_of;
+use crate::vanilla::feature::BlockTags;
 
 /// Largest horizontal coordinate a player may report: the world border's
 /// maximum distance from the origin.
@@ -44,6 +50,24 @@ pub(super) fn in_world([x, y, z]: [f64; 3]) -> bool {
         && x.abs() <= MAX_HORIZONTAL
         && z.abs() <= MAX_HORIZONTAL
         && y.abs() <= MAX_VERTICAL
+}
+
+/// The blocks of the world as walls see them.
+struct WorldBlocks<'a> {
+    store: &'a ChunkStore,
+    tables: &'a RegistryTables,
+    tags: &'a BlockTags,
+    shapes: &'a mut WallShapes,
+}
+
+impl walls::Blocks for WorldBlocks<'_> {
+    fn each_box(&mut self, [x, y, z]: [i32; 3], take: &mut dyn FnMut(&Cuboid)) {
+        if let Some(id) = self.store.block(x, y, z)
+            && let Some(state) = self.tables.state_name(id)
+        {
+            self.shapes.of(id, state, self.tags).iter().for_each(take);
+        }
+    }
 }
 
 impl Game {
@@ -145,7 +169,7 @@ impl Game {
     }
 
     /// Whether blocks forbid the player's move to `to`.
-    fn is_walled_off(&self, id: ConnectionId, to: [f64; 3]) -> bool {
+    fn is_walled_off(&mut self, id: ConnectionId, to: [f64; 3]) -> bool {
         let Some(player) = self.players.get(&id) else {
             return false;
         };
@@ -168,7 +192,13 @@ impl Game {
             now.map_or(last, |body| body.height().min(last))
         };
         let crosses = player.game_mode == GameMode::Creative;
-        walls::is_blocked(from, to, height, crosses, &self.block_tags, state_at)
+        let mut blocks = WorldBlocks {
+            store: &self.store,
+            tables: &self.source.tables,
+            tags: &self.block_tags,
+            shapes: &mut self.wall_shapes,
+        };
+        walls::is_blocked(from, to, height, crosses, &mut blocks)
     }
 
     fn is_near_block(&self, id: ConnectionId, position: [f64; 3]) -> bool {
@@ -184,7 +214,7 @@ impl Game {
         let mut hovering = Vec::new();
         for (id, player) in &mut self.players {
             let may_fly = player.game_mode.ability_flags() & ability::ALLOW_FLYING != 0;
-            let exempt = may_fly || player.health.dead || player.awaiting_teleport.is_some();
+            let exempt = may_fly || player.health.dead;
             if player.pace.server_tick(player.position, exempt) {
                 hovering.push(*id);
             }
