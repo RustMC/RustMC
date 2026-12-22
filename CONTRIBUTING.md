@@ -47,6 +47,15 @@ cargo test --workspace --locked
 
 Every change is reviewed before it is merged.
 
+## Using AI tools
+
+You may use AI tools, including agents that write code and open pull requests.
+
+- If an AI agent writes a pull request or its title, the title starts with 🤖,
+  for example `🤖 fix(chunks): send banner patterns`.
+- If AI only helped you, say so in the description.
+- The same rules apply to the work: you have read it, tested it and can explain it.
+
 ## Rules
 
 - **Do not copy code** from other Minecraft servers, and do not decompile

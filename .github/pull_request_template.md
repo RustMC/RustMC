@@ -1,3 +1,5 @@
+<!-- Written by an AI agent? Start the title with 🤖. If AI only helped, say so below. -->
+
 ## What changes
 
 <!-- What does this do, and which issue does it close? -->
