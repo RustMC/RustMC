@@ -111,16 +111,17 @@ fn a_reused_packet_reaches_every_connection_like_any_other() {
             Reused::compressed(packet(length), threshold),
         ] {
             // Two connections, the second one encrypted, and each sends it twice.
-            for secret in [None, Some([7u8; 16])] {
+            for encrypted in [false, true] {
                 let mut encoder = FrameEncoder::new();
                 let mut usual = FrameEncoder::new();
                 if let Some(threshold) = threshold {
                     encoder.enable_compression(threshold);
                     usual.enable_compression(threshold);
                 }
-                if let Some(secret) = &secret {
-                    encoder.enable_encryption(secret);
-                    usual.enable_encryption(secret);
+                if encrypted {
+                    let secret = crate::net::crypto::test_secret();
+                    encoder.enable_encryption(&secret);
+                    usual.enable_encryption(&secret);
                 }
                 let (mut sent, mut expected) = (vec![1], vec![1]);
                 let same = packet(length);
@@ -130,7 +131,10 @@ fn a_reused_packet_reaches_every_connection_like_any_other() {
                         .encode(same.id, &same.body, &mut expected)
                         .expect("fits");
                 }
-                assert_eq!(sent, expected, "{length} {threshold:?} {secret:?}");
+                assert_eq!(
+                    sent, expected,
+                    "{length} {threshold:?} encrypted: {encrypted}"
+                );
             }
         }
     }
