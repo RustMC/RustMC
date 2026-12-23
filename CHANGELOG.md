@@ -5,6 +5,7 @@
 - Clicking a block no longer disconnects a player whose client rounded the place of the click to just outside the block.
 - A new world starts players on land, at the place the official server chooses for the same seed, and no longer in the middle of an ocean. The place is saved with the world. Worlds from 0.3.0 and earlier keep theirs, and a world of the official server uses its own.
 - New players, and players who died, appear spread over the 21 by 21 blocks around it, as on the official server, instead of all on one block. Compasses point at it.
+- Skeletons raise their bow before they shoot, wait between shots as on the official server, and aim and hurt as there on each difficulty. They no longer shoot through walls, and shoot when a player comes out from behind one.
 - A damaged ban list, for example after a slip while editing it, stops the start with a message that names the file, as on the official server. Before, everybody on it could join again. Entries that cannot be read, and a damaged whitelist, are kept in a file ending in `.damaged` before the next change replaces them.
 - `/tp` takes a direction after the place: a rotation, `facing` a place, or `facing entity` a player. Without one, players keep looking where they look. Whole numbers for x and z mean the middle of the block, as on the official server, also for `/summon`.
 - Room for more players: with 500 in one place a tick takes a third of the time and the server a fifth of the processor, and moves arrive more smoothly.

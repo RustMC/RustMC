@@ -177,6 +177,33 @@ fn send_command(client: &mut Client, cmd: &str) {
     client.send(play::serverbound::CHAT_COMMAND, &body);
 }
 
+/// What a failed assertion tells: the player's health and the entities that
+/// came, in order, in the part before and in this one.
+fn seen(before: &[Packet], now: &[Packet]) -> String {
+    let short = |packets: &[Packet]| -> Vec<String> {
+        packets
+            .iter()
+            .filter_map(|p| match p.id {
+                play::clientbound::SET_HEALTH => {
+                    let health = f32::from_be_bytes(p.body[..4].try_into().ok()?);
+                    Some(format!("health {health:.1}"))
+                }
+                play::clientbound::ADD_ENTITY => {
+                    let (id, kind) = parse_add_entity(&p.body);
+                    Some(format!("entity {id} of type {kind}"))
+                }
+                play::clientbound::REMOVE_ENTITIES => Some(format!("removed {:?}", p.body)),
+                play::clientbound::SET_ENTITY_DATA => Some(format!("data {:?}", p.body)),
+                play::clientbound::SYSTEM_CHAT => {
+                    Some(String::from_utf8_lossy(&p.body).into_owned())
+                }
+                _ => None,
+            })
+            .collect()
+    };
+    format!("before: {:?}, now: {:?}", short(before), short(now))
+}
+
 fn send_attack(client: &mut Client, entity_id: i32) {
     let mut body = Vec::new();
     put_varint(entity_id as u32, &mut body);
@@ -245,11 +272,9 @@ fn zombie_skeleton_creeper_peaceful_and_pvp_combat_work_end_to_end() {
 
     // 2. Summon Skeleton 7 blocks away -> spawns with bow `SET_EQUIPMENT` & shoots an Arrow!
     send_command(&mut hunter, &format!("summon skeleton 7.5 {base_y} 0.5"));
-    let pkts = collect_until(&mut hunter, Duration::from_millis(1_100), |seen| {
-        !added_entities(seen, SKELETON_TYPE).is_empty()
-            && seen
-                .iter()
-                .any(|p| p.id == play::clientbound::SET_EQUIPMENT)
+    // Only until the first arrow: more of them would kill the player.
+    let pkts = collect_until(&mut hunter, Duration::from_millis(100), |seen| {
+        !added_entities(seen, ARROW_TYPE).is_empty()
     });
     let skel_eid = pkts
         .iter()
@@ -271,11 +296,29 @@ fn zombie_skeleton_creeper_peaceful_and_pvp_combat_work_end_to_end() {
                 && parse_add_entity(&p.body).1 == ARROW_TYPE),
         "skeleton must shoot minecraft:arrow projectile"
     );
-    let _ = skel_eid;
+    // The bow goes up before the arrow flies.
+    let is_drawn = |p: &Packet| {
+        if p.id != play::clientbound::SET_ENTITY_DATA {
+            return false;
+        }
+        let (entity, n) = read_varint(&p.body).unwrap().unwrap();
+        entity as i32 == skel_eid && p.body[n..].starts_with(&[8, 0, 1])
+    };
+    let drawn = pkts.iter().position(is_drawn).expect("bow drawn");
+    let shot = pkts
+        .iter()
+        .position(|p| {
+            p.id == play::clientbound::ADD_ENTITY && parse_add_entity(&p.body).1 == ARROW_TYPE
+        })
+        .expect("arrow");
+    assert!(drawn < shot);
+    let before = pkts;
 
     // 3. Summon Creeper 1.8 blocks away -> swells (`10 01 01`), primes, explodes with 82-byte `EXPLODE` (36)!
-    send_command(&mut hunter, "gamemode creative Hunter"); // stay alive for explosion check
-    send_command(&mut hunter, "gamemode survival Hunter");
+    // The skeleton goes first: its arrows could kill the player, and creepers
+    // leave the dead alone.
+    send_command(&mut hunter, "difficulty peaceful");
+    send_command(&mut hunter, "difficulty normal");
     send_command(&mut hunter, &format!("summon creeper 2.0 {base_y} 0.5"));
     // The fuse is 30 ticks; a slow runner takes longer, so read until the
     // explosion arrives, within 10 s.
@@ -298,10 +341,11 @@ fn zombie_skeleton_creeper_peaceful_and_pvp_combat_work_end_to_end() {
         })
         .expect("creeper spawned");
     let _ = creeper_eid;
+    let seen = seen(&before, &pkts);
     let explode = pkts
         .iter()
         .find(|p| p.id == play::clientbound::EXPLODE)
-        .expect("creeper must detonate and send EXPLODE (36)");
+        .unwrap_or_else(|| panic!("creeper must detonate and send EXPLODE (36); {seen}"));
     assert_eq!(
         explode.body.len(),
         82,

@@ -5,10 +5,9 @@
 //! Why: keeping wire codecs in a dedicated submodule makes it easy to pin
 //! every byte against live Official Java 26.3 captures.
 //! Done: `Add Entity`, `Set Entity Data` (fire flag, dying pose, health,
-//! creeper swell state), `Set Equipment` (`104`, skeleton bow), `Explode`
+//! creeper swell state, drawn bow), `Set Equipment` (`104`, skeleton bow), `Explode`
 //! (`36`, 82-byte 26.3 layout), `Entity Position Sync`, `Rotate Head`, and
 //! `Remove Entities` with unit tests.
-//! TODO: skeleton bow-drawing hand-active metadata (`index 8`).
 //!
 //! Sources: Official Java 26.3 live packet captures (`docs/PROVENANCE.md`).
 
@@ -22,14 +21,18 @@ use crate::protocol::entity_spawn::{
 };
 
 const META_POSE: u8 = 6;
+/// Whether the thing in the hand is in use, such as a drawn bow.
+const META_HAND_IN_USE: u8 = 8;
 const META_HEALTH: u8 = 9;
 /// Creeper swell direction (`-1` idle, `1` swelling), verified index 16 (`0x10`) VarInt.
 const META_CREEPER_SWELL: u8 = 16;
 
+const META_TYPE_BYTE: u32 = 0;
 const META_TYPE_VARINT: u32 = 1;
 const META_TYPE_FLOAT: u32 = 3;
 const META_TYPE_POSE: u32 = 20;
 
+const FLAG_MAIN_HAND: u8 = 0x01;
 const PATH_LINEAR: u32 = 0;
 
 /// Encodes `Set Entity Data` for a hostile monster matching Official 26.3.
@@ -41,6 +44,15 @@ pub(super) fn monster_metadata_packet(mob: &Monster) -> Packet {
         body.push(META_POSE);
         put_varint(META_TYPE_POSE, &mut body);
         put_varint(pose::DYING as u32, &mut body);
+    }
+    if mob.bow_ticks.is_some() || mob.bow_changed {
+        body.push(META_HAND_IN_USE);
+        put_varint(META_TYPE_BYTE, &mut body);
+        body.push(if mob.bow_ticks.is_some() {
+            FLAG_MAIN_HAND
+        } else {
+            0
+        });
     }
     body.push(META_HEALTH);
     put_varint(META_TYPE_FLOAT, &mut body);
@@ -238,6 +250,16 @@ mod tests {
                 0x09, 0x03, 0x41, 0xa0, 0x00, 0x00, 0x10, 0x01, 0xff, 0xff, 0xff, 0xff, 0x0f, 0xff
             ]
         );
+
+        // A skeleton draws its bow (08 00 01) and lets go (08 00 00).
+        let mut skeleton = Monster::new_for_test(MonsterKind::Skeleton, 4, [0.0; 3]);
+        skeleton.bow_ticks = Some(0);
+        let health = [0x09, 0x03, 0x41, 0xa0, 0x00, 0x00, 0xff];
+        let drawn = monster_metadata_packet(&skeleton).body;
+        assert_eq!(drawn[1..], [&[0x08, 0x00, 0x01][..], &health].concat());
+        skeleton.lower_bow();
+        let released = monster_metadata_packet(&skeleton).body;
+        assert_eq!(released[1..], [&[0x08, 0x00, 0x00][..], &health].concat());
 
         // Skeleton bow equipment (`SET_EQUIPMENT` 104) verified live: `1f 00 01 f0 07 00 00`.
         assert_eq!(

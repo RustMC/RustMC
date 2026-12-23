@@ -545,9 +545,9 @@ fn end_tick(client: &mut Client) {
 }
 
 /// Moves the player from `from` to `to` in steps short enough to be
-/// accepted as walking.
+/// accepted as walking, also when the server is a tick late and gets two at once.
 fn walk_to(client: &mut Client, from: [f64; 3], to: [f64; 3]) {
-    const STEP: f64 = 9.0;
+    const STEP: f64 = 7.0;
     let distance = from
         .iter()
         .zip(to)
@@ -1328,6 +1328,18 @@ fn move_to(client: &mut Client, [x, y, z]: [f64; 3], on_ground: bool) {
     end_tick(client);
 }
 
+/// Moves up or down through the air, 4 blocks at a time: as fast as a player
+/// ever falls. If the server is late and gets five of them in one tick, that is
+/// still not too far.
+fn glide(client: &mut Client, from: [f64; 3], to: [f64; 3]) {
+    const STEP: f64 = 4.0;
+    let steps = ((to[1] - from[1]).abs() / STEP).ceil() as u32;
+    for step in 1..=steps {
+        let height = from[1] + (to[1] - from[1]) * f64::from(step) / f64::from(steps);
+        move_to(client, [to[0], height, to[2]], false);
+    }
+}
+
 #[test]
 fn a_long_fall_kills_and_the_player_respawns_with_full_health() {
     let dir = temp_dir();
@@ -1355,21 +1367,9 @@ fn a_long_fall_kills_and_the_player_respawns_with_full_health() {
     settings.extend_from_slice(&[8, 0, 1, 0x35, 0, 0, 1, 0]);
     client.send(play::serverbound::CLIENT_INFORMATION, &settings);
     client.send(play::serverbound::PLAYER_INPUT, &[0x20]);
-    // Rise 27 blocks in steps the movement checks accept, then land.
-    for step in 1..=3 {
-        move_to(
-            &mut client,
-            [spawn[0], spawn[1] + 9.0 * f64::from(step), spawn[2]],
-            false,
-        );
-    }
-    for step in (0..3).rev() {
-        move_to(
-            &mut client,
-            [spawn[0], spawn[1] + 9.0 * f64::from(step), spawn[2]],
-            false,
-        );
-    }
+    let top = [spawn[0], spawn[1] + 28.0, spawn[2]];
+    glide(&mut client, spawn, top);
+    glide(&mut client, top, spawn);
     // The landing itself comes without a position.
     client.send(play::serverbound::MOVE_PLAYER_STATUS_ONLY, &[1]);
     let kill = receive_until(&mut client, play::clientbound::PLAYER_COMBAT_KILL);
