@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 use super::config::ServerConfig;
 use crate::net::chat_keys::ServiceKeys;
 use crate::net::crypto::SHARED_SECRET_BYTES;
-use crate::net::framing::{FrameDecoder, FrameEncoder, Packet};
+use crate::net::framing::{FrameDecoder, FrameEncoder, Packet, Reused};
 use crate::net::login::{Action, JoinRequest, Login, LoginContext};
 
 /// Identifies one connection for the lifetime of the server.
@@ -43,6 +43,8 @@ pub enum Outgoing {
     Packet(Packet),
     /// A packet shared by several players (a broadcast).
     Shared(Arc<Packet>),
+    /// A large packet shared by several players, compressed only once.
+    Reused(Arc<Reused>),
     /// Packets about several entities, shared by all who see them.
     About {
         packets: Arc<Vec<(i32, Packet)>>,
@@ -203,6 +205,7 @@ fn frame_into(encoder: &mut FrameEncoder, outgoing: Outgoing, buffer: &mut Vec<u
     match outgoing {
         Outgoing::Packet(packet) => encode(&packet),
         Outgoing::Shared(packet) => encode(&packet),
+        Outgoing::Reused(packet) => encoder.encode_reused(&packet, buffer).is_ok(),
         Outgoing::About { packets, except } => packets
             .iter()
             .filter(|(entity, _)| *entity != except)

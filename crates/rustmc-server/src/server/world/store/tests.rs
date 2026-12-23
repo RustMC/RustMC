@@ -54,7 +54,7 @@ fn an_edit_at_the_edge_lights_the_next_chunk_and_outlives_unloading() {
     let data = variable("RUSTMC_VANILLA_DATA");
     let ids = ProtocolIds::load(&data).expect("ids");
     let workers =
-        ChunkWorkers::spawn_vanilla(4, &data, 2026, source, &ids, results).expect("engine");
+        ChunkWorkers::spawn_vanilla(4, &data, 2026, source, &ids, None, results).expect("engine");
     let lamp = workers
         .vanilla_blocks()
         .and_then(|blocks| blocks.default_state("minecraft:glowstone"))
@@ -62,7 +62,7 @@ fn an_edit_at_the_edge_lights_the_next_chunk_and_outlives_unloading() {
     let mut store = ChunkStore::new(workers, tables);
     load(&mut store, &inbox);
 
-    let body = |store: &mut ChunkStore, at| store.packet(at).expect("packet").body.clone();
+    let body = |store: &mut ChunkStore, at| store.packet(at).expect("packet").packet().body.clone();
     let (beside, far) = ((1, 0), (-1, 0));
     let (beside_before, far_before) = (body(&mut store, beside), body(&mut store, far));
     assert!(store.set_block(15, 200, 8, u32::from(lamp)).is_some());

@@ -343,6 +343,7 @@ fn spawn_vanilla_workers(
         seed,
         Arc::clone(source),
         ids,
+        config.compression_threshold,
         results,
     )
     .map_err(ServerError::Worldgen)

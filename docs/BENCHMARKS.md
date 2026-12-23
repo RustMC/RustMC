@@ -455,12 +455,25 @@ elsewhere does a little better. One run each. A tick may take 50 ms.
 | 300 spread out: processor of the server | 1.6 threads | 1.3 threads |
 
 Nobody was disconnected in any run. In one place 500 players need about 1 GB of
-memory; 300 spread out need 5.2 GB, because the server keeps 27,000 chunks for them.
+memory; 300 spread out needed 5.2 GB, because the server keeps 27,000 chunks for them.
 
 The moves of the players in one chunk are now queued once for all who see it, all that
 waits for a player is written in one go, and a player who has every chunk of the view
 is not looked at again.
 
-What this does not show: 500 players who join within three seconds make single ticks
-of up to 160 ms; the test players do not fight, build or look into chests; and there
-were few animals and monsters around.
+Joining got cheaper after that: a chunk is compressed once, when it is made, and not
+again for every player, and a player who waits for chunks is no longer compared with the
+whole view every tick. Players who all join in one place, within three seconds:
+
+| | Before | After |
+| --- | --- | --- |
+| 100 players: processor time per player, first 13 s | 140 ms | 59 ms |
+| 500 players: processor time per player, first 15 s | 134 ms | 51 ms |
+| 500 players: longest tick, three runs each | 136 to 165 ms | 26 to 54 ms |
+| 500 players: mean tick, joining included | 10.0 ms | 7.0 ms |
+| 300 spread out: memory | 5.2 GB | 3.6 GB |
+
+One player alone has the whole view after 0.40 s, as before (three new worlds each).
+
+What this does not show: the test players do not fight, build or look into chests, and
+there were few animals and monsters around.

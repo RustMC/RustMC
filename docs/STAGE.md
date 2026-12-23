@@ -3,7 +3,7 @@
 **Stage: early, but playable.** You can join, build, mine and talk with friends
 in a world that looks like vanilla. It is not a full survival game yet.
 
-Version 0.3.0 for Minecraft Java 26.3. Last updated 22 December 2026.
+Version 0.3.0 for Minecraft Java 26.3. Last updated 23 December 2026.
 
 | Step | | State |
 | ---: | --- | --- |
@@ -66,7 +66,7 @@ Version 0.3.0 for Minecraft Java 26.3. Last updated 22 December 2026.
 
 ## Playing together
 
-- [x] Chat, with a line when somebody joins or leaves
+- [x] Chat with signed messages, and a line when somebody joins or leaves
 - [x] [Commands](COMMANDS.md), suggested while you type
 - [x] See other players move
 - [x] See them sneak, swing an arm, hold items and wear armor, with their skin layers
@@ -77,6 +77,8 @@ Version 0.3.0 for Minecraft Java 26.3. Last updated 22 December 2026.
 - [x] Worlds and players saved in Minecraft's own formats
 - [x] Operators and permission levels
 - [x] One command to start, with `server.properties`
+- [x] Room for hundreds of players in one world, measured with [test players](BENCHMARKS.md#hundreds-of-players-23-december-2026)
+- [x] Checks how players move: not through walls, not too far, no hovering
 - [x] Pterodactyl: the egg installs and runs in the panel's own containers (not clicked through in a whole panel yet)
 - [ ] Plugins
 
