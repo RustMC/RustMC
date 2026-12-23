@@ -14,7 +14,7 @@ use super::column::{Column, SavedTick};
 use super::workers::{ChunkWorkers, encode};
 use crate::chunk_adapter::RegistryTables;
 use crate::java_packets::play::clientbound::LEVEL_CHUNK_WITH_LIGHT;
-use crate::net::framing::Packet;
+use crate::net::framing::{Packet, Reused};
 use crate::server::world::view::chunk_of_block;
 use crate::storage::nbt::Tag;
 use crate::storage::signs::Sign;
@@ -31,7 +31,7 @@ const MAX_REQUESTED: usize = 65 * 65;
 #[derive(Debug)]
 pub struct ReadyChunk {
     pub column: Column,
-    pub packet: Option<Arc<Packet>>,
+    pub packet: Option<Arc<Reused>>,
     /// The saved copy could not be read; this column must never be saved.
     pub damaged: bool,
     /// Read from the world's files, so it may hold block entities.
@@ -44,7 +44,7 @@ pub struct ReadyChunk {
 
 struct Stored {
     column: Column,
-    packet: Option<Arc<Packet>>,
+    packet: Option<Arc<Reused>>,
     /// Changed since it was last saved: kept loaded until it is saved.
     dirty: bool,
     damaged: bool,
@@ -98,7 +98,7 @@ impl Relight {
         &mut self,
         columns: &HashMap<(i32, i32), Stored>,
         (x, z): (i32, i32),
-    ) -> Option<Arc<Packet>> {
+    ) -> Option<Arc<Reused>> {
         let shades: [Option<Shade>; 9] = std::array::from_fn(|i| {
             let position = (x + i as i32 % 3 - 1, z + i as i32 / 3 - 1);
             let stored = columns.get(&position)?;
@@ -126,10 +126,10 @@ impl Relight {
             &mut body,
         );
         body.shrink_to_fit();
-        Some(Arc::new(Packet {
+        Some(Arc::new(Reused::plain(Packet {
             id: LEVEL_CHUNK_WITH_LIGHT,
             body,
-        }))
+        })))
     }
 }
 
@@ -214,7 +214,7 @@ impl ChunkStore {
     /// The shared chunk packet, encoded again after an edit in it or beside
     /// it. Lighting it needs all chunks around: while one is missing, it is
     /// asked for and there is no packet yet.
-    pub fn packet(&mut self, position: (i32, i32)) -> Option<Arc<Packet>> {
+    pub fn packet(&mut self, position: (i32, i32)) -> Option<Arc<Reused>> {
         let stored = self.columns.get(&position)?;
         if stored.packet.is_some() && !stored.light_outdated {
             return stored.packet.clone();

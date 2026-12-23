@@ -3,7 +3,7 @@
 //! Why: a client that gets chunks in the wrong order or too fast sees holes.
 
 use std::sync::mpsc::sync_channel;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::*;
 use crate::server::connection::Event;
@@ -15,7 +15,7 @@ fn ids(out: &[Outgoing]) -> Vec<u32> {
     out.iter()
         .map(|o| match o {
             Outgoing::Packet(p) => p.id,
-            Outgoing::Shared(p) => p.id,
+            Outgoing::Reused(p) => p.packet().id,
             other => panic!("unexpected {other:?}"),
         })
         .collect()
@@ -94,6 +94,49 @@ fn batches_send_generated_chunks_nearest_first_one_batch_at_a_time() {
         view.next_batch(&mut store).is_none(),
         "every chunk already sent"
     );
+}
+
+#[test]
+fn a_view_larger_than_one_look_is_sent_whole_also_after_a_move() {
+    const RADIUS: u8 = 6;
+    let tables = Arc::new(crate::server::world::flat::tables());
+    let flat = Flat::resolve(&tables).expect("flat ground");
+    let world = std::env::temp_dir().join(format!("rustmc-view-whole-{}", std::process::id()));
+    let source = Arc::new(ColumnSource {
+        files: WorldFiles::new(&world),
+        flat,
+        tables: Arc::clone(&tables),
+    });
+    let (results, inbox) = sync_channel(512);
+    let workers = ChunkWorkers::spawn(2, source, results).expect("workers");
+    let mut store = ChunkStore::new(workers, tables);
+    let mut view = View::new((0, 0), RADIUS);
+    let row = 2 * usize::from(RADIUS) + 1;
+    let whole = row * row;
+    assert!(whole > 2 * LOOK_AHEAD);
+    let mut fill = |view: &mut View| {
+        let mut chunks = 0;
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while Instant::now() < deadline {
+            while let Ok(Event::ChunkReady(ready)) = inbox.recv_timeout(Duration::from_millis(1)) {
+                store.insert(*ready);
+            }
+            if let Some(batch) = view.next_batch(&mut store) {
+                chunks += batch.len() - 2;
+                view.batch_received(20.0);
+            }
+            if view.sent.len() == whole {
+                break;
+            }
+        }
+        chunks
+    };
+    assert_eq!(fill(&mut view), whole);
+    // One step aside and back: only the row that went out of view comes again.
+    view.recenter((1, 0));
+    assert_eq!(fill(&mut view), row);
+    view.recenter((0, 0));
+    assert_eq!(fill(&mut view), row);
 }
 
 #[test]

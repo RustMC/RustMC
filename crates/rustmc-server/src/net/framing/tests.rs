@@ -98,3 +98,56 @@ fn compressed_frames_below_the_threshold_with_data_are_rejected() {
     decoder.push(&[3, 3, 0x78, 0x9c]).expect("push");
     assert!(decoder.next_packet().is_err());
 }
+
+#[test]
+fn a_reused_packet_reaches_every_connection_like_any_other() {
+    let packet = |length: usize| Packet {
+        id: 0x2d,
+        body: (0..length).map(|n| (n / 7) as u8).collect(),
+    };
+    for (length, threshold) in [(5_000, Some(256)), (100, Some(256)), (5_000, None)] {
+        for reused in [
+            Reused::plain(packet(length)),
+            Reused::compressed(packet(length), threshold),
+        ] {
+            // Two connections, the second one encrypted, and each sends it twice.
+            for secret in [None, Some([7u8; 16])] {
+                let mut encoder = FrameEncoder::new();
+                let mut usual = FrameEncoder::new();
+                if let Some(threshold) = threshold {
+                    encoder.enable_compression(threshold);
+                    usual.enable_compression(threshold);
+                }
+                if let Some(secret) = &secret {
+                    encoder.enable_encryption(secret);
+                    usual.enable_encryption(secret);
+                }
+                let (mut sent, mut expected) = (vec![1], vec![1]);
+                let same = packet(length);
+                for _ in 0..2 {
+                    encoder.encode_reused(&reused, &mut sent).expect("fits");
+                    usual
+                        .encode(same.id, &same.body, &mut expected)
+                        .expect("fits");
+                }
+                assert_eq!(sent, expected, "{length} {threshold:?} {secret:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn only_the_frame_of_a_compressed_packet_is_kept() {
+    let packet = || Packet {
+        id: 1,
+        body: vec![0; 10_000],
+    };
+    let Reused::Framed(frame) = Reused::compressed(packet(), Some(256)) else {
+        panic!("compressed");
+    };
+    assert!(frame.capacity() < 200, "{}", frame.capacity());
+    assert!(matches!(
+        Reused::compressed(packet(), None),
+        Reused::Plain { .. }
+    ));
+}
