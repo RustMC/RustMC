@@ -7,6 +7,7 @@
 - New players, and players who died, appear spread over the 21 by 21 blocks around it, as on the official server, instead of all on one block. Compasses point at it.
 - A damaged ban list, for example after a slip while editing it, stops the start with a message that names the file, as on the official server. Before, everybody on it could join again. Entries that cannot be read, and a damaged whitelist, are kept in a file ending in `.damaged` before the next change replaces them.
 - `/tp` takes a direction after the place: a rotation, `facing` a place, or `facing entity` a player. Without one, players keep looking where they look. Whole numbers for x and z mean the middle of the block, as on the official server, also for `/summon`.
+- Room for more players: with 500 in one place a tick takes a third of the time and the server a fifth of the processor, and moves arrive more smoothly.
 - Several players who explore in different directions cost about a third of the processor time: the terrain at the edge of their view is no longer made again and again.
 - Less memory while players explore, and on Linux the server gives unused memory back within seconds: after one long flight it needs about 390 MB instead of 690.
 - A [guide](docs/HOSTING.md) shows how to run a server as a service, update it, back it up, keep it safe, and what it stores about players.

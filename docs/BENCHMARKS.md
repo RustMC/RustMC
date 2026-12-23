@@ -437,3 +437,30 @@ further player, up to 8,192. The flight of eight players from above, one run eac
 | Highest | 2,121 MB | 2,262 MB |
 
 One player costs the same as before.
+
+## Hundreds of players (23 December 2026)
+
+Test players that join and then walk about, all at once, each within 20 blocks of
+where it started: in one place 64 blocks wide, where everybody sees everybody, or
+spread over 2,500 blocks. View distance 10, seed 2026, a new world, 30 seconds. The
+server and the players shared one computer with 20 threads, so a server with players
+elsewhere does a little better. One run each. A tick may take 50 ms.
+
+| | Before | After |
+| --- | --- | --- |
+| 500 in one place: mean tick, joining included | 26.1 ms | 8.4 ms |
+| 500 in one place: processor of the server | 5.6 threads | 1.1 threads |
+| 500 in one place: packets each player got per second | 4,874 | 9,305 |
+| 300 spread out: mean tick after joining | 10.5 ms | 4.5 ms |
+| 300 spread out: processor of the server | 1.6 threads | 1.3 threads |
+
+Nobody was disconnected in any run. In one place 500 players need about 1 GB of
+memory; 300 spread out need 5.2 GB, because the server keeps 27,000 chunks for them.
+
+The moves of the players in one chunk are now queued once for all who see it, all that
+waits for a player is written in one go, and a player who has every chunk of the view
+is not looked at again.
+
+What this does not show: 500 players who join within three seconds make single ticks
+of up to 160 ms; the test players do not fight, build or look into chests; and there
+were few animals and monsters around.

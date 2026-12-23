@@ -108,7 +108,8 @@ impl View {
 
     /// Whether the client already has `position`.
     pub fn has_sent(&self, position: (i32, i32)) -> bool {
-        self.sent.contains(&position)
+        // Most of what is asked about is far away, which is quick to tell.
+        self.contains(position) && self.sent.contains(&position)
     }
 
     /// Moves the view; returns the centre update and the forgets for chunks
@@ -153,7 +154,7 @@ impl View {
     /// The next batch to send, if the client is ready for one. Missing
     /// columns ahead of the cursor are requested from `store`.
     pub fn next_batch(&mut self, store: &mut ChunkStore) -> Option<Vec<Outgoing>> {
-        if self.batch_in_flight {
+        if self.batch_in_flight || self.sent.len() == self.order.len() {
             return None;
         }
         let mut chunks: Vec<Arc<Packet>> = Vec::new();
