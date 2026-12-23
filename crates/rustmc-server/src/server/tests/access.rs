@@ -16,7 +16,7 @@ fn send_command(client: &mut Client, command: &str) {
 fn next_system_chat(client: &mut Client) -> String {
     loop {
         let packet = client.receive();
-        if packet.id == play::clientbound::SYSTEM_CHAT {
+        if packet.id == play::clientbound::SYSTEM_CHAT && !says_that_player(&packet, "", "") {
             // NBT TAG_String (0x08) + u16 length + UTF-8 bytes + overlay bool
             assert_eq!(packet.body.first().copied(), Some(0x08));
             let len = u16::from_be_bytes([packet.body[1], packet.body[2]]) as usize;
@@ -209,6 +209,88 @@ fn whitelist_and_bans_enforce_logins_kick_online_players_and_persist() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The replies and messages the official 26.3 server gave for the same steps.
+#[test]
+fn an_address_ban_reaches_everybody_who_plays_from_it() {
+    let dir = temp_dir();
+    std::fs::create_dir_all(&dir).expect("dir");
+    let uuid = uuid_text(&offline_uuid("Admin"));
+    let ops =
+        format!(r#"[{{"uuid":"{uuid}","name":"Admin","level":4,"bypassesPlayerLimit":false}}]"#);
+    std::fs::write(dir.join("ops.json"), ops).expect("ops");
+    let server = start_in(&dir, false, None);
+    let mut admin = join_playing(server.address, "Admin");
+    receive_until(&mut admin, play::clientbound::CHUNK_BATCH_FINISHED);
+    let mut ask = |command: &str, replies: &[&str]| {
+        send_command(&mut admin, command);
+        for reply in replies {
+            assert_eq!(next_system_chat(&mut admin), *reply, "{command}");
+        }
+    };
+    ask(
+        "ban-ip 10.0.0.7",
+        &["Banned IP 10.0.0.7: Banned by an operator."],
+    );
+    ask(
+        "ban-ip 10.0.0.7 again",
+        &["Nothing changed. That IP is already banned"],
+    );
+    ask("ban-ip Nobody", &["Invalid IP address or unknown player"]);
+    ask(
+        "ban-ip 999.1.1.1",
+        &["Invalid IP address or unknown player"],
+    );
+    ask(
+        "banlist",
+        &[
+            "There are 1 ban(s):",
+            "10.0.0.7 was banned by Admin: Banned by an operator.",
+        ],
+    );
+    ask("banlist players", &["There are no bans"]);
+    ask("pardon-ip nope", &["Invalid IP address"]);
+    ask(
+        "pardon-ip 10.0.0.9",
+        &["Nothing changed. That IP isn't banned"],
+    );
+    ask("pardon-ip 10.0.0.7", &["Unbanned IP 10.0.0.7"]);
+
+    let mut guest = join_playing(server.address, "Guest");
+    receive_until(&mut guest, play::clientbound::CHUNK_BATCH_FINISHED);
+    send_command(&mut guest, "ban-ip 10.0.0.8");
+    while next_system_chat(&mut guest).contains("joined") {}
+    send_command(&mut admin, "ban-ip Guest loud music");
+    let mut told = Vec::new();
+    while told.len() < 2 {
+        let line = next_system_chat(&mut admin);
+        if line.contains("ban") || line.contains("Ban") {
+            told.push(line);
+        }
+    }
+    assert_eq!(told[0], "Banned IP 127.0.0.1: loud music");
+    assert!(
+        told[1].starts_with("This ban affects 2 player(s): "),
+        "{told:?}"
+    );
+    receive_until(&mut admin, play::clientbound::DISCONNECT);
+    receive_until(&mut guest, play::clientbound::DISCONNECT);
+    let refused =
+        r#"{"translate":"multiplayer.disconnect.banned_ip.reason","with":["loud music"]}"#;
+    for name in ["Admin", "Guest", "Stranger"] {
+        assert_eq!(try_login(server.address, name), Err(refused.to_owned()));
+    }
+    let file = std::fs::read_to_string(dir.join("banned-ips.json")).expect("file");
+    let bans: serde_json::Value = serde_json::from_str(&file).expect("json");
+    assert_eq!(
+        bans.as_array().expect("list").len(),
+        1,
+        "a guest cannot ban"
+    );
+    assert_eq!(bans[0]["ip"], "127.0.0.1");
+    drop(server);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Logs `name` in and stops at the end of configuration, before the join.
 fn configure_until_finish(address: SocketAddr, name: &str) -> Client {
     let mut client = Client::connect(address);
@@ -269,10 +351,12 @@ fn a_ban_while_configuring_refuses_the_join() {
     victim.send(configuration::serverbound::FINISH_CONFIGURATION, &[]);
     let refused = victim.receive();
     assert_eq!(refused.id, play::clientbound::DISCONNECT);
-    let expected = super::super::access::Refusal::Banned {
-        reason: None,
+    let expected = super::super::access::Refusal::Banned(crate::server::access::Terms {
+        created: jiff::Timestamp::now(),
+        source: "Admin".to_owned(),
         expires: None,
-    }
+        reason: None,
+    })
     .to_network_nbt()
     .expect("nbt");
     assert_eq!(refused.body, expected);

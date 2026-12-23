@@ -3,16 +3,14 @@
 //! Why: Survival needs danger and its consequence; the server owns health
 //! so a client cannot ignore damage.
 //! Done: health, food and saturation sent with Set Health under vanilla's
-//! change rule; fall damage of one point per block fallen beyond three in
-//! Survival and Adventure; void damage below the world; fast and slow natural
+//! change rule; how far players fall (what it does is in `harm::landing`); void damage below the world; fast and slow natural
 //! regeneration and difficulty-dependent starving (in `hunger`); death with
 //! the respawn screen, a death message to everyone and the inventory dropped;
 //! respawn at the world spawn with full health; persistence in `player.dat`.
 //! TODO: translated death messages (the English text is sent). Damage by mobs
 //! and players is in `combat`; lava, fire, water and harmful blocks in `harm`.
 //!
-//! Sources: minecraft.wiki `Health`, `Damage` (fall damage: distance fallen
-//! minus the 3-block safe fall distance), `Void` (4 damage every 10 ticks
+//! Sources: minecraft.wiki `Health`, `Void` (4 damage every 10 ticks
 //! below 64 blocks under the world), `Hunger` (natural regeneration),
 //! `Java Edition protocol/Packets` (Set Health, Combat Death, Respawn,
 //! Client Status).
@@ -21,7 +19,7 @@ use std::sync::Arc;
 
 use super::Game;
 use super::chat::system_message;
-use super::harm::{Body, Hazard};
+use super::harm::{Body, Exposure, Hazard, WalkingSpeed};
 use crate::chunk_adapter::OVERWORLD_MIN_Y as MIN_Y;
 use crate::java_packets::play::clientbound;
 use crate::java_wire::{put_nbt_text, put_varint, read_varint};
@@ -29,24 +27,27 @@ use crate::net::framing::Packet;
 use crate::protocol::entity_spawn::RemoveEntitiesPacket;
 use crate::server::connection::{ConnectionId, Outgoing};
 use crate::server::join::{
-    GameMode, abilities, chunk_cache_center, respawn, set_time, teleport, wait_for_chunks,
+    GameMode, abilities, chunk_cache_center, default_spawn, respawn, set_time, teleport,
+    wait_for_chunks,
 };
 use crate::server::world::view::{View, chunk_of};
-use crate::storage::players::{
-    FULL_AIR, FULL_FOOD, FULL_HEALTH, NOT_BURNING, PlayerData, START_SATURATION,
-};
+use crate::storage::players::{FULL_FOOD, FULL_HEALTH, PlayerData, START_SATURATION};
 
-/// Blocks a player can fall without damage.
-pub const SAFE_FALL_DISTANCE: f64 = 3.0;
 /// Food from which health regenerates.
 pub const REGENERATION_FOOD: u32 = 18;
-/// How far below the lowest block the void starts hurting.
-pub const VOID_DEPTH: f64 = 64.0;
+/// Below this height is the void: it hurts whoever lives, and whatever else gets
+/// there is gone.
+const VOID: f64 = (MIN_Y - 64) as f64;
 /// Void damage and how often it repeats.
 pub const VOID_DAMAGE: f32 = 4.0;
 pub const VOID_INTERVAL_TICKS: u64 = 10;
 /// Client Status action: respawn after death.
 pub const ACTION_RESPAWN: u32 = 0;
+
+/// Whether something at height `y` has fallen out of the world.
+pub(super) fn is_in_void(y: f64) -> bool {
+    y < VOID
+}
 
 /// What killed a player, for the death message.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -86,13 +87,9 @@ pub struct Health {
     last_sent_health: f32,
     last_sent_food: u32,
     last_sent_sat_zero: bool,
-    /// Highest point of the current fall, while airborne.
-    fall_peak: Option<f64>,
     pub dead: bool,
-    /// Ticks of breath left; below 0 while drowning.
-    pub air: i32,
-    /// Ticks left burning when above 0.
-    pub fire: i32,
+    /// Breath, burning, frost and the current fall.
+    pub exposure: Exposure,
     /// The room the player took up last tick.
     pub(super) body: Body,
 }
@@ -109,31 +106,14 @@ impl Default for Health {
             last_sent_health: -1.0,
             last_sent_food: u32::MAX,
             last_sent_sat_zero: true,
-            fall_peak: None,
             dead: false,
-            air: FULL_AIR,
-            fire: NOT_BURNING,
+            exposure: Exposure::default(),
             body: Body::Standing,
         }
     }
 }
 
 impl Health {
-    /// Tracks a move; returns the fall damage of a landing, if any.
-    pub fn moved(&mut self, y: f64, on_ground: bool, takes_damage: bool) -> Option<f32> {
-        if !takes_damage {
-            self.fall_peak = None;
-            return None;
-        }
-        if !on_ground {
-            self.fall_peak = Some(self.fall_peak.map_or(y, |peak| peak.max(y)));
-            return None;
-        }
-        let distance = self.fall_peak.take()? - y;
-        let damage = (distance - SAFE_FALL_DISTANCE).ceil();
-        (damage > 0.0).then_some(damage as f32)
-    }
-
     /// The state a returning player left with, standing at height `y`.
     pub fn restored(saved: &PlayerData, y: f64) -> Self {
         Self {
@@ -146,10 +126,8 @@ impl Health {
             last_sent_health: -1.0,
             last_sent_food: u32::MAX,
             last_sent_sat_zero: true,
-            fall_peak: (saved.fall_distance > 0.0).then_some(y + saved.fall_distance),
             dead: saved.health <= 0.0,
-            air: saved.air,
-            fire: saved.fire,
+            exposure: Exposure::of_player(saved, y),
             body: Body::Standing,
         }
     }
@@ -168,16 +146,6 @@ impl Health {
         self.last_sent_food = self.food;
         self.last_sent_sat_zero = self.saturation == 0.0;
         self.packet()
-    }
-
-    /// Blocks fallen so far, at height `y`.
-    pub fn fall_distance(&self, y: f64) -> f64 {
-        self.fall_peak.map_or(0.0, |peak| (peak - y).max(0.0))
-    }
-
-    /// Forgets the current fall, as a teleport does.
-    pub fn reset_fall(&mut self) {
-        self.fall_peak = None;
     }
 
     fn packet(&self) -> Packet {
@@ -202,19 +170,6 @@ impl Game {
         if let Some(player) = self.players.get_mut(&id) {
             let pkt = player.health.sync_packet();
             player.handle.send(Outgoing::Packet(pkt));
-        }
-    }
-
-    /// Applies fall damage after a move.
-    pub(super) fn after_move(&mut self, id: ConnectionId, y: f64, on_ground: bool) {
-        let Some(player) = self.players.get_mut(&id) else {
-            return;
-        };
-        let damage = player
-            .health
-            .moved(y, on_ground, takes_damage(player.game_mode));
-        if let Some(damage) = damage {
-            self.hurt_by_world(id, damage, Hazard::Fall);
         }
     }
 
@@ -243,7 +198,7 @@ impl Game {
         };
         player.health.dead = true;
         player.consuming = None;
-        player.health.reset_fall();
+        player.health.exposure.reset_fall();
         let message = cause.message(&player.profile.name);
         let mut kill = Vec::new();
         put_varint(player.entity_id as u32, &mut kill);
@@ -298,7 +253,7 @@ impl Game {
             }
         }
         if let Some(packet) = system_message(&message) {
-            self.broadcast(packet);
+            self.tell_all(packet);
         }
         crate::server::log::event("player_died", &[("message", &message)]);
     }
@@ -324,21 +279,30 @@ impl Game {
 
     /// Brings a dead player back at the world spawn.
     fn respawn_player(&mut self, id: ConnectionId) {
-        let spawn = self.spawn;
+        // Looked at first: a client can ask for this at any time, and finding
+        // a place is not for free.
+        let Some(mode) = self
+            .players
+            .get(&id)
+            .filter(|player| player.health.dead)
+            .map(|player| player.game_mode)
+        else {
+            return;
+        };
+        let spawn = self.arrival(mode);
+        let compass = self.compass_target();
         let tick = self.tick;
         let day_time = self.day_time;
         let sea_level = self.store.sea_level();
         let Some(player) = self.players.get_mut(&id) else {
             return;
         };
-        if !player.health.dead {
-            return;
-        }
         player.health = super::health::Health::default();
         player.flying = false;
         // Official 26.3 forgets the sneaking key until the client reports it.
         player.sneaking = false;
         player.pose = super::appearance::POSE_STANDING;
+        player.walking_speed = WalkingSpeed::default();
         let Ok(packet) = respawn(player.game_mode, sea_level, &self.manifest) else {
             return;
         };
@@ -357,6 +321,7 @@ impl Game {
         if let Ok(time) = set_time(tick, day_time, &self.manifest) {
             packets.push(time);
         }
+        packets.push(default_spawn(compass));
         packets.push(chunk_cache_center(center.0, center.1));
         packets.push(wait_for_chunks());
         packets.push(teleport(teleport_id, spawn, player.yaw, player.pitch));
@@ -371,7 +336,6 @@ impl Game {
 
     /// Per-tick health and hunger: exhaustion, regeneration, starvation and the void.
     pub(super) fn tick_health(&mut self) {
-        let void = f64::from(MIN_Y) - VOID_DEPTH;
         let difficulty = self.difficulty;
         let mut void_hurt = Vec::new();
         let mut starve_hurt = Vec::new();
@@ -382,7 +346,7 @@ impl Game {
             }
             let can_damage = takes_damage(player.game_mode);
             if can_damage
-                && player.position[1] < void
+                && is_in_void(player.position[1])
                 && self.tick.is_multiple_of(VOID_INTERVAL_TICKS)
             {
                 void_hurt.push(*id);
@@ -413,23 +377,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn falls_beyond_three_blocks_hurt_one_point_per_block() {
+    fn a_landing_tells_how_far_the_fall_was() {
         let mut health = Health::default();
-        assert_eq!(health.moved(80.0, false, true), None);
-        assert_eq!(health.moved(78.0, false, true), None);
+        // A jump of half a block, then down.
+        assert_eq!(health.exposure.moved(79.5, 80.0, false, true), None);
+        assert_eq!(health.exposure.moved(80.0, 78.0, false, true), None);
+        assert_eq!(health.exposure.moved(78.0, 70.0, true, true), Some(10.0));
+        // Off an edge: the first step down counts as well.
+        assert_eq!(health.exposure.moved(70.0, 69.9, false, true), None);
+        assert_eq!(health.exposure.moved(69.9, 67.0, true, true), Some(3.0));
         assert_eq!(
-            health.moved(70.0, true, true),
-            Some(7.0),
-            "10 blocks: 7 damage"
-        );
-        assert_eq!(health.moved(70.0, false, true), None);
-        assert_eq!(health.moved(67.0, true, true), None, "3 blocks are safe");
-        assert_eq!(health.moved(80.0, false, false), None);
-        assert_eq!(
-            health.moved(60.0, true, false),
+            health.exposure.moved(67.0, 67.0, true, true),
             None,
-            "no damage in Creative"
+            "on the ground"
         );
+        // Creative players do not fall.
+        assert_eq!(health.exposure.moved(67.0, 80.0, false, false), None);
+        assert_eq!(health.exposure.moved(80.0, 60.0, true, false), None);
     }
 
     #[test]

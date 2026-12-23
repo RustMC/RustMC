@@ -38,6 +38,8 @@ pub const FULL_AIR: i32 = 300;
 pub const MIN_AIR: i32 = -20;
 /// The burning timer of a player who is not burning.
 pub const NOT_BURNING: i32 = -20;
+/// The most ticks of frost a player gathers in powder snow.
+pub const FULLY_FROZEN: i32 = 140;
 
 /// Names of the armor and off-hand slots in the `equipment` tag.
 const EQUIPMENT: [(u8, &str); 5] = [
@@ -48,6 +50,8 @@ const EQUIPMENT: [(u8, &str); 5] = [
     (OFF_HAND_SLOT, "offhand"),
 ];
 
+/// The tag of a player's frost.
+pub const FROZEN_TAG: &str = "TicksFrozen";
 /// RustMC's own tag for unreadable stacks that found no free slot.
 const WITHOUT_ROOM: &str = "rustmc:stacks_without_room";
 
@@ -78,6 +82,8 @@ pub struct PlayerData {
     pub air: i32,
     /// Ticks left burning when above 0.
     pub fire: i32,
+    /// Ticks spent in powder snow, up to [`FULLY_FROZEN`].
+    pub frozen: i32,
     pub food: u32,
     pub saturation: f32,
     pub exhaustion: f32,
@@ -106,6 +112,7 @@ impl PlayerData {
             health: FULL_HEALTH,
             air: FULL_AIR,
             fire: NOT_BURNING,
+            frozen: 0,
             food: FULL_FOOD,
             saturation: START_SATURATION,
             exhaustion: 0.0,
@@ -192,6 +199,7 @@ impl WorldFiles {
             health: optional("Health", fresh.health)?.clamp(0.0, FULL_HEALTH),
             air: short("Air", fresh.air)?.clamp(MIN_AIR, FULL_AIR),
             fire: short("Fire", fresh.fire)?.clamp(NOT_BURNING, i32::from(i16::MAX)),
+            frozen: short(FROZEN_TAG, fresh.frozen)?.clamp(0, FULLY_FROZEN),
             saturation: optional("foodSaturationLevel", fresh.saturation)?
                 .clamp(0.0, FULL_FOOD as f32),
             exhaustion: optional("foodExhaustionLevel", fresh.exhaustion)?.clamp(0.0, 40.0),
@@ -334,6 +342,12 @@ pub fn player_file(player: &PlayerData) -> Tag {
         tags.insert(WITHOUT_ROOM.to_owned(), Tag::List(without_room));
     }
     tags.extend(modelled.map(|(name, tag)| (name.to_owned(), tag)));
+    // Official files only have this tag for players who are cold.
+    if player.frozen > 0 {
+        tags.insert(FROZEN_TAG.to_owned(), Tag::Int(player.frozen));
+    } else {
+        tags.remove(FROZEN_TAG);
+    }
     Tag::Compound(tags)
 }
 

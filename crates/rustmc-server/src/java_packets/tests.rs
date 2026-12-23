@@ -491,6 +491,12 @@ fn every_packet_id_matches_the_official_report() {
         (
             "play",
             "clientbound",
+            "minecraft:player_look_at",
+            play::clientbound::PLAYER_LOOK_AT,
+        ),
+        (
+            "play",
+            "clientbound",
             "minecraft:player_position",
             play::clientbound::PLAYER_POSITION,
         ),
@@ -547,6 +553,18 @@ fn every_packet_id_matches_the_official_report() {
             "clientbound",
             "minecraft:system_chat",
             play::clientbound::SYSTEM_CHAT,
+        ),
+        (
+            "play",
+            "clientbound",
+            "minecraft:player_chat",
+            play::clientbound::PLAYER_CHAT,
+        ),
+        (
+            "play",
+            "clientbound",
+            "minecraft:disguised_chat",
+            play::clientbound::DISGUISED_CHAT,
         ),
         (
             "play",

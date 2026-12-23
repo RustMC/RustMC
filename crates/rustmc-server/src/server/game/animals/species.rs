@@ -15,6 +15,7 @@ use std::collections::BTreeMap;
 
 use crate::server::ProtocolIds;
 use crate::server::game::entity_files::ChunkPos;
+use crate::server::game::harm::{Exposure, Frailty, MobBody, Protection, Shape};
 use crate::storage::nbt::Tag;
 
 /// Supported passive animal species.
@@ -221,7 +222,10 @@ pub(in crate::server::game) struct Animal {
     pub in_love_ticks: u32,
     pub breed_cooldown: u32,
     pub mate_ticks: u32,
-    pub hurt_ticks: u32,
+    pub protection: Protection,
+    pub exposure: Exposure,
+    /// What those who see it were last told of that.
+    pub shown: Exposure,
     pub panic_ticks: u32,
     pub panic_dir: [f64; 2],
     pub dying_ticks: Option<u32>,
@@ -255,6 +259,25 @@ impl Animal {
 
     pub(in crate::server::game) fn bounds(&self) -> (f64, f64) {
         self.kind.bounds(self.is_baby())
+    }
+
+    /// The animal as the world finds it.
+    pub(in crate::server::game) fn body(&self) -> MobBody {
+        let (half_width, height) = self.bounds();
+        MobBody {
+            position: self.position,
+            shape: Shape {
+                half_width,
+                height,
+                eye_height: self.eye_height(),
+            },
+            on_ground: self.on_ground,
+            frailty: Frailty {
+                falls: self.kind != AnimalKind::Chicken,
+                ..Frailty::default()
+            },
+            exposure: self.exposure,
+        }
     }
 
     /// Height of the eyes above the feet.
@@ -302,7 +325,9 @@ impl Animal {
             in_love_ticks: 0,
             breed_cooldown: 0,
             mate_ticks: 0,
-            hurt_ticks: 0,
+            protection: Protection::default(),
+            exposure: Exposure::of_mob(&BTreeMap::new(), position[1]),
+            shown: Exposure::of_mob(&BTreeMap::new(), position[1]),
             panic_ticks: 0,
             panic_dir: [1.0, 0.0],
             dying_ticks: None,

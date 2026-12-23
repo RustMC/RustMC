@@ -69,8 +69,12 @@ underscores (`online-mode` becomes `online_mode`).
 | `ops_file` | `ops.json` | Operator list in vanilla's `ops.json` format. |
 | `whitelist` | `false` | Only players in `whitelist_file`, and operators, may join. |
 | `enforce_whitelist` | `false` | Turning the whitelist on or reloading it disconnects players who are not on it. |
+| `enforce_secure_profile` | `true` | In online mode, players whose client has no chat key cannot chat. |
+| `chat_spam_threshold_seconds` | `10` | Each message adds one second to a player's count and each second takes one away; at this count they are disconnected. Operators have no limit. `0` turns it off. |
+| `command_spam_threshold_seconds` | `10` | The same for commands, with their own count. |
 | `whitelist_file` | `whitelist.json` | Whitelist in vanilla's format. |
 | `banned_players_file` | `banned-players.json` | Player bans in vanilla's format. |
+| `banned_ips_file` | `banned-ips.json` | Address bans in vanilla's format. |
 | `autosave_interval_seconds` | `300` | Seconds between saves, 10 to 3,600; edits in between are kept by the journal. |
 | `generation_workers` | cores minus one | Chunk generation threads, 1 to 64. |
 | `session_server` | Mojang's | Session server base URL for online mode. |

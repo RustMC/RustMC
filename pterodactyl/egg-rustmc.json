@@ -25,7 +25,7 @@
     },
     "scripts": {
         "installation": {
-            "script": "#!/bin/bash\n# Downloads a RustMC release from GitHub.\nset -euo pipefail\napt-get update -qq\napt-get install -y -qq curl jq ca-certificates\ncd /mnt/server\nreleases=https://api.github.com/repos/RustMC/RustMC/releases\nif [ \"${RUSTMC_VERSION}\" = latest ]; then\n    release=$(curl -fsSL \"$releases\" | jq '.[0]')\nelse\n    release=$(curl -fsSL \"$releases/tags/${RUSTMC_VERSION}\")\nfi\nurl=$(jq -r '.assets[] | select(.name | endswith(\"linux-x86_64.tar.gz\")) | .browser_download_url' <<< \"$release\")\necho \"Downloading $url\"\ncurl -fsSL \"$url\" -o rustmc.tar.gz\ncurl -fsSL \"$url.sha256\" | awk '{print $1 \"  rustmc.tar.gz\"}' | sha256sum -c -\ntar -xzf rustmc.tar.gz --strip-components=1\nrm rustmc.tar.gz\nchmod +x rustmc-server\necho \"RustMC is installed.\"\n",
+            "script": "#!/bin/bash\n# Downloads a RustMC release from GitHub. Uses only what the image already has:\n# packages for its old Debian version cannot be relied on.\nset -euo pipefail\ncd /mnt/server\nreleases=https://api.github.com/repos/RustMC/RustMC/releases\nif [ \"${RUSTMC_VERSION}\" = latest ]; then\n    from=\"$releases\"\nelse\n    from=\"$releases/tags/${RUSTMC_VERSION}\"\nfi\n# The newest release comes first.\nurl=$(curl -fsSL \"$from\" | grep -o 'https://[^\"]*-linux-x86_64\\.tar\\.gz\"' | tr -d '\"' | sed -n 1p || true)\nif [ -z \"$url\" ]; then\n    echo \"Release ${RUSTMC_VERSION} was not found, or has no download for Linux.\"\n    exit 1\nfi\necho \"Downloading $url\"\ncurl -fsSL \"$url\" -o rustmc.tar.gz\ncurl -fsSL \"$url.sha256\" | awk '{print $1 \"  rustmc.tar.gz\"}' | sha256sum -c -\ntar -xzf rustmc.tar.gz --strip-components=1\nrm rustmc.tar.gz\nchmod +x rustmc-server\necho \"RustMC is installed.\"\n",
             "container": "ghcr.io/pterodactyl/installers:debian",
             "entrypoint": "bash"
         }
@@ -33,12 +33,12 @@
     "variables": [
         {
             "name": "RustMC version",
-            "description": "A release such as v0.1.0-mc26.3, or latest for the newest one.",
+            "description": "A release such as v0.3.0-mc26.3, or latest for the newest one.",
             "env_variable": "RUSTMC_VERSION",
             "default_value": "latest",
             "user_viewable": true,
             "user_editable": true,
-            "rules": "required|string|max:40",
+            "rules": "required|string|max:40|regex:/^[A-Za-z0-9._-]+$/",
             "field_type": "text"
         }
     ]

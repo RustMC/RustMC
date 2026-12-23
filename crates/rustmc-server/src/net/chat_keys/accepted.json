@@ -1,0 +1,19 @@
+{
+  "about": "Made-up account and keys; the official 26.3 server accepted the key and the second message on 22 December 2026.",
+  "service_key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA3Wj4YLP7nglzJs/xHc0Lu93kJkMjBnoRzdeHddaVqLCQDWYAqA+owE3vQt56ThQxzTqVdcrEvbpRncSS+Lq22I/U1BqIPkFgiTjU84r91IxbR1SZ1mpez2ZNWoOupReL6eFsVagJ86KPhT/YRO0xlPyDGw5a2PT+Zjzqz2AP8UxLcdRgs8ce7b9Qk5nPK0xzBKHZV43uA+o5FYDaKrTaTHfSjW/fX6JGIt+vzfBsNDzV7FnkV5o/ReOTIj/AEBLO2odJ3dWzdR5NFk9KmEpngXLCk7wqGovuIvNOwZgghal+p5K98QaZT66NhOL45o75GLOriN0uOlgKQObBWotQ/QIDAQAB",
+  "player": "ea283120d753347990329e51bbc1b8c0",
+  "session": "e276340e5ff6c8b060fee51054a48d97",
+  "expires_at": 1797967703344,
+  "player_key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAoMOjStzsnkPqjaRilAiWzM0636ImY0Rnv0lP/qbNKmgKt2/FFRvRRk0pQSrD0uaYMo7GpJ+arA9GRXkOC6j5AK1Qmb1Wi59rSRe8tDEpUw1fUKk2U0vlCXkF61kseSvV+BaLTXKFaanfZoWdOclgrh+gEuwqd71wNx6EGWEOuv8fM372OUzVj34xaeXZfCIhwEDbsXOY1HTxskVpCZcMLV5LJvUDdwiVmM+Mh3IM2GYuz62IPSywQpHXB9sR68ZEBxBtVPN7VUefnFjDtTZwOUwOW1lc+UEgIgeHn8/59jd/mCjXFImDIT/l7rwTuprDfNlLTNGpD3E4C/BSWBV8AwIDAQAB",
+  "key_signature": "cBcYV3UecLonEPEyDjsfFI890/A8wCz4/01T1TgUv5+0ZtEtTZ98RRYqVIDVSSJHzsh4ws8ztW9jq3DRu/TAHMT7BIy//clBMrFhUjuW+CXvN8TVJ9Wy7iDUxoY7aq2mJnf1/86co10CzdXxS13GkcdJEh6yIwrtIFxb431EqQ5x6xUx1/XDoHbnTp7Z8HMo4jZq3V1mFYjZupvA8vfj2iYKfBA51MLYpAeRBcGmSkHjerK0A3aeiHZjjmAGFUYCw5QLEvpuNpOfv9QYy7aJmJaSupzgsSVHQHe7nSiyJd3Ph+8LoJicri8dK+kMlcbur+GqZvasjJgt7xbRKZgfbg==",
+  "message": {
+    "index": 1,
+    "salt": -3,
+    "timestamp": 1797964104151,
+    "text": "höllo wörld",
+    "seen": [
+      "BFs5OoC8jMXTAHf/5GjJOXfm+50ov3RylsJ6bthxIx8xSh4KdVSyDvocNXhG+V4jkmn2wYMy55AEmqpB02Z60S/GuW/JbCXtNkRAlDpkapkj4awIdvAoZi/SnZZ1zJxNv0PE4eAk7dWpj/iD8UFnM8X0x5dlySJKxKOjS8Oc8HQYxWsiU9n0qwTV9y9B0B1eaOiP4VB1maztgMQ2WYl0zfMRjHVj7IdK+JVVzLY6i4835fVXpw/9TgErJEGZOTOOTxPihy3PspCI9tDJl9DMp1zBR8vMsnPVKprwXS4o+kf0C/SqKtPWRN9aDQXQWu+YcP/n/2QV5LQtuV8ESL0bVQ=="
+    ],
+    "signature": "ZB1ltBnCWlR08ipA+HoUaQhrZL+byw5bhGvJEbG0hdHvXyiHg7oVPz+BYiwxm1364u3x/tetYy44NE880sMnWXJWQslS4zwiixbntMmCZubDkAVQN3YgBq/lLOxevVrLfxpEUUpGISjvB5ts7f8+ctpG7tVBZwq7IShRvdRHCc0ntDLRePAvnV14WV81To3ueN1upIZcKU2pGX/wq5NHfx/nXIYrugPdkXBK/lO+/N25RuAZCsvlPFiVIj5ZAWCeH75w1bM+n+WVwoqURntREyQZtanPC9BzrTwSj5/98baRESlc9Zvx3hNrtDd7Fyq7O5wjvqn0fV0sI7lExO3UPg=="
+  }
+}

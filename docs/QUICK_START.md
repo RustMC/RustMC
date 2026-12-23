@@ -1,6 +1,6 @@
 # Start a RustMC server
 
-RustMC 0.3.0 is for **Minecraft Java Edition 26.3**. It is an early version: do
+RustMC 0.4.0 is for **Minecraft Java Edition 26.3**. It is an early version: do
 not use it for a world you care about. What works and what is missing is in
 [STAGE.md](STAGE.md).
 
@@ -43,6 +43,9 @@ save and quit.
 | `difficulty` | `easy` | `peaceful`, `easy`, `normal` or `hard` |
 | `white-list` | `false` | Only players on the [whitelist](COMMANDS.md), and operators, may join |
 | `enforce-whitelist` | `false` | Turning the whitelist on also disconnects players who are not on it |
+| `enforce-secure-profile` | `true` | With `online-mode`, only players whose game signs their messages can chat; the normal game does |
+| `chat-spam-threshold-seconds` | `10` | Players who send about this many messages at once are disconnected, except operators; `0` is no limit |
+| `command-spam-threshold-seconds` | `10` | The same for commands |
 | `view-distance` | `10` | In chunks, 2 to 32 |
 | `level-name` | `world` | The folder of the world |
 | `level-seed` | | A number or a word; empty is random. Only for a new world |
@@ -55,6 +58,11 @@ Other settings in the file are left alone, but do nothing yet.
 Download `egg-rustmc.json` from the release and import it in the admin area
 under *Nests*. Then make a server with it as with any other Minecraft server:
 the panel asks for the EULA, sets the port and knows when the server is up.
+The first start downloads the official data and needs the internet. To update,
+stop the server and use *Reinstall Server*: the world and the settings stay.
+
+The egg that came with version 0.3.0 no longer installs. Import the one from a
+newer release over it.
 
 ## Good to know
 
@@ -66,6 +74,8 @@ the panel asks for the EULA, sets the port and knows when the server is up.
 - For a computer without Java, do the first start on another one and copy the
   folder `official-26-3` next to the server.
 - For a new world, change `level-name`.
+- Others should join? [HOSTING.md](HOSTING.md) explains running it as a service,
+  updates, backups and safety.
 - More settings are available with a configuration file; see
   [SERVER.md](SERVER.md).
 - Stuck? Ask on [Discord](https://discord.gg/8h6gsAFHTP).

@@ -39,6 +39,8 @@ fn every_usage_line_parses_to_a_command_of_that_table_row() {
         "kick Steve",
         "ban Steve",
         "pardon Steve",
+        "ban-ip 10.0.0.7 being rude",
+        "pardon-ip 10.0.0.7",
         "banlist",
         "whitelist on",
         "op Steve",
@@ -79,7 +81,8 @@ fn teleport_takes_positions_players_and_targets() {
         Ok(Command::Teleport {
             targets: None,
             destination: Destination::Position(Coordinates3 {
-                x: Coordinate::Absolute(1.0),
+                // A whole number is the middle of the block.
+                x: Coordinate::Absolute(1.5),
                 y: Coordinate::Relative(2.0),
                 z: Coordinate::Absolute(-3.5),
             }),
@@ -93,6 +96,57 @@ fn teleport_takes_positions_players_and_targets() {
         })
     );
     assert!(parse("tp ^ ^ ^1").is_err(), "local coordinates are refused");
+}
+
+#[test]
+fn teleport_takes_a_direction_after_the_place() {
+    let look = |words: &str| match parse(&format!("tp @s 1.0 2 3.0 {words}")) {
+        Ok(Command::Teleport {
+            destination: Destination::Facing(at, look),
+            ..
+        }) => {
+            assert_eq!(at.resolve((0.0, 0.0, 0.0)), (1.0, 2.0, 3.0));
+            Some(look)
+        }
+        _ => None,
+    };
+    let steve = |eyes| {
+        Some(Look::Player {
+            target: TargetSelector::Named("Steve".to_owned()),
+            eyes,
+        })
+    };
+    assert_eq!(
+        look("-90 ~5"),
+        Some(Look::Rotation(
+            Coordinate::Absolute(-90.0),
+            Coordinate::Relative(5.0)
+        ))
+    );
+    let Some(Look::At(at)) = look("facing 0 4 0.0") else {
+        panic!("a place to face");
+    };
+    assert_eq!(at.resolve((0.0, 0.0, 0.0)), (0.5, 4.0, 0.0));
+    assert_eq!(look("facing entity Steve"), steve(false));
+    assert_eq!(look("facing entity Steve feet"), steve(false));
+    assert_eq!(look("facing entity Steve eyes"), steve(true));
+    for wrong in [
+        "90",
+        "a b",
+        "^ ^",
+        "NaN 0",
+        "1e300 0",
+        "0 inf",
+        "facing",
+        "facing entity",
+        "facing 1 2",
+        "facing entity Steve nose",
+        "0 0 0",
+    ] {
+        assert_eq!(look(wrong), None, "{wrong}");
+    }
+    // As on the official server, only with the players named before the place.
+    assert!(parse("tp 1 2 3 -90 0").is_err());
 }
 
 #[test]
@@ -167,6 +221,8 @@ fn every_command_has_the_level_listed_for_its_name() {
         "kick Alex",
         "ban Alex griefing",
         "pardon Alex",
+        "ban-ip Alex",
+        "pardon-ip 10.0.0.7",
         "banlist players",
         "whitelist add Alex",
         "op Alex",
@@ -179,4 +235,31 @@ fn every_command_has_the_level_listed_for_its_name() {
         .collect();
     let listed: Vec<&str> = COMMANDS.iter().map(|(name, _, _)| *name).collect();
     assert_eq!(names, listed);
+}
+
+#[test]
+fn the_ban_list_is_shown_whole_or_by_kind() {
+    for (line, kind) in [
+        ("banlist", BanKind::All),
+        ("banlist players", BanKind::Players),
+        ("banlist ips", BanKind::Addresses),
+    ] {
+        assert_eq!(parse(line), Ok(Command::BanList(kind)));
+    }
+    assert!(parse("banlist everything").is_err());
+}
+
+#[test]
+fn the_signed_part_of_a_command_is_its_message() {
+    for (line, signed) in [
+        ("say hi there", Some(("message", "hi there"))),
+        ("kick Steve too loud", Some(("reason", "too loud"))),
+        ("ban Steve too loud", Some(("reason", "too loud"))),
+        ("ban-ip 10.0.0.7 too loud", Some(("reason", "too loud"))),
+        ("ban-ip 10.0.0.7", None),
+        ("list", None),
+        ("tp @s 1 2 3", None),
+    ] {
+        assert_eq!(message_argument(line), signed, "{line}");
+    }
 }

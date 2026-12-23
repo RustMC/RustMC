@@ -6,15 +6,16 @@
 //!
 //! Why: Survival gameplay needs genuine nighttime danger and combat loops with
 //! distinct mob behaviors, armor/shield counterplay, and loot rewards.
-//! Done: `MonsterKind`, `MonsterTypeIds`, `Monster`; zombie melee chase +
-//! sunlight burn; skeleton bow equipment + arrow shooting + strafing/retreat +
-//! sunlight burn; spider daylight neutrality + provocation + vertical wall
+//! Done: `MonsterKind`, `MonsterTypeIds`, `Monster`; zombie melee chase;
+//! skeleton bow equipment + shooting (`archer`) + retreat; spider daylight
+//! neutrality + provocation + vertical wall
 //! climbing; creeper silent approach + 30-tick swell/cancel fuse + `EXPLODE`
 //! (`36`) packet (what it does: `explosion`); natural night spawning
 //! (`24..48` blocks), despawning far from players or on Peaceful;
 //! player melee attacks with knockback, hurt frames, death animation, vanilla
 //! loot, and `5 XP` orb drops.
-//! Kept in the world's entity files (`entity_files`).
+//! Kept in the world's entity files (`entity_files`). What the world does to
+//! them, sunlight among it: `harm::mobs`.
 //! TODO: charged creepers (lightning), spider jockeys, baby zombies, mob
 //! pathfinding around walls (uses direct steering + ledge jump / wall climb),
 //! and cave block-light spawning during daytime.
@@ -25,6 +26,7 @@
 //! and `entity.*` sound IDs measured live on Official Java 26.3
 //! (`docs/PROVENANCE.md`); minecraft.wiki `Zombie`, `Skeleton`, `Spider`, `Creeper`.
 
+mod archer;
 mod despawn;
 mod packets;
 mod persist;
@@ -38,19 +40,21 @@ use packets::{
     ExplodeIds, explode_packet, monster_metadata_packet, monster_movement_packets,
     monster_spawn_packets, remove_entity,
 };
+use projectiles::Shot;
 pub(super) use projectiles::{ARROW_ENTITY_TYPE, Arrow};
 pub use species::MonsterKind;
 pub(super) use species::{Monster, MonsterTypeIds};
 
 use super::Game;
 use super::animals::{
-    ATTACK_REACH, DEATH_REMOVE_TICKS, ENTITY_EVENT_DEATH, HURT_IMMUNITY_TICKS, box_clear,
-    is_passable_block, weapon_damage,
+    ATTACK_REACH, DEATH_REMOVE_TICKS, ENTITY_EVENT_DEATH, is_passable_block, weapon_damage,
 };
 use super::combat::{Difficulty, damage_after_armor};
 use super::entity_files::{ChunkPos, Kept};
 use super::explosion::blast::Blast;
+use super::harm::{EASY_DROP, Exposure, Protection, Source, drop_dared};
 use super::health::{Cause, takes_damage};
+use super::stride::{Legs, Stance};
 use crate::chunk_adapter::StateKind;
 use crate::item::ItemStack;
 use crate::java_packets::play::clientbound;
@@ -65,10 +69,6 @@ use crate::storage::mobs::SavedMob;
 
 /// Players closer than this are told of an explosion.
 const EXPLOSION_SEEN_WITHIN: f64 = 64.0;
-const GRAVITY: f64 = 0.08;
-const JUMP_VELOCITY: f64 = 0.42;
-const WATER_BUOYANCY: f64 = 0.05;
-const BOX_EPS: f64 = 0.01;
 
 const KNOCKBACK_HORIZONTAL: f64 = 0.38;
 const KNOCKBACK_VERTICAL: f64 = 0.28;
@@ -121,6 +121,7 @@ impl Game {
             return None;
         }
         let entity_id = self.take_entity_id();
+        let exposure = Exposure::of_mob(&mob.other, mob.placed.position[1]);
         let monster = Monster {
             kind,
             entity_id,
@@ -131,14 +132,15 @@ impl Game {
             pitch: mob.pitch,
             on_ground: mob.placed.on_ground,
             health: mob.health,
-            hurt_ticks: 0,
+            protection: Protection::default(),
             attack_cooldown: 10,
             dying_ticks: None,
-            on_fire: false,
-            fire_changed: false,
-            fire_damage_ticks: 0,
+            exposure,
+            shown: exposure,
             swelling: false,
             swell_changed: false,
+            bow_ticks: None,
+            bow_changed: false,
             fuse_ticks: 0,
             provoked_ticks: 0,
             left_alone_ticks: 0,
@@ -182,7 +184,7 @@ impl Game {
             return true;
         };
         if !mob.is_alive()
-            || mob.hurt_ticks > 0
+            || !mob.protection.lets_through(damage)
             || mob.distance_sq_to_eye(eye) > ATTACK_REACH * ATTACK_REACH
         {
             return true;
@@ -192,10 +194,16 @@ impl Game {
         let dx = mob.position[0] - attacker_pos[0];
         let dz = mob.position[2] - attacker_pos[2];
         let len = (dx * dx + dz * dz).sqrt().max(0.001);
-        mob.velocity[0] = dx / len * KNOCKBACK_HORIZONTAL;
-        mob.velocity[1] = KNOCKBACK_VERTICAL;
-        mob.velocity[2] = dz / len * KNOCKBACK_HORIZONTAL;
-        if self.hurt_monster(entity_id, damage, attacker_eid, attacker_pos) {
+        if mob.protection.is_over() {
+            mob.velocity[0] = dx / len * KNOCKBACK_HORIZONTAL;
+            mob.velocity[1] = KNOCKBACK_VERTICAL;
+            mob.velocity[2] = dz / len * KNOCKBACK_HORIZONTAL;
+        }
+        let source = Source::Creature {
+            id: attacker_eid,
+            from: attacker_pos,
+        };
+        if self.hurt_monster(entity_id, damage, source) == Some(true) {
             let at = [pos[0], pos[1] + 0.5, pos[2]];
             self.spawn_xp_orbs(at, HOSTILE_XP_REWARD);
         }
@@ -203,22 +211,30 @@ impl Game {
     }
 
     /// Takes health from a living monster, with its sound, look and drops.
-    /// `from` is where the damage came from. Returns whether it died.
-    fn hurt_monster(
+    /// Returns whether it died, or `None` if an earlier hit still protected it.
+    pub(super) fn hurt_monster(
         &mut self,
         entity_id: i32,
         damage: f32,
-        attacker_eid: i32,
-        from: [f64; 3],
-    ) -> bool {
-        let Some(mob) = self.monsters.get_mut(&entity_id) else {
-            return false;
+        source: Source,
+    ) -> Option<bool> {
+        let mob = self
+            .monsters
+            .get_mut(&entity_id)
+            .filter(|mob| mob.is_alive())?;
+        let (mut damage, fresh) = mob.protection.take(damage, &source)?;
+        let armor_helps = match source {
+            Source::Creature { .. } => true,
+            Source::World(hazard) => hazard.armor_helps(),
         };
-        let damage = damage_after_armor(damage, mob.kind.armor(), 0.0);
+        if armor_helps {
+            damage = damage_after_armor(damage, mob.kind.armor(), 0.0);
+        }
         mob.health = (mob.health - damage).max(0.0);
-        mob.hurt_ticks = HURT_IMMUNITY_TICKS;
         mob.left_alone_ticks = 0;
-        mob.on_ground = false;
+        if fresh && matches!(source, Source::Creature { .. }) {
+            mob.on_ground = false;
+        }
         mob.moved = true;
         mob.meta_dirty = true;
 
@@ -229,21 +245,29 @@ impl Game {
             mob.dying_ticks = Some(DEATH_REMOVE_TICKS);
             mob.swelling = false;
         }
-        let hurt_yaw = (from[0] - pos[0]).atan2(pos[2] - from[2]).to_degrees() as f32;
         if killed {
             self.entity_work.note_gone(entity_id, mob);
         } else {
             self.entity_work.note(entity_id, mob.chunk());
         }
-        self.broadcast_monster_damage(entity_id, attacker_eid, hurt_yaw);
+        match source {
+            Source::Creature { id, from } if fresh => {
+                let hurt_yaw = (from[0] - pos[0]).atan2(pos[2] - from[2]).to_degrees() as f32;
+                self.broadcast_monster_damage(entity_id, id, hurt_yaw);
+            }
+            Source::World(hazard) if fresh => {
+                self.broadcast_world_damage(None, entity_id, hazard);
+            }
+            _ => {}
+        }
         if killed {
             self.play_monster_sound(pos, kind.death_sound(), 1.0, 1.0);
             self.broadcast_monster_event(entity_id, ENTITY_EVENT_DEATH);
             self.drop_monster_loot(kind, pos);
-        } else {
+        } else if fresh {
             self.play_monster_sound(pos, kind.hurt_sound(), 1.0, 1.0);
         }
-        killed
+        Some(killed)
     }
 
     /// Hurts and pushes a monster in an explosion. It leaves no experience.
@@ -256,9 +280,11 @@ impl Game {
         }
         mob.on_ground = false;
         mob.moved = true;
-        if mob.hurt_ticks == 0 {
-            self.hurt_monster(id, damage, blast.source, blast.center);
-        }
+        let source = Source::Creature {
+            id: blast.source,
+            from: blast.center,
+        };
+        self.hurt_monster(id, damage, source);
     }
 
     /// Ticks every hostile monster, natural night spawning, arrows, and viewer sync.
@@ -288,9 +314,11 @@ impl Game {
         let ids: Vec<i32> = self.monsters.keys().copied().collect();
         let mut to_remove = Vec::new();
         let mut melee_hits: Vec<(ConnectionId, f32, i32, [f64; 3], &'static str)> = Vec::new();
-        let mut shots: Vec<(i32, [f64; 3], [f64; 3], f32)> = Vec::new();
+        let mut shots: Vec<Shot> = Vec::new();
         let mut explosions: Vec<(i32, [f64; 3])> = Vec::new();
         let mut sounds: Vec<([f64; 3], &'static str, f32)> = Vec::new();
+        // Those that moved, and from where.
+        let mut stepped = Vec::new();
 
         let mut watched = BTreeMap::new();
         for eid in ids {
@@ -313,7 +341,7 @@ impl Game {
                 continue;
             }
 
-            mob.hurt_ticks = mob.hurt_ticks.saturating_sub(1);
+            mob.protection.tick();
             mob.attack_cooldown = mob.attack_cooldown.saturating_sub(1);
             mob.provoked_ticks = mob.provoked_ticks.saturating_sub(1);
             if mob.ambient_ticks <= 1 {
@@ -323,36 +351,6 @@ impl Game {
                 mob.ambient_ticks = 180 + self.random.next_int() % 200;
             } else {
                 mob.ambient_ticks -= 1;
-            }
-
-            // Undead sunlight burn (daytime + clear sky + not in water).
-            if mob.kind.burns_in_sunlight() {
-                let in_water = self.monster_in_fluid(mob.position);
-                let exposed = !night && !in_water && self.is_sky_exposed(mob.position);
-                if exposed != mob.on_fire {
-                    mob.on_fire = exposed;
-                    mob.fire_changed = true;
-                    mob.meta_dirty = true;
-                }
-                if mob.on_fire {
-                    mob.fire_damage_ticks += 1;
-                    if mob.fire_damage_ticks >= 20 {
-                        mob.fire_damage_ticks = 0;
-                        mob.health = (mob.health - 1.0).max(0.0);
-                        mob.meta_dirty = true;
-                        sounds.push((mob.position, mob.kind.hurt_sound(), 0.7));
-                        if mob.health <= 0.0 {
-                            mob.dying_ticks = Some(DEATH_REMOVE_TICKS);
-                            sounds.push((mob.position, mob.kind.death_sound(), 1.0));
-                            self.broadcast_monster_event(eid, ENTITY_EVENT_DEATH);
-                            self.entity_work.note_gone(eid, &mut mob);
-                            self.monsters.insert(eid, mob);
-                            continue;
-                        }
-                    }
-                } else {
-                    mob.fire_damage_ticks = 0;
-                }
             }
 
             // Target selection (spiders are neutral during bright day unless provoked).
@@ -395,24 +393,7 @@ impl Game {
                         } else if dist < 4.5 {
                             desired_vel = [-dx / horiz * speed * 0.7, -dz / horiz * speed * 0.7];
                         }
-                        if dist <= 15.0 && mob.attack_cooldown == 0 {
-                            mob.attack_cooldown = match difficulty {
-                                Difficulty::Hard => 25,
-                                Difficulty::Normal => 35,
-                                _ => 40,
-                            };
-                            let arrow_dmg = match difficulty {
-                                Difficulty::Hard => 4.0,
-                                Difficulty::Normal => 3.0,
-                                _ => 2.0,
-                            };
-                            shots.push((
-                                eid,
-                                [mob.position[0], mob.position[1] + 1.5, mob.position[2]],
-                                [target_pos[0], target_pos[1] + 1.0, target_pos[2]],
-                                arrow_dmg,
-                            ));
-                        }
+                        shots.extend(self.aim_bow(&mut mob, tid, dist));
                     }
                     MonsterKind::Creeper => {
                         let speed = mob.kind.move_speed();
@@ -440,6 +421,7 @@ impl Game {
                     }
                 }
             } else {
+                mob.lower_bow();
                 // Cancel swelling if target vanished.
                 if mob.swelling {
                     mob.swelling = false;
@@ -472,6 +454,18 @@ impl Game {
                 }
             }
 
+            let deepest = if nearest.is_some() {
+                drop_dared(mob.health, mob.kind.max_health())
+            } else {
+                EASY_DROP
+            };
+            if mob.on_ground
+                && self.is_risky_way(mob.position, desired_vel, mob.body().shape, deepest)
+            {
+                desired_vel = [0.0; 2];
+                mob.wander_target = None;
+            }
+
             let before = mob.position;
             self.step_monster_physics(&mut mob, desired_vel);
             let next = mob.chunk();
@@ -481,15 +475,17 @@ impl Game {
             } else if next != chunk {
                 self.entity_work.note_crossing(eid, chunk, next);
             }
+            stepped.push((eid, before));
             self.monsters.insert(eid, mob);
         }
+        self.harm_mobs(&stepped);
 
         for (tid, dmg, attacker_eid, pos, name) in melee_hits {
             let _ =
                 self.damage_player_from_entity(tid, dmg, attacker_eid, pos, None, Cause::Mob(name));
         }
-        for (shooter_eid, from, target, dmg) in shots {
-            self.spawn_arrow(shooter_eid, "Skeleton", from, target, dmg);
+        for shot in shots {
+            self.spawn_arrow("Skeleton", shot);
         }
         for (eid, pos) in explosions {
             self.remove_monster_for_viewers(eid);
@@ -539,109 +535,30 @@ impl Game {
         }
     }
 
-    fn step_monster_physics(&self, mob: &mut Monster, desired_vel: [f64; 2]) {
-        let prev_pos = mob.position;
-        let prev_yaw = mob.yaw;
-        let (hw, h) = mob.kind.bounds();
-        let is_solid = |x: i32, y: i32, z: i32| self.is_monster_solid(x, y, z);
-
-        let vx = if mob.hurt_ticks > 4 {
-            mob.velocity[0] * 0.85
-        } else {
-            desired_vel[0]
+    fn step_monster_physics(&mut self, mob: &mut Monster, way: [f64; 2]) {
+        let (half_width, height) = mob.kind.bounds();
+        let legs = Legs {
+            half_width,
+            height,
+            slowest_fall: None,
+            climbs: mob.kind == MonsterKind::Spider,
         };
-        let vz = if mob.hurt_ticks > 4 {
-            mob.velocity[2] * 0.85
-        } else {
-            desired_vel[1]
+        let before = mob.position;
+        let mut stance = Stance {
+            position: mob.position,
+            velocity: mob.velocity,
+            on_ground: mob.on_ground,
         };
-        mob.velocity[0] = vx;
-        mob.velocity[2] = vz;
-
-        let mut blocked = false;
-        let mut need_jump = false;
-        let try_x = mob.position[0] + vx;
-        if box_clear(try_x, mob.position[1], mob.position[2], hw, h, &is_solid) {
-            mob.position[0] = try_x;
-        } else {
-            blocked = true;
-            if mob.on_ground
-                && box_clear(
-                    try_x,
-                    mob.position[1] + 1.0,
-                    mob.position[2],
-                    hw,
-                    h,
-                    &is_solid,
-                )
-            {
-                need_jump = true;
-            }
+        let knocked = mob.protection.is_knocked();
+        if self.stride_in_world(&mut stance, legs, way, knocked) {
+            mob.wander_target = None;
         }
-        let try_z = mob.position[2] + vz;
-        if box_clear(mob.position[0], mob.position[1], try_z, hw, h, &is_solid) {
-            mob.position[2] = try_z;
-        } else {
-            blocked = true;
-            if mob.on_ground
-                && box_clear(
-                    mob.position[0],
-                    mob.position[1] + 1.0,
-                    try_z,
-                    hw,
-                    h,
-                    &is_solid,
-                )
-            {
-                need_jump = true;
-            }
-        }
-
-        // Spiders climb vertical walls when blocked horizontally!
-        if blocked && mob.kind == MonsterKind::Spider {
-            mob.velocity[1] = 0.20;
-            mob.on_ground = false;
-        } else if need_jump && mob.on_ground {
-            mob.velocity[1] = JUMP_VELOCITY;
-            mob.on_ground = false;
-        }
-
-        if self.monster_in_fluid(mob.position) {
-            mob.velocity[1] = (mob.velocity[1] + WATER_BUOYANCY).min(0.15);
-            let ny = mob.position[1] + mob.velocity[1];
-            if box_clear(mob.position[0], ny, mob.position[2], hw, h, &is_solid) {
-                mob.position[1] = ny;
-            }
-            mob.on_ground = false;
-        } else {
-            let ny = mob.position[1] + mob.velocity[1];
-            if mob.velocity[1] <= 0.0 {
-                let below_y = (ny - BOX_EPS).floor() as i32;
-                if footprint_solid(mob.position[0], below_y, mob.position[2], hw, &is_solid) {
-                    mob.position[1] = f64::from(below_y + 1);
-                    mob.velocity[1] = 0.0;
-                    mob.on_ground = true;
-                } else {
-                    mob.position[1] = ny;
-                    mob.velocity[1] = ((mob.velocity[1] - GRAVITY) * 0.98).max(-1.0);
-                    mob.on_ground = false;
-                }
-            } else if box_clear(mob.position[0], ny, mob.position[2], hw, h, &is_solid) {
-                mob.position[1] = ny;
-                mob.velocity[1] = ((mob.velocity[1] - GRAVITY) * 0.98).max(-1.0);
-                mob.on_ground = false;
-            } else {
-                mob.velocity[1] = 0.0;
-                mob.on_ground = false;
-            }
-        }
-
-        let moved_sq = (mob.position[0] - prev_pos[0]).powi(2)
-            + (mob.position[1] - prev_pos[1]).powi(2)
-            + (mob.position[2] - prev_pos[2]).powi(2);
-        if moved_sq > 1e-6 || (mob.yaw - prev_yaw).abs() > 0.5 {
-            mob.moved = true;
-        }
+        Stance {
+            position: mob.position,
+            velocity: mob.velocity,
+            on_ground: mob.on_ground,
+        } = stance;
+        mob.moved |= mob.position != before;
     }
 
     pub(super) fn is_monster_solid(&self, x: i32, y: i32, z: i32) -> bool {
@@ -660,18 +577,11 @@ impl Game {
             .is_none_or(|n| !is_passable_block(n))
     }
 
-    fn monster_in_fluid(&self, pos: [f64; 3]) -> bool {
-        self.store
-            .block(
-                pos[0].floor() as i32,
-                pos[1].floor() as i32,
-                pos[2].floor() as i32,
-            )
-            .and_then(|s| self.source.tables.kind(s))
-            == Some(StateKind::Fluid)
-    }
-
-    fn is_sky_exposed(&self, pos: [f64; 3]) -> bool {
+    /// Whether the sun shines on a mob at `pos`.
+    pub(super) fn is_in_sunlight(&self, pos: [f64; 3]) -> bool {
+        if is_night_time(self.day_time) {
+            return false;
+        }
         let x = pos[0].floor() as i32;
         let z = pos[2].floor() as i32;
         let start_y = (pos[1] + 2.0).floor() as i32;
@@ -760,8 +670,9 @@ impl Game {
                 .then(|| Arc::new(monster_metadata_packet(mob)));
             mob.moved = false;
             mob.meta_dirty = false;
-            mob.fire_changed = false;
+            mob.shown = mob.exposure;
             mob.swell_changed = false;
+            mob.bow_changed = false;
 
             for viewer in self.players.values_mut() {
                 let visible = viewer.view.has_sent(chunk);
@@ -895,22 +806,4 @@ fn closest_target(
         }
     }
     best
-}
-
-fn footprint_solid<F>(x: f64, y: i32, z: f64, hw: f64, is_solid: &F) -> bool
-where
-    F: Fn(i32, i32, i32) -> bool,
-{
-    let min_x = (x - hw + BOX_EPS).floor() as i32;
-    let max_x = (x + hw - BOX_EPS).floor() as i32;
-    let min_z = (z - hw + BOX_EPS).floor() as i32;
-    let max_z = (z + hw - BOX_EPS).floor() as i32;
-    for bz in min_z..=max_z {
-        for bx in min_x..=max_x {
-            if is_solid(bx, y, bz) {
-                return true;
-            }
-        }
-    }
-    false
 }

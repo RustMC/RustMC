@@ -82,6 +82,8 @@ pub fn parse(input: &str) -> Result<RegistryManifest, String> {
         ("minecraft:dimension_type", "minecraft:overworld"),
         ("minecraft:worldgen/biome", "minecraft:plains"),
         ("minecraft:damage_type", "minecraft:generic"),
+        ("minecraft:chat_type", "minecraft:chat"),
+        ("minecraft:chat_type", "minecraft:say_command"),
     ] {
         if !registries
             .iter()
@@ -159,12 +161,12 @@ pub fn load(path: &Path) -> Result<RegistryManifest, String> {
 mod tests {
     use super::*;
 
-    const VALID: &str = "version = '26.3'\n[registries]\n'minecraft:dimension_type' = ['minecraft:overworld']\n'minecraft:worldgen/biome' = ['minecraft:plains']\n'minecraft:damage_type' = ['minecraft:generic']\n";
+    const VALID: &str = "version = '26.3'\n[registries]\n'minecraft:dimension_type' = ['minecraft:overworld']\n'minecraft:worldgen/biome' = ['minecraft:plains']\n'minecraft:damage_type' = ['minecraft:generic']\n'minecraft:chat_type' = ['minecraft:chat', 'minecraft:say_command']\n";
 
     #[test]
     fn accepts_required_local_identifiers() {
         let parsed = parse(VALID).unwrap();
-        assert_eq!(parsed.registries.len(), 3);
+        assert_eq!(parsed.registries.len(), 4);
     }
 
     #[test]

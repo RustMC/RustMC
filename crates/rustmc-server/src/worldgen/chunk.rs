@@ -43,12 +43,23 @@ pub fn biome_cell(qx: usize, qy: usize, qz: usize) -> usize {
     qy << 4 | qz << 2 | qx
 }
 
+/// A copy of `cells` without the sections at the top that are only air. Kept
+/// chunks are many, and more than half of each would be sky.
+pub fn without_sky(cells: &[State]) -> Vec<State> {
+    let used = cells
+        .chunks(SECTION_CELLS)
+        .rposition(|section| section.iter().any(|state| *state != AIR))
+        .map_or(0, |section| section + 1);
+    cells[..used * SECTION_CELLS].to_vec()
+}
+
 /// Terrain, carving and surface of one chunk, before decoration.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TerrainChunk {
     pub x: i32,
     pub z: i32,
-    /// [`CELLS`] block states in [`cell`] order.
+    /// Block states in [`cell`] order: [`CELLS`], or fewer once
+    /// [`without_sky`] took the air at the top away.
     pub blocks: Vec<State>,
     /// [`BIOME_CELLS`] biome numbers in [`biome_cell`] order.
     pub biomes: Vec<u16>,
@@ -60,11 +71,21 @@ pub struct TerrainChunk {
 
 impl TerrainChunk {
     /// A chunk of one state.
+    #[cfg(test)]
     pub fn filled(x: i32, z: i32, state: State) -> Self {
+        let mut chunk = Self::empty_in(Vec::new(), x, z);
+        chunk.blocks.fill(state);
+        chunk
+    }
+
+    /// A chunk of air that uses the room of `blocks`.
+    pub fn empty_in(mut blocks: Vec<State>, x: i32, z: i32) -> Self {
+        blocks.clear();
+        blocks.resize(CELLS, AIR);
         Self {
             x,
             z,
-            blocks: vec![state; CELLS],
+            blocks,
             biomes: vec![0; BIOME_CELLS],
             surface: [MIN_Y as i16; COLUMNS],
             ocean_floor: [MIN_Y as i16; COLUMNS],
@@ -83,9 +104,16 @@ impl TerrainChunk {
     /// The state at local `x`, `z` and absolute `y` inside the world.
     #[inline]
     pub fn get(&self, x: usize, y: i32, z: usize) -> State {
-        self.blocks[cell(x, (y - MIN_Y) as usize, z)]
+        self.at(cell(x, (y - MIN_Y) as usize, z))
     }
 
+    /// The state at `index` in [`cell`] order.
+    #[inline]
+    pub fn at(&self, index: usize) -> State {
+        self.blocks.get(index).copied().unwrap_or(AIR)
+    }
+
+    /// Only while the chunk is made: what is above the last block kept is air.
     #[inline]
     pub fn set(&mut self, x: usize, y: i32, z: usize, state: State) {
         self.blocks[cell(x, (y - MIN_Y) as usize, z)] = state;

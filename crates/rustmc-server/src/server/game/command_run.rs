@@ -13,7 +13,7 @@
 use super::Game;
 use super::chat::Sender;
 use super::commands::{
-    COMMANDS, Command, Destination, TimeAction, TimeQuery, WhitelistAction, required_level,
+    BanKind, COMMANDS, Command, Destination, TimeAction, TimeQuery, WhitelistAction, required_level,
 };
 use super::movement::in_world;
 use crate::commands::TargetSelector;
@@ -22,9 +22,10 @@ use crate::java_packets::play::clientbound;
 use crate::net::crypto::random_bytes;
 use crate::net::framing::Packet;
 use crate::net::identity::offline_uuid;
-use crate::server::access::DEFAULT_BAN_REASON;
+use crate::server::access::ip_bans::{ip_text, parse_ip};
+use crate::server::access::{DEFAULT_BAN_REASON, Terms};
 use crate::server::connection::{ConnectionId, Outgoing};
-use crate::server::join::{GameMode, abilities, ability, set_time, teleport};
+use crate::server::join::{GameMode, abilities, ability, set_time};
 use crate::server::launch::properties;
 use crate::server::log;
 use crate::server::world::view::chunk_of;
@@ -41,6 +42,7 @@ const TICKS_PER_DAY: u64 = crate::commands::TICKS_PER_DAY;
 
 type Outcome = Result<String, String>;
 
+mod teleport;
 #[cfg(test)]
 mod tests;
 
@@ -55,10 +57,7 @@ impl Game {
             }
             Command::List => Ok(self.list()),
             Command::Say(text) => {
-                let line = format!("[{}] {text}", self.name_of(sender));
-                if let Some(packet) = super::chat::system_message(&line) {
-                    self.broadcast(packet);
-                }
+                self.say(sender, &text);
                 Ok(String::new())
             }
             Command::GameMode { mode, target } => {
@@ -110,7 +109,9 @@ impl Game {
             }
             Command::Ban { player, reason } => self.ban(sender, &player, reason),
             Command::Pardon(player) => self.pardon(&player),
-            Command::BanList => Ok(self.banlist()),
+            Command::BanIp { target, reason } => self.ban_ip(sender, &target, reason),
+            Command::PardonIp(address) => self.pardon_ip(&address),
+            Command::BanList(kind) => Ok(self.banlist(kind)),
             Command::Whitelist(action) => self.whitelist(action),
             Command::Op(name) => self.op(&name, true),
             Command::Deop(name) => self.op(&name, false),
@@ -236,87 +237,6 @@ impl Game {
             .handle
             .send(Outgoing::Packet(abilities(mode, player.flying)));
         self.announce_game_mode(id);
-    }
-
-    fn teleport_command(
-        &mut self,
-        sender: Sender,
-        targets: Option<TargetSelector>,
-        destination: &Destination,
-    ) -> Outcome {
-        let targets = match &targets {
-            Some(selector) => self.resolve_targets(sender, selector)?,
-            None => vec![self.sender_player(sender)?],
-        };
-        let mut rotation = None;
-        let position = match destination {
-            Destination::Player(selector) => {
-                let to = self.resolve_targets(sender, selector)?;
-                let [only] = to.as_slice() else {
-                    return Err(
-                        "Only one player is allowed, but the selector allows more".to_owned()
-                    );
-                };
-                let to = self.players.get(only).ok_or("No player was found")?;
-                rotation = Some((to.yaw, to.pitch));
-                to.position
-            }
-            Destination::Position(coordinates) => {
-                let origin = match sender {
-                    Sender::Player(id) => self.players.get(&id).map(|p| p.position),
-                    Sender::Console => None,
-                };
-                if !coordinates.is_absolute() && origin.is_none() {
-                    return Err("The console can only use absolute coordinates".to_owned());
-                }
-                let [x, y, z] = origin.unwrap_or_default();
-                let (x, y, z) = coordinates.resolve((x, y, z));
-                [x, y, z]
-            }
-        };
-        if !in_world(position) {
-            return Err("Cannot teleport outside the world".to_owned());
-        }
-        let mut names = Vec::new();
-        for id in targets {
-            // Going to a player also means looking the way they do.
-            if let Some((yaw, pitch)) = rotation
-                && let Some(player) = self.players.get_mut(&id)
-            {
-                (player.yaw, player.pitch) = (yaw, pitch);
-            }
-            self.teleport_player(id, position);
-            names.push(self.name_of(Sender::Player(id)));
-        }
-        Ok(format!(
-            "Teleported {} to {:.2}, {:.2}, {:.2}",
-            names.join(", "),
-            position[0],
-            position[1],
-            position[2]
-        ))
-    }
-
-    /// Moves a player and makes their client follow.
-    pub(super) fn teleport_player(&mut self, id: ConnectionId, position: [f64; 3]) {
-        let Some(player) = self.players.get_mut(&id) else {
-            return;
-        };
-        player.next_teleport_id = player.next_teleport_id.wrapping_add(1);
-        let teleport_id = player.next_teleport_id;
-        player.awaiting_teleport = Some(teleport_id);
-        player.position = position;
-        player.moved = true;
-        player.health.reset_fall();
-        player.handle.send(Outgoing::Packet(teleport(
-            teleport_id,
-            position,
-            player.yaw,
-            player.pitch,
-        )));
-        for out in player.view.recenter(chunk_of(position[0], position[2])) {
-            player.handle.send(out);
-        }
     }
 
     fn give(
@@ -544,21 +464,91 @@ impl Game {
         }
     }
 
-    fn banlist(&self) -> String {
-        let bans = self.access.read(|access| access.active_bans());
+    /// Bans an address, or that of a player who is on, and disconnects
+    /// everybody who plays from it.
+    fn ban_ip(&mut self, sender: Sender, target: &str, reason: Option<String>) -> Outcome {
+        let ip = match parse_ip(target) {
+            Some(ip) => ip,
+            None => self
+                .named(target)?
+                .and_then(|id| self.players.get(&id))
+                .map(|player| player.handle.peer.ip().to_canonical())
+                .ok_or("Invalid IP address or unknown player")?,
+        };
+        let source = self.name_of(sender);
+        let shown = reason.as_deref().unwrap_or(DEFAULT_BAN_REASON).to_owned();
+        let added = self
+            .access
+            .ban_ip(ip, &source, reason)
+            .map_err(|error| format!("Could not save the ban list: {error}"))?;
+        if !added {
+            return Err("Nothing changed. That IP is already banned".to_owned());
+        }
+        let affected: Vec<(ConnectionId, String)> = self
+            .players
+            .iter()
+            .filter(|(_, player)| player.handle.peer.ip().to_canonical() == ip)
+            .map(|(id, player)| (*id, player.profile.name.clone()))
+            .collect();
+        let mut reply = format!("Banned IP {}: {shown}", ip_text(ip));
+        if !affected.is_empty() {
+            let names: Vec<&str> = affected.iter().map(|(_, name)| name.as_str()).collect();
+            let count = affected.len();
+            reply += &format!("\nThis ban affects {count} player(s): {}", names.join(", "));
+        }
+        // Whoever bans their own address reads the reply before they go.
+        let own = match sender {
+            Sender::Player(id) if affected.iter().any(|(gone, _)| *gone == id) => {
+                self.players.get(&id)
+            }
+            _ => None,
+        };
+        let told = own.is_some();
+        if let Some(player) = own {
+            for packet in reply.lines().filter_map(super::chat::system_message) {
+                player.handle.send(Outgoing::Packet(packet));
+            }
+        }
+        for (id, _) in affected {
+            self.remove_player_translated(id, "multiplayer.disconnect.ip_banned");
+        }
+        Ok(if told { String::new() } else { reply })
+    }
+
+    fn pardon_ip(&mut self, address: &str) -> Outcome {
+        let ip = parse_ip(address).ok_or("Invalid IP address")?;
+        let lifted = self
+            .access
+            .pardon_ip(ip)
+            .map_err(|error| format!("Could not save the ban list: {error}"))?;
+        if lifted {
+            Ok(format!("Unbanned IP {}", ip_text(ip)))
+        } else {
+            Err("Nothing changed. That IP isn't banned".to_owned())
+        }
+    }
+
+    fn banlist(&self, kind: BanKind) -> String {
+        let (players, addresses) = self
+            .access
+            .read(|access| (access.active_bans(), access.active_ip_bans()));
+        let players = players.into_iter().map(|ban| (ban.name, ban.terms));
+        let addresses = addresses
+            .into_iter()
+            .map(|ban| (ip_text(ban.ip), ban.terms));
+        let bans: Vec<(String, Terms)> = match kind {
+            BanKind::All => players.chain(addresses).collect(),
+            BanKind::Players => players.collect(),
+            BanKind::Addresses => addresses.collect(),
+        };
         if bans.is_empty() {
             return "There are no bans".to_owned();
         }
-        let mut lines = Vec::with_capacity(bans.len() + 1);
-        lines.push(format!("There are {} ban(s):", bans.len()));
-        for ban in bans {
-            lines.push(format!(
-                "{} was banned by {}: {}",
-                ban.name,
-                ban.source,
-                ban.display_reason()
-            ));
-        }
+        let mut lines = vec![format!("There are {} ban(s):", bans.len())];
+        lines.extend(bans.iter().map(|(who, terms)| {
+            let reason = terms.display_reason();
+            format!("{who} was banned by {}: {reason}", terms.source)
+        }));
         lines.join("\n")
     }
 

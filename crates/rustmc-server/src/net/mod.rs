@@ -6,6 +6,7 @@
 //! Done: see each submodule.
 //! TODO: proxy protocols, transfer packets.
 
+pub mod chat_keys;
 pub mod configuration;
 pub mod crypto;
 pub mod framing;

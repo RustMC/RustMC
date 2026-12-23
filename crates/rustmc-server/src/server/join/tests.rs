@@ -35,8 +35,10 @@ fn spawn() -> Spawn {
         max_players: 20,
         sea_level: 63,
         online_mode: true,
+        secure_chat: true,
         day_time: 1000,
         world_age: 5,
+        compass: [0, 118, 0],
     }
 }
 
@@ -57,7 +59,7 @@ fn login_lays_out_every_field_in_order() {
     assert_eq!(rest[..8], [0; 8], "hashed seed");
     assert_eq!(
         rest[8..],
-        [1, 0, 0, 0, 0, 0, 63, 1, 0],
+        [1, 0, 0, 0, 0, 0, 63, 1, 1],
         "mode, previous, debug, flat, death, portal, sea level, online, secure chat"
     );
 }
@@ -112,15 +114,26 @@ fn join_sequence_ends_with_the_first_teleport() {
             clientbound::LOGIN,
             clientbound::PLAYER_ABILITIES,
             clientbound::SET_TIME,
+            clientbound::SET_DEFAULT_SPAWN_POSITION,
             clientbound::SET_CHUNK_CACHE_CENTER,
             clientbound::GAME_EVENT,
             clientbound::PLAYER_POSITION
         ]
     );
     assert_eq!(
-        packets[3].body,
+        packets[4].body,
         [0, 0xff, 0xff, 0xff, 0xff, 0x0f],
         "chunk (0, -1)"
     );
-    assert_eq!(packets[5].body.len(), 1 + 6 * 8 + 2 * 4 + 4);
+    assert_eq!(packets[6].body.len(), 1 + 6 * 8 + 2 * 4 + 4);
+}
+
+/// The packet the official 26.3 server sent for a world that spawns at 0 118 0.
+#[test]
+fn the_compass_target_reads_like_the_official_one() {
+    let mut expected = vec![19];
+    expected.extend(b"minecraft:overworld");
+    expected.extend([0, 0, 0, 0, 0, 0, 0, 0x76]);
+    expected.extend([0; 8]);
+    assert_eq!(default_spawn([0, 118, 0]).body, expected);
 }

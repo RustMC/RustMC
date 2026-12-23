@@ -383,3 +383,97 @@ What this does not show:
   to build what it draws.
 - RustMC has no simulation distance; the Java servers used 5, SteelMC and
   Pumpkin their defaults.
+
+## Memory while exploring (23 December 2026)
+
+Creative flights at 180 blocks a second through a new world (seed 2026, view
+distance 12), on the development computer. Memory is that of the whole server
+process. One run each, so differences of a few percent mean nothing.
+
+| | Before | After |
+| --- | --- | --- |
+| One player, 20 seconds: at the end | 687 MB | 589 MB |
+| One player: highest | 688 MB | 590 MB |
+| One player: CPU time | 26.9 s | 26.6 s |
+| Eight players in different directions, 14 seconds: at the end | 3,903 MB | 3,195 MB |
+| Eight players: CPU time per chunk | 7.5 ms | 7.7 ms |
+
+Workers now make every chunk in the same buffers and keep exact copies, and the
+empty sky above a chunk is not kept. 3,125 chunks in five places were sent byte for
+byte as before. A smaller store of climate values (1,024 chunks instead of 4,096)
+would save another 50 MB for one player, but with eight it made each chunk cost 60%
+more CPU time, so it was left alone.
+
+### Giving memory back
+
+What was left after that was mostly memory the server had freed, but the usual memory
+manager of Linux (glibc) kept. On Linux RustMC now uses jemalloc. Same computer, on
+the version above; the eight players flew 80 blocks a second for 25 seconds:
+
+| | glibc | jemalloc |
+| --- | --- | --- |
+| One player, 18 seconds after the flight (two runs) | 591, 590 MB | 392, 376 MB |
+| One player: highest | 605 MB | 607 MB |
+| One player: CPU time | 27.6, 27.5 s | 27.0, 27.1 s |
+| Eight players, 15 seconds after the flight | 2,165 MB | 1,096 MB |
+| Eight players: highest | 2,166 MB | 2,121 MB |
+| Eight players: CPU time per chunk | 15.1 ms | 15.5 ms |
+| 8 seconds after all eight left | 2,166 MB | 583 MB |
+
+The highest value stays the same, so a server still needs room for it. mimalloc was
+tried too: 656 MB after the flight of one player, with 10% more CPU time.
+
+### Several explorers
+
+Eight players cost far more CPU time per chunk than one. The engine kept 1,024
+half-made pieces for the chunks next to them, for all players together, so terrain at
+the edge of every view was made again for each new row. Now it keeps 512 more for each
+further player, up to 8,192. The flight of eight players from above, one run each:
+
+| | 1,024 pieces | 4,608 pieces |
+| --- | --- | --- |
+| CPU time per chunk | 15.5 ms | 5.6 ms |
+| 15 seconds after the flight | 1,096 MB | 1,313 MB |
+| Highest | 2,121 MB | 2,262 MB |
+
+One player costs the same as before.
+
+## Hundreds of players (23 December 2026)
+
+Test players that join and then walk about, all at once, each within 20 blocks of
+where it started: in one place 64 blocks wide, where everybody sees everybody, or
+spread over 2,500 blocks. View distance 10, seed 2026, a new world, 30 seconds. The
+server and the players shared one computer with 20 threads, so a server with players
+elsewhere does a little better. One run each. A tick may take 50 ms.
+
+| | Before | After |
+| --- | --- | --- |
+| 500 in one place: mean tick, joining included | 26.1 ms | 8.4 ms |
+| 500 in one place: processor of the server | 5.6 threads | 1.1 threads |
+| 500 in one place: packets each player got per second | 4,874 | 9,305 |
+| 300 spread out: mean tick after joining | 10.5 ms | 4.5 ms |
+| 300 spread out: processor of the server | 1.6 threads | 1.3 threads |
+
+Nobody was disconnected in any run. In one place 500 players need about 1 GB of
+memory; 300 spread out needed 5.2 GB, because the server keeps 27,000 chunks for them.
+
+The moves of the players in one chunk are now queued once for all who see it, all that
+waits for a player is written in one go, and a player who has every chunk of the view
+is not looked at again.
+
+Joining got cheaper after that: a chunk is compressed once, when it is made, and not
+again for every player, and a player who waits for chunks is no longer compared with the
+whole view every tick. Players who all join in one place, within three seconds:
+
+| | Before | After |
+| --- | --- | --- |
+| 100 players: processor time per player, first 13 s | 140 ms | 59 ms |
+| 500 players: processor time per player, first 15 s | 134 ms | 51 ms |
+| 500 players: longest tick, three runs each | 136 to 165 ms | 26 to 54 ms |
+| 500 players: mean tick, joining included | 10.0 ms | 7.0 ms |
+| 300 spread out: memory | 5.2 GB | 3.6 GB |
+
+One player alone has the whole view after 0.40 s, as before (three new worlds each).
+
+What this does not show: the test players do not fight, build or look into chests, and
+there were few animals and monsters around.

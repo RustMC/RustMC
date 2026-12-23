@@ -11,7 +11,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 
 use super::blocks::{BlockTable, State};
-use super::chunk::{MIN_Y, TerrainChunk, column};
+use super::chunk::{MIN_Y, TerrainChunk, column, without_sky};
 use super::decorate::Decorator;
 use super::encode::{EncodeScratch, encode};
 use super::light::{LightScratch, Shade, light_shades};
@@ -24,8 +24,20 @@ use crate::storage::shown::Shown;
 use crate::storage::signs::Signs;
 use crate::vanilla::feature::BlockTags;
 
-/// Finished pieces kept for chunks that may be asked for next to them.
+/// Finished pieces kept for chunks that may be asked for next to them, for one
+/// player. Without enough of them the next row of chunks of a player who
+/// explores makes the terrain beside it again.
 const KEPT_PIECES: usize = 1_024;
+/// The same for each further player, who may be somewhere else.
+const KEPT_PER_PLAYER: usize = 512;
+/// Most pieces kept, about 60 KB each, however many players there are.
+const MOST_KEPT: usize = 8_192;
+
+/// Pieces kept for this many players.
+fn kept_for(players: usize) -> usize {
+    let more = players.saturating_sub(1).saturating_mul(KEPT_PER_PLAYER);
+    KEPT_PIECES.saturating_add(more).min(MOST_KEPT)
+}
 
 /// Rings of chunks around the origin searched for a place to spawn.
 const SPAWN_SEARCH: i32 = 24;
@@ -82,6 +94,7 @@ pub struct Made {
 
 /// The final blocks of a chunk.
 pub struct Finished {
+    /// In chunk cell order, without the empty sections at the top.
     pub cells: Vec<State>,
     /// Network biome numbers.
     pub biomes: Vec<u16>,
@@ -102,7 +115,7 @@ impl Finished {
     fn from_saved(blocks: &BlockTable, saved: Saved) -> Self {
         Self {
             shade: Shade::of(blocks, &saved.cells),
-            cells: saved.cells,
+            cells: without_sky(&saved.cells),
             biomes: saved.biomes,
             block_ticks: saved.block_ticks,
             fluid_ticks: saved.fluid_ticks,
@@ -183,7 +196,7 @@ impl Engine {
             lookup: Box::new(lookup),
             deliver: Box::new(deliver),
             state: Mutex::new(Progress {
-                schedule: Schedule::new(KEPT_PIECES),
+                schedule: Schedule::new(kept_for(0)),
                 stopping: false,
             }),
             work: Condvar::new(),
@@ -209,8 +222,14 @@ impl Engine {
         self.shared.terrain.sea_level()
     }
 
-    /// A chunk near the origin to spawn in: the nearest looked at with grass
-    /// in its middle, else the nearest not under water, else the origin.
+    /// Where the spawn of a new world should be, as a block column.
+    pub fn search_spawn(&self) -> (i32, i32) {
+        TerrainWorker::new(&self.shared.terrain).spawn()
+    }
+
+    /// The chunk players spawned in with RustMC 0.3 and earlier, for worlds
+    /// that did not save it: the nearest looked at with grass in its middle,
+    /// else the nearest not under water, else the origin.
     pub fn spawn_chunk(&self) -> (i32, i32) {
         let blocks = &self.shared.terrain.blocks;
         let mut worker = TerrainWorker::new(&self.shared.terrain);
@@ -248,6 +267,11 @@ impl Engine {
         }
     }
 
+    /// Says how many players there are, by which more or fewer pieces are kept.
+    pub fn set_players(&self, players: usize) {
+        self.shared.state().schedule.set_keep(kept_for(players));
+    }
+
     /// Passes on that a chunk was saved with other blocks than it was made
     /// with. `saved` is only called if the engine still holds the old ones;
     /// otherwise it will read the file.
@@ -283,11 +307,21 @@ impl Drop for Engine {
     }
 }
 
+/// Room a worker uses again for every chunk. What is kept is copied out in its
+/// exact size; otherwise the gaps between short and long lived data grow into
+/// hundreds of megabytes while players explore.
+#[derive(Default)]
+struct Buffers {
+    cells: Vec<State>,
+    packet: Vec<u8>,
+}
+
 /// One worker: takes ready tasks until the engine stops.
 fn run(shared: &Shared) {
     let mut terrain = TerrainWorker::new(&shared.terrain);
     let mut light = LightScratch::default();
     let mut packets = EncodeScratch::new(&shared.terrain.blocks, shared.biome_count);
+    let mut buffers = Buffers::default();
     loop {
         let task = {
             let mut state = shared.state();
@@ -305,7 +339,14 @@ fn run(shared: &Shared) {
             }
         };
         let (position, stage) = (task.position, task.stage);
-        let made = perform(shared, &mut terrain, &mut light, &mut packets, task);
+        let made = perform(
+            shared,
+            &mut terrain,
+            &mut light,
+            &mut packets,
+            &mut buffers,
+            task,
+        );
         let woken = shared.state().schedule.finish(position, stage, made);
         // This worker takes one of the new tasks itself.
         for _ in 1..woken {
@@ -319,11 +360,17 @@ fn perform(
     terrain: &mut TerrainWorker<'_>,
     light: &mut LightScratch,
     packets: &mut EncodeScratch,
+    buffers: &mut Buffers,
     task: Task<Piece>,
 ) -> Option<Piece> {
     let (x, z) = task.position;
     match task.stage {
-        Stage::Terrain => Some(Piece::Terrain(Arc::new(terrain.generate(x, z)))),
+        Stage::Terrain => {
+            let mut chunk = terrain.generate(x, z);
+            let kept = without_sky(&chunk.blocks);
+            terrain.take_back(std::mem::replace(&mut chunk.blocks, kept));
+            Some(Piece::Terrain(Arc::new(chunk)))
+        }
         Stage::Decorate => {
             let chunks: Vec<&TerrainChunk> =
                 task.inputs.iter().filter_map(Piece::terrain).collect();
@@ -336,6 +383,7 @@ fn perform(
             x,
             z,
             &task.inputs,
+            &mut buffers.cells,
         )?))),
         Stage::Send => {
             let chunks: Vec<&Arc<Finished>> =
@@ -343,7 +391,7 @@ fn perform(
             let around: [&Arc<Finished>; REGION_CHUNKS] = chunks.try_into().ok()?;
             let lit = light_shades(around.map(|chunk| &chunk.shade), light);
             let own = around[REGION_CHUNKS / 2];
-            let mut packet = Vec::with_capacity(96 * 1024);
+            buffers.packet.clear();
             encode(
                 &shared.terrain.blocks,
                 x,
@@ -354,20 +402,26 @@ fn perform(
                 &own.shown,
                 &lit,
                 packets,
-                &mut packet,
+                &mut buffers.packet,
             );
             (shared.deliver)(Made {
                 x,
                 z,
                 finished: Arc::clone(own),
-                packet,
+                packet: buffers.packet.clone(),
             });
             None
         }
     }
 }
 
-fn finish(shared: &Shared, x: i32, z: i32, inputs: &[Piece]) -> Option<Finished> {
+fn finish(
+    shared: &Shared,
+    x: i32,
+    z: i32,
+    inputs: &[Piece],
+    cells: &mut Vec<State>,
+) -> Option<Finished> {
     let blocks = &shared.terrain.blocks;
     let damaged = match (shared.lookup)(x, z) {
         Lookup::Saved(saved) => {
@@ -378,15 +432,15 @@ fn finish(shared: &Shared, x: i32, z: i32, inputs: &[Piece]) -> Option<Finished>
     };
     let terrain = inputs.first()?.terrain()?;
     let decorations: Vec<&Decoration> = inputs.iter().filter_map(Piece::decoration).collect();
-    let cells = merge(blocks, terrain, decorations.try_into().ok()?);
+    merge(blocks, terrain, decorations.try_into().ok()?, cells);
     let biomes = terrain
         .biomes
         .iter()
         .map(|biome| shared.biome_ids[usize::from(*biome)])
         .collect();
-    let shade = Shade::of(blocks, &cells);
+    let shade = Shade::of(blocks, cells);
     Some(Finished {
-        cells,
+        cells: without_sky(cells),
         biomes,
         block_ticks: Vec::new(),
         fluid_ticks: Vec::new(),

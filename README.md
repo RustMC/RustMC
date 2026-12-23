@@ -8,7 +8,7 @@
 A Minecraft server written from scratch in Rust. Join it with the normal
 Minecraft Java 26.3 client, no mods needed.
 
-**[Website](https://rustmc.github.io/rustmc.docs.io/)** | **[Where it is now](docs/STAGE.md)** | **[Quick start](docs/QUICK_START.md)** | **[Contribute](CONTRIBUTING.md)** | **[Discord](https://discord.gg/8h6gsAFHTP)**
+**[Website](https://rustmc.in/)** | **[Where it is now](docs/STAGE.md)** | **[Quick start](docs/QUICK_START.md)** | **[Contribute](CONTRIBUTING.md)** | **[Discord](https://discord.gg/8h6gsAFHTP)**
 
 > [!WARNING]
 > RustMC is at an early stage. Try it and build on it, but do not use it for a
@@ -21,10 +21,10 @@ Minecraft Java 26.3 client, no mods needed.
 | **World** | The Overworld with biomes, caves, ores, trees, plants and light. About 98% of blocks match worlds made by the official server ([how it is measured](docs/PARITY.md)) |
 | **Building** | Breaking and placing blocks; fences, walls and panes that connect; torches, signs and flowers that fall without support; doors, trapdoors, gates, levers and buttons; flowing water and lava; falling sand and gravel |
 | **Items** | The full inventory, crafting with the recipe book, chests, barrels and furnaces |
-| **Survival** | Tools that wear out, hunger and food, experience, armor slots, fall damage, lava, fire, drowning and suffocation, death and respawning |
-| **Mobs** | Cows, pigs, sheep and chickens; zombies, skeletons, spiders and creepers |
-| **Multiplayer** | Players chat and see each other move, sneak, swing, hold items and wear armor. Offline mode works; online mode is built but not yet tried with a real account |
-| **Running it** | `server.properties`, operators, a whitelist, player bans and [commands](docs/COMMANDS.md). Worlds and players are saved in Minecraft's own file formats |
+| **Survival** | Tools that wear out, hunger and food, experience, armor slots, fall damage, lava, fire, drowning, suffocation and freezing, death and respawning |
+| **Mobs** | Cows, pigs, sheep and chickens; zombies, skeletons, spiders and creepers. Lava, fire, water, cold and falls hurt them too |
+| **Multiplayer** | Players chat, with signed messages, and see each other move, sneak, swing, hold items and wear armor. Offline mode works; online mode is built but not yet tried with a real account |
+| **Running it** | `server.properties`, operators, a whitelist, bans of players and IP addresses, and [commands](docs/COMMANDS.md). Worlds and players are saved in Minecraft's own file formats |
 
 [Where RustMC is now](docs/STAGE.md) says more, and what comes next.
 
@@ -70,9 +70,9 @@ mobs and redstone. Without structures and mobs it took 7.2 s.
 
 | If you want to | Read |
 | --- | --- |
-| **Run a server** | [Quick start](docs/QUICK_START.md), [settings](docs/SERVER.md), [commands](docs/COMMANDS.md) |
+| **Run a server** | [Quick start](docs/QUICK_START.md), [hosting, backups and safety](docs/HOSTING.md), [settings](docs/SERVER.md), [commands](docs/COMMANDS.md) |
 | **See where it stands** | [Stage](docs/STAGE.md), [benchmarks](docs/BENCHMARKS.md), [changelog](CHANGELOG.md) |
-| **Everything else** | [All pages](docs/README.md), or the [website](https://rustmc.github.io/rustmc.docs.io/) |
+| **Everything else** | [All pages](docs/README.md), or the [website](https://rustmc.in/) |
 
 ## Contributing
 

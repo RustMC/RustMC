@@ -12,8 +12,8 @@
 
 use super::hunger::Difficulty;
 use crate::commands::{
-    Coordinates3, GameMode as ModeName, MAX_GIVE_COUNT, TICKS_PER_DAY, TIME_DAY, TIME_MIDNIGHT,
-    TIME_NIGHT, TIME_NOON, TargetSelector, tokenize_command,
+    Coordinate, Coordinates3, GameMode as ModeName, MAX_GIVE_COUNT, TICKS_PER_DAY, TIME_DAY,
+    TIME_MIDNIGHT, TIME_NIGHT, TIME_NOON, TargetSelector, tokenize_command,
 };
 use crate::server::join::GameMode;
 
@@ -21,7 +21,22 @@ use crate::server::join::GameMode;
 #[derive(Debug, Clone, PartialEq)]
 pub enum Destination {
     Position(Coordinates3),
+    /// A place, and where to look from there.
+    Facing(Coordinates3, Look),
     Player(TargetSelector),
+}
+
+/// Where a teleported player looks.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Look {
+    /// Yaw and pitch in degrees; `~` counts from those of the sender.
+    Rotation(Coordinate, Coordinate),
+    At(Coordinates3),
+    Player {
+        target: TargetSelector,
+        /// At the eyes instead of the feet.
+        eyes: bool,
+    },
 }
 
 /// What `/time query` reports.
@@ -86,11 +101,25 @@ pub enum Command {
         reason: Option<String>,
     },
     Pardon(String),
-    BanList,
+    /// An address, or a player who is on.
+    BanIp {
+        target: String,
+        reason: Option<String>,
+    },
+    PardonIp(String),
+    BanList(BanKind),
     Whitelist(WhitelistAction),
     Op(String),
     Deop(String),
     Stop,
+}
+
+/// Which bans `banlist` shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BanKind {
+    All,
+    Players,
+    Addresses,
 }
 
 impl Command {
@@ -110,7 +139,9 @@ impl Command {
             Self::Kick { .. } => "kick",
             Self::Ban { .. } => "ban",
             Self::Pardon(_) => "pardon",
-            Self::BanList => "banlist",
+            Self::BanIp { .. } => "ban-ip",
+            Self::PardonIp(_) => "pardon-ip",
+            Self::BanList(_) => "banlist",
             Self::Whitelist(_) => "whitelist",
             Self::Op(_) => "op",
             Self::Deop(_) => "deop",
@@ -121,13 +152,17 @@ impl Command {
 
 /// Every command name with its required permission level and usage, in the
 /// order `help` lists them. Levels follow the vanilla command pages.
-pub const COMMANDS: [(&str, u8, &str); 18] = [
+pub const COMMANDS: [(&str, u8, &str); 20] = [
     ("help", 0, "/help"),
     ("version", 0, "/version"),
     ("list", 0, "/list"),
     ("say", 2, "/say <message>"),
     ("gamemode", 2, "/gamemode <mode> [<target>]"),
-    ("tp", 2, "/tp [<targets>] <location>|<destination>"),
+    (
+        "tp",
+        2,
+        "/tp [<targets>] <location>|<destination> | /tp <targets> <location> <rotation>|facing <location>|facing entity <player> [eyes|feet]",
+    ),
     ("give", 2, "/give <targets> <item> [<count>]"),
     (
         "time",
@@ -139,7 +174,9 @@ pub const COMMANDS: [(&str, u8, &str); 18] = [
     ("kick", 3, "/kick <target> [<reason>]"),
     ("ban", 3, "/ban <player> [<reason>]"),
     ("pardon", 3, "/pardon <player>"),
-    ("banlist", 3, "/banlist [players]"),
+    ("ban-ip", 3, "/ban-ip <address|player> [<reason>]"),
+    ("pardon-ip", 3, "/pardon-ip <address>"),
+    ("banlist", 3, "/banlist [ips|players]"),
     (
         "whitelist",
         3,
@@ -166,6 +203,17 @@ pub fn required_level(name: &str) -> Option<u8> {
         .iter()
         .find(|(command, _, _)| *command == name)
         .map(|(_, level, _)| *level)
+}
+
+/// The argument of a command that clients sign, with its name in the command
+/// tree and its text exactly as typed.
+pub fn message_argument(line: &str) -> Option<(&'static str, &str)> {
+    let (name, rest) = line.split_once(' ')?;
+    match listed_name(name) {
+        "say" => Some(("message", rest)),
+        "kick" | "ban" | "ban-ip" => rest.split_once(' ').map(|(_, reason)| ("reason", reason)),
+        _ => None,
+    }
 }
 
 /// Parses a command line, with or without its leading `/`.
@@ -212,6 +260,13 @@ pub fn parse(input: &str) -> Result<Command, String> {
             targets: Some(selector(targets)?),
             destination: Destination::Position(coordinates(x, y, z)?),
         },
+        ("tp" | "teleport", [targets, x, y, z, look @ ..]) => Command::Teleport {
+            targets: Some(selector(targets)?),
+            destination: Destination::Facing(
+                coordinates(x, y, z)?,
+                look_of(look)?.ok_or_else(usage)?,
+            ),
+        },
         ("give", [targets, item]) => give(selector(targets)?, item, None)?,
         ("give", [targets, item, count]) => give(selector(targets)?, item, Some(count))?,
         ("time", ["set", value]) => Command::Time(TimeAction::Set(time_value(value, true)?)),
@@ -243,7 +298,14 @@ pub fn parse(input: &str) -> Result<Command, String> {
             reason: (!reason.is_empty()).then(|| reason.join(" ")),
         },
         ("pardon", [player]) => Command::Pardon(player_name(player)?),
-        ("banlist", []) | ("banlist", ["players"]) => Command::BanList,
+        ("ban-ip", [target, reason @ ..]) => Command::BanIp {
+            target: (*target).to_owned(),
+            reason: (!reason.is_empty()).then(|| reason.join(" ")),
+        },
+        ("pardon-ip", [address]) => Command::PardonIp((*address).to_owned()),
+        ("banlist", []) => Command::BanList(BanKind::All),
+        ("banlist", ["players"]) => Command::BanList(BanKind::Players),
+        ("banlist", ["ips"]) => Command::BanList(BanKind::Addresses),
         ("whitelist", ["on"]) => Command::Whitelist(WhitelistAction::On),
         ("whitelist", ["off"]) => Command::Whitelist(WhitelistAction::Off),
         ("whitelist", ["list"]) => Command::Whitelist(WhitelistAction::List),
@@ -276,7 +338,51 @@ fn coordinates(x: &str, y: &str, z: &str) -> Result<Coordinates3, String> {
     if coordinates.is_local() {
         return Err("Local coordinates (^) are not supported yet".to_owned());
     }
-    Ok(coordinates)
+    Ok(Coordinates3 {
+        x: middle_of_block(x, coordinates.x),
+        z: middle_of_block(z, coordinates.z),
+        ..coordinates
+    })
+}
+
+/// A whole number for x or z means the middle of that block.
+fn middle_of_block(text: &str, coordinate: Coordinate) -> Coordinate {
+    match coordinate {
+        Coordinate::Absolute(at) if !text.contains('.') => Coordinate::Absolute(at + 0.5),
+        other => other,
+    }
+}
+
+/// What follows the place of a teleport: a rotation, or `facing` something.
+/// `None` if the words do not have that form.
+fn look_of(words: &[&str]) -> Result<Option<Look>, String> {
+    let at_player = |name: &str, eyes| {
+        TargetSelector::parse(name)
+            .map(|target| Some(Look::Player { target, eyes }))
+            .map_err(|error| error.to_string())
+    };
+    match words {
+        ["facing", "entity", name] | ["facing", "entity", name, "feet"] => at_player(name, false),
+        ["facing", "entity", name, "eyes"] => at_player(name, true),
+        ["facing", x, y, z] => Ok(Some(Look::At(coordinates(x, y, z)?))),
+        ["facing", _] => Ok(None),
+        [yaw, pitch] => Ok(Some(Look::Rotation(angle(yaw)?, angle(pitch)?))),
+        _ => Ok(None),
+    }
+}
+
+/// One angle in degrees, or `~` and a difference.
+fn angle(text: &str) -> Result<Coordinate, String> {
+    let angle = Coordinate::parse(text).map_err(|error| error.to_string())?;
+    let (Coordinate::Absolute(degrees) | Coordinate::Relative(degrees)) = angle else {
+        return Err("A rotation cannot use ^".to_owned());
+    };
+    // Angles are sent with less precision, which has a smaller range.
+    if (degrees as f32).is_finite() {
+        Ok(angle)
+    } else {
+        Err(format!("Invalid rotation '{text}'"))
+    }
 }
 
 fn normalize_id(name: &str) -> String {

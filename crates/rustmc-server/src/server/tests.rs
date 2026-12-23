@@ -7,6 +7,7 @@
 mod access;
 mod animals;
 mod appearance;
+mod chat;
 mod chests;
 mod crafting_table;
 mod digging;
@@ -38,12 +39,14 @@ use crate::net::configuration::known_packs;
 use crate::net::framing::{FrameDecoder, FrameEncoder, Packet};
 use crate::net::identity::{GameProfile, offline_uuid};
 use crate::net::session_server::VerifyError;
+use crate::protocol::chat::ChatComponent;
 
 const MANIFEST: &str = r#"version = "26.3"
 [registries]
 "minecraft:dimension_type" = ["minecraft:overworld"]
 "minecraft:worldgen/biome" = ["minecraft:plains"]
 "minecraft:damage_type" = ["minecraft:generic"]
+"minecraft:chat_type" = ["minecraft:chat", "minecraft:say_command"]
 "minecraft:world_clock" = ["minecraft:overworld"]
 "minecraft:enchantment" = ["minecraft:sharpness"]
 "#;
@@ -204,8 +207,14 @@ fn start_in_with(
     }
     let mut config = ServerConfig::with_registries(manifest, table, report);
     config.ops_file = dir.join("ops.json");
+    // Nobody answers there, so a test never asks the real service.
+    config.profile_server = "http://127.0.0.1:9".to_owned();
+    // Tests send commands faster than a person could.
+    config.chat_spam_threshold_seconds = 0;
+    config.command_spam_threshold_seconds = 0;
     config.whitelist_file = dir.join("whitelist.json");
     config.banned_players_file = dir.join("banned-players.json");
+    config.banned_ips_file = dir.join("banned-ips.json");
     // Every default-terrain block drops one cobblestone, so a test can mine
     // whatever lies under it.
     let loot = dir.join("data/minecraft/loot_table/blocks");
@@ -528,11 +537,17 @@ fn joined_players_receive_terrain_and_walking_moves_the_view() {
     assert!(saw_center && saw_forget, "moving recentres and forgets");
 }
 
-/// Reads the first Synchronize Player Position after joining.
+/// Ends a tick of the client, and waits so long that the next move comes in
+/// another tick of the server.
+fn end_tick(client: &mut Client) {
+    client.send(play::serverbound::CLIENT_TICK_END, &[]);
+    std::thread::sleep(super::game::TICK * 2);
+}
+
 /// Moves the player from `from` to `to` in steps short enough to be
-/// accepted as walking.
+/// accepted as walking, also when the server is a tick late and gets two at once.
 fn walk_to(client: &mut Client, from: [f64; 3], to: [f64; 3]) {
-    const STEP: f64 = 9.0;
+    const STEP: f64 = 7.0;
     let distance = from
         .iter()
         .zip(to)
@@ -548,9 +563,11 @@ fn walk_to(client: &mut Client, from: [f64; 3], to: [f64; 3]) {
         }
         body.push(1);
         client.send(play::serverbound::MOVE_PLAYER_POS, &body);
+        end_tick(client);
     }
 }
 
+/// Reads the first Synchronize Player Position after joining.
 fn spawn_position(client: &mut Client) -> [f64; 3] {
     // finish_login stops at the teleport; its body starts with the teleport
     // id VarInt (1) and then x, y, z as doubles.
@@ -865,7 +882,9 @@ fn two_players_see_each_other_join_move_and_leave() {
     let mut names: Vec<_> = listed.entries.iter().map(|e| e.name.clone()).collect();
     names.sort();
     assert_eq!(names, ["Builder", "Watcher"]);
-    // The earlier player learns about the new one.
+    // The earlier player learns about the new one, first in the chat.
+    let said = receive_until(&mut builder, play::clientbound::SYSTEM_CHAT);
+    assert!(says_that_player(&said, "joined", "Watcher"));
     let joined = receive_until(&mut builder, play::clientbound::PLAYER_INFO_UPDATE);
     let joined = crate::protocol::player_info::PlayerInfoUpdatePacket::decode_payload(&joined.body)
         .expect("player info");
@@ -892,8 +911,10 @@ fn two_players_see_each_other_join_move_and_leave() {
     let at = n + m;
     let x = f64::from_be_bytes(sync.body[at..at + 8].try_into().expect("x"));
     assert_eq!(x, 3.5);
-    // Leaving removes the entity and the tab-list entry.
+    // Leaving is said, and removes the entity and the tab-list entry.
     drop(builder);
+    let said = receive_until(&mut watcher, play::clientbound::SYSTEM_CHAT);
+    assert!(says_that_player(&said, "left", "Builder"));
     let gone = receive_until(&mut watcher, play::clientbound::PLAYER_INFO_REMOVE);
     assert_eq!(gone.body[1..17], offline_uuid("Builder"));
     let removed = receive_until(&mut watcher, play::clientbound::REMOVE_ENTITIES);
@@ -922,6 +943,60 @@ fn a_move_of_more_than_ten_blocks_is_undone() {
     assert_eq!(x, spawn[0], "back to the last accepted position");
 }
 
+#[test]
+fn a_client_that_moves_twice_in_one_tick_is_disconnected() {
+    let server = start(false, None);
+    let mut client = join_playing(server.address, "Twice");
+    let [x, y, z] = spawn_position(&mut client);
+    let mut body = Vec::new();
+    for value in [x, y + 0.1, z] {
+        body.extend(value.to_be_bytes());
+    }
+    body.push(0);
+    client.send(play::serverbound::MOVE_PLAYER_POS, &body);
+    client.send(play::serverbound::MOVE_PLAYER_POS, &body);
+    receive_until(&mut client, play::clientbound::DISCONNECT);
+}
+
+#[test]
+fn a_survival_player_cannot_stay_in_the_air_nor_pass_the_floor() {
+    let dir = temp_dir();
+    std::fs::create_dir_all(&dir).expect("dir");
+    std::fs::write(
+        dir.join("ops.json"),
+        format!(
+            r#"[{{"uuid":"{}","name":"Hover","level":4,"bypassesPlayerLimit":false}}]"#,
+            crate::net::identity::uuid_text(&offline_uuid("Hover"))
+        ),
+    )
+    .expect("ops");
+    let server = start_in(&dir, false, None);
+    let mut client = join_playing(server.address, "Hover");
+    receive_until(&mut client, play::clientbound::CHUNK_BATCH_FINISHED);
+    run_command(&mut client, "gamemode survival");
+    receive_until(&mut client, play::clientbound::GAME_EVENT);
+    let x = spawn_position(&mut client)[0];
+    let top = f64::from(crate::server::world::flat::SURFACE_Y);
+    move_to(&mut client, [x, top, 0.5], true);
+    move_to(&mut client, [x, top - 1.0, 0.5], true);
+    let back = receive_until(&mut client, play::clientbound::PLAYER_POSITION);
+    let (teleport, n) = read_varint(&back.body).unwrap().unwrap();
+    let y = f64::from_be_bytes(back.body[n + 8..n + 16].try_into().expect("y"));
+    assert_eq!(y, top, "back on the floor");
+    let mut accept = Vec::new();
+    put_varint(teleport, &mut accept);
+    client.send(play::serverbound::ACCEPT_TELEPORTATION, &accept);
+
+    let began = std::time::Instant::now();
+    move_to(&mut client, [x, top + 4.0, 0.5], false);
+    let bye = receive_until(&mut client, play::clientbound::DISCONNECT);
+    assert!(
+        began.elapsed() >= Duration::from_secs(3),
+        "a jump is allowed"
+    );
+    assert!(String::from_utf8_lossy(&bye.body).contains("multiplayer.disconnect.flying"));
+}
+
 /// Sends a Chat Command (the command text without its slash).
 fn run_command(client: &mut Client, command: &str) {
     let mut body = Vec::new();
@@ -929,9 +1004,24 @@ fn run_command(client: &mut Client, command: &str) {
     client.send(play::serverbound::CHAT_COMMAND, &body);
 }
 
-/// The text of the next System Chat Message.
+/// Whether a System Chat Message says that `event` (`joined` or `left`)
+/// happened to the player `name`.
+fn says_that_player(packet: &Packet, event: &str, name: &str) -> bool {
+    let text = String::from_utf8_lossy(&packet.body);
+    packet.id == play::clientbound::SYSTEM_CHAT
+        && text.contains(&format!("multiplayer.player.{event}"))
+        && text.contains(name)
+}
+
+/// The text of the next System Chat Message that is not about somebody coming
+/// or going.
 fn next_message(client: &mut Client) -> String {
-    let packet = receive_until(client, play::clientbound::SYSTEM_CHAT);
+    let packet = loop {
+        let packet = receive_until(client, play::clientbound::SYSTEM_CHAT);
+        if !says_that_player(&packet, "", "") {
+            break packet;
+        }
+    };
     crate::protocol::chat::SystemChatMessagePacket::decode_payload(&packet.body)
         .expect("system chat")
         .content
@@ -1005,8 +1095,50 @@ fn operators_run_commands_others_are_refused_and_chat_reaches_everyone() {
     put_varint(0, &mut chat); // message count
     chat.extend([0, 0, 0]); // acknowledged
     chat.push(0); // checksum
-    op.send(play::serverbound::CHAT, &chat);
-    assert!(next_message(&mut guest).contains("hello there"));
+    // Each player's messages are counted from 0, and the sender gets them too.
+    for index in 0..2 {
+        op.send(play::serverbound::CHAT, &chat);
+        for client in [&mut op, &mut guest] {
+            let heard = receive_until(client, play::clientbound::PLAYER_CHAT).body;
+            assert_eq!(heard[0], index);
+            assert_eq!(heard[1..17], admin);
+            // Its place among signed messages, no signature, and the text.
+            assert_eq!(heard[17..19], [0, 0]);
+            assert_eq!(
+                read_string(&heard[19..], 256).expect("text").0,
+                "hello there"
+            );
+        }
+    }
+
+    // Who wants to see only commands gets no chat, and who has it off cannot
+    // chat either.
+    let chat_setting = |mode| {
+        let mut body = Vec::new();
+        crate::java_wire::put_string("en_us", &mut body);
+        body.extend([8, mode, 1, 0x7f, 1, 0, 1, 0]);
+        body
+    };
+    guest.send(play::serverbound::CLIENT_INFORMATION, &chat_setting(1));
+    guest.send(play::serverbound::CHAT, &chat);
+    receive_until(&mut op, play::clientbound::PLAYER_CHAT);
+    run_command(&mut guest, "list");
+    let mut before = Vec::new();
+    while before.last() != Some(&play::clientbound::SYSTEM_CHAT) {
+        let packet = guest.receive();
+        answer_like_a_client(&mut guest, &packet);
+        before.push(packet.id);
+    }
+    assert!(!before.contains(&play::clientbound::PLAYER_CHAT));
+    guest.send(play::serverbound::CLIENT_INFORMATION, &chat_setting(2));
+    guest.send(play::serverbound::CHAT, &chat);
+    let refused = receive_until(&mut guest, play::clientbound::SYSTEM_CHAT).body;
+    assert!(
+        refused
+            .windows(21)
+            .any(|part| part == b"chat.disabled.options")
+    );
+    guest.send(play::serverbound::CLIENT_INFORMATION, &chat_setting(0));
 
     // Teleporting to a player takes their rotation as well.
     let mut turned = 135.0f32.to_be_bytes().to_vec();
@@ -1027,7 +1159,10 @@ fn operators_run_commands_others_are_refused_and_chat_reaches_everyone() {
     assert_eq!(rotation[4..], 5.0f32.to_be_bytes());
 
     run_command(&mut op, "say building now");
-    assert_eq!(next_message(&mut guest), "[Admin] building now");
+    let said = receive_until(&mut guest, play::clientbound::DISGUISED_CHAT).body;
+    let (text, rest) = ChatComponent::read_network_nbt(&said).expect("text");
+    assert_eq!(text.to_plain_text(), "building now");
+    assert_eq!(rest[0], 2, "the second chat type of the manifest");
 
     run_command(&mut op, "kick Guest");
     receive_until(&mut guest, play::clientbound::DISCONNECT);
@@ -1044,6 +1179,44 @@ fn operators_run_commands_others_are_refused_and_chat_reaches_everyone() {
         thread::sleep(Duration::from_millis(20));
     }
     assert!(thread.join().expect("join").is_ok());
+}
+
+#[test]
+fn too_much_chat_or_too_many_commands_disconnect_a_player() {
+    // With a limit of one second the first message is already too much.
+    let server = start_in_with(&temp_dir(), false, None, |config| {
+        config.chat_spam_threshold_seconds = 1;
+        config.command_spam_threshold_seconds = 1;
+    });
+    let mut chat = Vec::new();
+    crate::java_wire::put_string("x", &mut chat);
+    chat.extend_from_slice(&[0; 22]);
+    let mut command = Vec::new();
+    crate::java_wire::put_string("list", &mut command);
+    for (name, packet, body, answer) in [
+        (
+            "Chatter",
+            play::serverbound::CHAT,
+            chat,
+            play::clientbound::PLAYER_CHAT,
+        ),
+        (
+            "Commander",
+            play::serverbound::CHAT_COMMAND,
+            command,
+            play::clientbound::SYSTEM_CHAT,
+        ),
+    ] {
+        let mut player = join_playing(server.address, name);
+        receive_until(&mut player, play::clientbound::CHUNK_BATCH_FINISHED);
+        player.send(packet, &body);
+        receive_until(&mut player, answer);
+        let reason = receive_until(&mut player, play::clientbound::DISCONNECT).body;
+        assert!(
+            reason.windows(15).any(|part| part == b"disconnect.spam"),
+            "{name}"
+        );
+    }
 }
 
 #[test]
@@ -1076,10 +1249,18 @@ fn names_that_differ_only_in_case_need_the_exact_spelling() {
 fn a_new_world_records_its_seed_before_anyone_joins() {
     let dir = temp_dir();
     let server = start_in(&dir, false, None);
-    let level = crate::storage::world_files::WorldFiles::new(&dir.join("world"))
-        .load_level()
-        .expect("load");
-    assert_eq!(level.map(|l| l.seed), Some(0));
+    // Written with the spawn, once the server has found one; players are only
+    // let in after that.
+    let files = crate::storage::world_files::WorldFiles::new(&dir.join("world"));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let level = loop {
+        if let Some(level) = files.load_level().expect("load") {
+            break level;
+        }
+        assert!(std::time::Instant::now() < deadline, "level never saved");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    };
+    assert_eq!(level.seed, 0);
     drop(server);
 }
 
@@ -1102,12 +1283,7 @@ fn blocks_mined_in_survival_drop_items_that_players_pick_up() {
     receive_until(&mut miner, play::clientbound::GAME_EVENT);
     // Stand beside the ground block two columns from spawn and mine it.
     let top = crate::server::world::flat::SURFACE_Y;
-    let mut stand = Vec::new();
-    for value in [2.5f64, f64::from(top) - 1.0, 1.5] {
-        stand.extend(value.to_be_bytes());
-    }
-    stand.push(1);
-    miner.send(play::serverbound::MOVE_PLAYER_POS, &stand);
+    move_to(&mut miner, [2.5, f64::from(top), 1.5], true);
     let mut start = Vec::new();
     put_varint(0, &mut start); // started digging
     start.extend(crate::java_wire::pack_block_position(2, top - 1, 0).to_be_bytes());
@@ -1127,6 +1303,8 @@ fn blocks_mined_in_survival_drop_items_that_players_pick_up() {
     let (entity, n) = read_varint(&spawned.body).unwrap().unwrap();
     let (entity_type, _) = read_varint(&spawned.body[n + 16..]).unwrap().unwrap();
     assert_eq!(entity_type, 72, "an item entity");
+    // Into the hole, where the item lies.
+    move_to(&mut miner, [2.5, f64::from(top) - 1.0, 0.5], true);
     let metadata = receive_until(&mut miner, play::clientbound::SET_ENTITY_DATA);
     assert_eq!(read_varint(&metadata.body).unwrap().unwrap().0, entity);
     // The inventory update comes first, then the pickup animation.
@@ -1147,6 +1325,19 @@ fn move_to(client: &mut Client, [x, y, z]: [f64; 3], on_ground: bool) {
     }
     body.push(u8::from(on_ground));
     client.send(play::serverbound::MOVE_PLAYER_POS, &body);
+    end_tick(client);
+}
+
+/// Moves up or down through the air, 4 blocks at a time: as fast as a player
+/// ever falls. If the server is late and gets five of them in one tick, that is
+/// still not too far.
+fn glide(client: &mut Client, from: [f64; 3], to: [f64; 3]) {
+    const STEP: f64 = 4.0;
+    let steps = ((to[1] - from[1]).abs() / STEP).ceil() as u32;
+    for step in 1..=steps {
+        let height = from[1] + (to[1] - from[1]) * f64::from(step) / f64::from(steps);
+        move_to(client, [to[0], height, to[2]], false);
+    }
 }
 
 #[test]
@@ -1176,21 +1367,9 @@ fn a_long_fall_kills_and_the_player_respawns_with_full_health() {
     settings.extend_from_slice(&[8, 0, 1, 0x35, 0, 0, 1, 0]);
     client.send(play::serverbound::CLIENT_INFORMATION, &settings);
     client.send(play::serverbound::PLAYER_INPUT, &[0x20]);
-    // Rise 27 blocks in steps the movement checks accept, then land.
-    for step in 1..=3 {
-        move_to(
-            &mut client,
-            [spawn[0], spawn[1] + 9.0 * f64::from(step), spawn[2]],
-            false,
-        );
-    }
-    for step in (0..3).rev() {
-        move_to(
-            &mut client,
-            [spawn[0], spawn[1] + 9.0 * f64::from(step), spawn[2]],
-            false,
-        );
-    }
+    let top = [spawn[0], spawn[1] + 28.0, spawn[2]];
+    glide(&mut client, spawn, top);
+    glide(&mut client, top, spawn);
     // The landing itself comes without a position.
     client.send(play::serverbound::MOVE_PLAYER_STATUS_ONLY, &[1]);
     let kill = receive_until(&mut client, play::clientbound::PLAYER_COMBAT_KILL);

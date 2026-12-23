@@ -2,7 +2,7 @@
 //!
 //! Why: skeletons attack from range rather than melee; arrows need gravity,
 //! air drag, player hitbox collision, solid-block impact, and viewer sync.
-//! Done: spawning `minecraft:arrow` with initial velocity toward a target,
+//! Done: spawning `minecraft:arrow` with the velocity of a shot,
 //! gravity (`0.05`) + drag (`0.99`), player AABB hit detection with armor/shield
 //! damage and `entity.arrow.hit_player` sound, solid-block hit stop +
 //! `entity.arrow.hit` sound, and despawn after 60s.
@@ -14,6 +14,7 @@
 
 use std::sync::Arc;
 
+use super::super::health::is_in_void;
 use super::packets::remove_entity;
 use crate::java_packets::play::clientbound;
 use crate::java_wire::put_varint;
@@ -22,6 +23,7 @@ use crate::net::framing::Packet;
 use crate::protocol::entity_spawn::{EntitySpawnFields, SpawnEntityPacket, angle_to_byte};
 use crate::server::connection::{ConnectionId, Outgoing};
 use crate::server::game::Game;
+use crate::server::game::explosion::blast::damage_to_player;
 use crate::server::game::health::Cause;
 use crate::server::join::GameMode;
 use crate::server::world::view::chunk_of;
@@ -43,10 +45,38 @@ pub(in crate::server::game) struct Arrow {
     pub velocity: [f64; 3],
     pub yaw: f32,
     pub pitch: f32,
-    pub damage: f32,
+    /// Damage for each block per tick of its speed.
+    pub damage: f64,
     pub in_ground: bool,
     pub age: u32,
     pub moved: bool,
+}
+
+impl Arrow {
+    /// What it takes from a player on Normal: more the faster it is, in whole
+    /// points.
+    fn hit_damage(&self) -> f32 {
+        let speed = self.velocity.iter().map(|v| v * v).sum::<f64>().sqrt();
+        (speed * self.damage).ceil() as f32
+    }
+}
+
+/// An arrow as it leaves the bow.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Shot {
+    /// The entity that shoots.
+    pub shooter: i32,
+    pub from: [f64; 3],
+    pub velocity: [f64; 3],
+    pub damage: f64,
+}
+
+/// Yaw and pitch of something that flies along `velocity`.
+fn flight_angles(velocity: [f64; 3]) -> (f32, f32) {
+    let [x, y, z] = velocity;
+    let yaw = x.atan2(z).to_degrees() as f32;
+    let pitch = y.atan2(x.hypot(z).max(0.01)).to_degrees() as f32;
+    (yaw, pitch)
 }
 
 fn arrow_spawn_packet(arrow: &Arrow, entity_type: i32) -> Option<Packet> {
@@ -89,15 +119,8 @@ fn arrow_position_packet(arrow: &Arrow) -> Packet {
 }
 
 impl Game {
-    /// Launches an arrow from `from` aimed at `target` with slight gravity arc.
-    pub(super) fn spawn_arrow(
-        &mut self,
-        shooter_eid: i32,
-        shooter_name: &'static str,
-        from: [f64; 3],
-        target: [f64; 3],
-        damage: f32,
-    ) {
+    /// Lets an arrow fly.
+    pub(super) fn spawn_arrow(&mut self, shooter_name: &'static str, shot: Shot) {
         if self.monster_types.arrow.is_none() {
             return;
         }
@@ -107,33 +130,25 @@ impl Game {
         if random_bytes(&mut uuid).is_err() {
             return;
         }
-        let dx = target[0] - from[0];
-        let horiz = (dx * dx + (target[2] - from[2]).powi(2)).sqrt().max(0.01);
-        let dy = (target[1] - from[1]) + horiz * 0.2;
-        let dz = target[2] - from[2];
-        let len = (dx * dx + dy * dy + dz * dz).sqrt().max(0.01);
-        let speed = 1.6;
-        let velocity = [dx / len * speed, dy / len * speed, dz / len * speed];
-        let yaw = dx.atan2(dz).to_degrees() as f32;
-        let pitch = dy.atan2(horiz).to_degrees() as f32;
+        let (yaw, pitch) = flight_angles(shot.velocity);
         self.arrows.insert(
             entity_id,
             Arrow {
                 entity_id,
                 uuid,
-                shooter_eid,
+                shooter_eid: shot.shooter,
                 shooter_name,
-                position: from,
-                velocity,
+                position: shot.from,
+                velocity: shot.velocity,
                 yaw,
                 pitch,
-                damage,
+                damage: shot.damage,
                 in_ground: false,
                 age: 0,
                 moved: true,
             },
         );
-        self.play_monster_sound(from, "minecraft:entity.skeleton.shoot", 1.0, 1.0);
+        self.play_monster_sound(shot.from, "minecraft:entity.skeleton.shoot", 1.0, 1.0);
     }
 
     /// Ticks all active arrows: trajectory, player/block collisions, and viewer sync.
@@ -162,11 +177,12 @@ impl Game {
                 continue;
             };
             arrow.age = arrow.age.saturating_add(1);
-            if arrow.age >= ARROW_MAX_AGE_TICKS {
+            if arrow.age >= ARROW_MAX_AGE_TICKS || is_in_void(arrow.position[1]) {
                 to_remove.push(eid);
                 continue;
             }
-            if !arrow.in_ground {
+            // It is first shown where it left the bow.
+            if !arrow.in_ground && arrow.age > 1 {
                 let next = [
                     arrow.position[0] + arrow.velocity[0],
                     arrow.position[1] + arrow.velocity[1],
@@ -199,7 +215,7 @@ impl Game {
                 if let Some(pid) = hit_player {
                     player_hits.push((
                         pid,
-                        arrow.damage,
+                        arrow.hit_damage(),
                         arrow.shooter_eid,
                         arrow.shooter_name,
                         arrow.position,
@@ -223,9 +239,7 @@ impl Game {
                     arrow.velocity[0] *= ARROW_DRAG;
                     arrow.velocity[1] = arrow.velocity[1] * ARROW_DRAG - ARROW_GRAVITY;
                     arrow.velocity[2] *= ARROW_DRAG;
-                    let horiz = (arrow.velocity[0].powi(2) + arrow.velocity[2].powi(2)).sqrt();
-                    arrow.yaw = arrow.velocity[0].atan2(arrow.velocity[2]).to_degrees() as f32;
-                    arrow.pitch = arrow.velocity[1].atan2(horiz.max(0.01)).to_degrees() as f32;
+                    (arrow.yaw, arrow.pitch) = flight_angles(arrow.velocity);
                     arrow.moved = true;
                 }
             }
@@ -233,6 +247,7 @@ impl Game {
         }
 
         for (pid, dmg, shooter_eid, shooter_name, pos) in player_hits {
+            let dmg = damage_to_player(dmg, self.difficulty);
             if self.damage_player_from_entity(
                 pid,
                 dmg,

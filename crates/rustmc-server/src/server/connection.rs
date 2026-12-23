@@ -4,7 +4,7 @@
 //!
 //! Why: blocking sockets on two threads per player keep each connection
 //! simple and isolated; the game loop never touches a socket.
-//! Done: the login hand-off, ordered framing switches, a read-rate limit,
+//! Done: all that waits is written at once; the login hand-off, ordered framing switches, a read-rate limit,
 //! a login deadline, bounded outbound queues (a full queue disconnects the
 //! client instead of growing), clean close from either side.
 
@@ -17,8 +17,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::config::ServerConfig;
+use crate::net::chat_keys::ServiceKeys;
 use crate::net::crypto::SHARED_SECRET_BYTES;
-use crate::net::framing::{FrameDecoder, FrameEncoder, Packet};
+use crate::net::framing::{FrameDecoder, FrameEncoder, Packet, Reused};
 use crate::net::login::{Action, JoinRequest, Login, LoginContext};
 
 /// Identifies one connection for the lifetime of the server.
@@ -33,12 +34,23 @@ const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 /// Window over which the read-rate limit is applied.
 const RATE_WINDOW: Duration = Duration::from_secs(1);
 
+/// Bytes the writer collects before it hands them to the socket.
+const WRITE_CHUNK: usize = 64 * 1024;
+
 /// Something for the writer thread to do, in order.
 #[derive(Debug)]
 pub enum Outgoing {
     Packet(Packet),
     /// A packet shared by several players (a broadcast).
     Shared(Arc<Packet>),
+    /// A large packet shared by several players, compressed only once.
+    Reused(Arc<Reused>),
+    /// Packets about several entities, shared by all who see them.
+    About {
+        packets: Arc<Vec<(i32, Packet)>>,
+        /// The entity whose packets are left out: the receiver itself.
+        except: i32,
+    },
     EnableCompression(usize),
     EnableEncryption([u8; SHARED_SECRET_BYTES]),
     /// Flush and close the socket.
@@ -124,6 +136,8 @@ pub enum Event {
     Console(String),
     /// Mojang answered who a player name belongs to.
     ProfileLookedUp(Box<super::profiles::Answer>),
+    /// The account service named the keys that signed chat rests on.
+    ChatKeys(Box<ServiceKeys>),
 }
 
 /// Starts the reader and writer threads for an accepted socket. `guard` is
@@ -159,30 +173,53 @@ pub fn spawn<G: Send + 'static>(
     Ok(())
 }
 
+/// Writes what is queued, all that waits at once: a system call and a network
+/// packet for each of a crowd's small packets would cost more than the packets.
 fn write_loop(mut stream: TcpStream, queue: Receiver<Outgoing>) {
     let mut encoder = FrameEncoder::new();
     let mut buffer = Vec::new();
-    while let Ok(outgoing) = queue.recv() {
+    let mut open = true;
+    while open && let Ok(first) = queue.recv() {
         buffer.clear();
-        let written = match outgoing {
-            Outgoing::Packet(packet) => encoder.encode(packet.id, &packet.body, &mut buffer),
-            Outgoing::Shared(packet) => encoder.encode(packet.id, &packet.body, &mut buffer),
-            Outgoing::EnableCompression(threshold) => {
-                encoder.enable_compression(threshold);
-                Ok(())
-            }
-            Outgoing::EnableEncryption(secret) => {
-                encoder.enable_encryption(&secret);
-                Ok(())
-            }
-            Outgoing::Close => break,
-        };
-        if written.is_err() || stream.write_all(&buffer).is_err() {
+        let mut next = Some(first);
+        while let Some(outgoing) = next {
+            // What was framed before the end is still written.
+            open = frame_into(&mut encoder, outgoing, &mut buffer);
+            next = (open && buffer.len() < WRITE_CHUNK)
+                .then(|| queue.try_recv().ok())
+                .flatten();
+        }
+        if stream.write_all(&buffer).is_err() {
             break;
         }
+        buffer.shrink_to(WRITE_CHUNK);
     }
     let _ = stream.flush();
     let _ = stream.shutdown(Shutdown::Both);
+}
+
+/// Appends the bytes of `outgoing` to `buffer`. Returns whether the connection
+/// goes on.
+fn frame_into(encoder: &mut FrameEncoder, outgoing: Outgoing, buffer: &mut Vec<u8>) -> bool {
+    let mut encode = |packet: &Packet| encoder.encode(packet.id, &packet.body, buffer).is_ok();
+    match outgoing {
+        Outgoing::Packet(packet) => encode(&packet),
+        Outgoing::Shared(packet) => encode(&packet),
+        Outgoing::Reused(packet) => encoder.encode_reused(&packet, buffer).is_ok(),
+        Outgoing::About { packets, except } => packets
+            .iter()
+            .filter(|(entity, _)| *entity != except)
+            .all(|(_, packet)| encode(packet)),
+        Outgoing::EnableCompression(threshold) => {
+            encoder.enable_compression(threshold);
+            true
+        }
+        Outgoing::EnableEncryption(secret) => {
+            encoder.enable_encryption(&secret);
+            true
+        }
+        Outgoing::Close => false,
+    }
 }
 
 /// Limits how many bytes a client may send per window.
@@ -225,7 +262,7 @@ fn read_loop(
     events: &SyncSender<Event>,
 ) -> Result<(), String> {
     let mut decoder = FrameDecoder::new(config.max_packet_bytes);
-    let mut login = Some(Login::new(context));
+    let mut login = Some(Login::new(context, handle.peer.ip()));
     let deadline = Instant::now() + Duration::from_millis(config.login_timeout_ms);
     let mut rate = RateLimit::new(config.read_bytes_per_second);
     let mut buffer = [0u8; READ_CHUNK];
@@ -319,6 +356,61 @@ mod tests {
         assert!(queue.try_recv().is_ok());
         assert!(handle.send(Outgoing::EnableCompression(0)), "room again");
         assert!(handle.clone().is_behind(), "but a packet is missing");
+    }
+
+    fn packet(id: u32) -> Packet {
+        Packet { id, body: vec![7] }
+    }
+
+    /// What a client gets when `queued` waits before the writer starts.
+    fn received(queued: Vec<Outgoing>) -> Vec<u32> {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("listen");
+        let address = listener.local_addr().expect("address");
+        let mut client = TcpStream::connect(address).expect("connect");
+        let (stream, _) = listener.accept().expect("accept");
+        let (outbound, queue) = sync_channel(queued.len());
+        for outgoing in queued {
+            outbound.try_send(outgoing).expect("room");
+        }
+        drop(outbound);
+        write_loop(stream, queue);
+        let mut bytes = Vec::new();
+        client.read_to_end(&mut bytes).expect("read");
+        // Without compression: the length, the id and one byte each.
+        let packets = bytes.chunks(3);
+        packets
+            .map(|frame| {
+                assert_eq!((frame[0], frame[2]), (2, 7));
+                u32::from(frame[1])
+            })
+            .collect()
+    }
+
+    #[test]
+    fn everything_queued_before_the_end_arrives_in_order() {
+        let shared = Arc::new(packet(2));
+        let queued = vec![
+            Outgoing::Packet(packet(1)),
+            Outgoing::Shared(Arc::clone(&shared)),
+            Outgoing::Packet(packet(3)),
+            Outgoing::Close,
+            Outgoing::Packet(packet(4)),
+        ];
+        assert_eq!(received(queued), [1, 2, 3]);
+        let many = || (0..50_000).map(|_| Outgoing::Shared(Arc::clone(&shared)));
+        assert_eq!(received(many().collect()).len(), 50_000);
+    }
+
+    #[test]
+    fn players_are_not_told_about_themselves() {
+        let packets = Arc::new(vec![(10, packet(1)), (20, packet(2)), (10, packet(3))]);
+        let about = |except| {
+            let packets = Arc::clone(&packets);
+            received(vec![Outgoing::About { packets, except }])
+        };
+        assert_eq!(about(10), [2]);
+        assert_eq!(about(20), [1, 3]);
+        assert_eq!(about(30), [1, 2, 3]);
     }
 
     #[test]

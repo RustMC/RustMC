@@ -151,7 +151,23 @@ pub struct UseItemOn {
     pub sequence: u32,
 }
 
-/// Decodes a serverbound `UseItemOn` packet (ID `0x42` / 66).
+/// Where a click may be on each axis, counted from the corner of the block: up
+/// to half a block outside of it. Measured on the official 26.3 server.
+const CLICK_RANGE: std::ops::RangeInclusive<f32> = -0.5..=1.5;
+
+impl UseItemOn {
+    /// Whether the click is close enough to the block to count. The client
+    /// rounds, so an honest click can be a little outside; the official server
+    /// ignores what is further away, also values that are not numbers.
+    pub fn is_near_block(&self) -> bool {
+        [self.cursor_x, self.cursor_y, self.cursor_z]
+            .iter()
+            .all(|at| CLICK_RANGE.contains(at))
+    }
+}
+
+/// Decodes a serverbound `UseItemOn` packet (ID `0x42` / 66). The place of the
+/// click can be any number: ask [`UseItemOn::is_near_block`] before using it.
 pub fn decode_use_item_on(body: &[u8]) -> Result<UseItemOn, Error> {
     let Some((hand, prefix)) = read_varint(body)? else {
         return Err(Error::Malformed);
@@ -177,15 +193,6 @@ pub fn decode_use_item_on(body: &[u8]) -> Result<UseItemOn, Error> {
     let (cursor_x, rest) = read_f32_be(rest)?;
     let (cursor_y, rest) = read_f32_be(rest)?;
     let (cursor_z, mut rest) = read_f32_be(rest)?;
-    if !cursor_x.is_finite()
-        || !cursor_y.is_finite()
-        || !cursor_z.is_finite()
-        || !(0.0..=1.0).contains(&cursor_x)
-        || !(0.0..=1.0).contains(&cursor_y)
-        || !(0.0..=1.0).contains(&cursor_z)
-    {
-        return Err(Error::Malformed);
-    }
 
     if rest.is_empty() {
         return Err(Error::Malformed);

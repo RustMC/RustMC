@@ -26,11 +26,18 @@ const EXECUTABLE: u8 = 0x04;
 /// What an argument accepts; the client checks it while the player types.
 #[derive(Debug, Clone, Copy)]
 enum Parser {
-    Integer { min: i32, max: i32 },
+    Integer {
+        min: i32,
+        max: i32,
+    },
+    /// Text without spaces.
+    Word,
     Players,
     OnePlayer,
     Profile,
     Location,
+    Rotation,
+    Anchor,
     Item,
     Message,
     GameMode,
@@ -40,13 +47,17 @@ enum Parser {
 impl Parser {
     fn put(self, body: &mut Vec<u8>) {
         const MIN_AND_MAX: u8 = 0b11;
+        const SINGLE_WORD: u8 = 0;
         const SINGLE: u8 = 0b01;
         const PLAYERS_ONLY: u8 = 0b10;
         let id = match self {
             Self::Integer { .. } => 3,
+            Self::Word => 5,
             Self::Players | Self::OnePlayer => 6,
             Self::Profile => 7,
             Self::Location => 10,
+            Self::Rotation => 29,
+            Self::Anchor => 38,
             Self::Item => 14,
             Self::Message => 20,
             Self::GameMode => 42,
@@ -59,11 +70,18 @@ impl Parser {
                 body.extend(min.to_be_bytes());
                 body.extend(max.to_be_bytes());
             }
+            Self::Word => body.push(SINGLE_WORD),
             Self::Players => body.push(PLAYERS_ONLY),
             Self::OnePlayer => body.push(PLAYERS_ONLY | SINGLE),
             // The least number of ticks.
             Self::Time => body.extend(0i32.to_be_bytes()),
-            Self::Profile | Self::Location | Self::Item | Self::Message | Self::GameMode => {}
+            Self::Profile
+            | Self::Location
+            | Self::Rotation
+            | Self::Anchor
+            | Self::Item
+            | Self::Message
+            | Self::GameMode => {}
         }
     }
 }
@@ -103,20 +121,32 @@ impl Node {
 }
 
 fn teleport(name: &'static str) -> Node {
-    let to = || {
-        [
+    let destination = || argument("destination", Parser::OnePlayer, vec![]);
+    let anchor = argument("facingAnchor", Parser::Anchor, vec![]);
+    let entity = argument("facingEntity", Parser::OnePlayer, vec![anchor]).or_end();
+    let facing = vec![
+        word("entity", vec![entity]),
+        argument("facingLocation", Parser::Location, vec![]),
+    ];
+    let look = vec![
+        argument("rotation", Parser::Rotation, vec![]),
+        word("facing", facing),
+    ];
+    let place = argument("location", Parser::Location, look).or_end();
+    let targets = argument("targets", Parser::Players, vec![place, destination()]);
+    word(
+        name,
+        vec![
             argument("location", Parser::Location, vec![]),
-            argument("destination", Parser::OnePlayer, vec![]),
-        ]
-    };
-    let [location, destination] = to();
-    let targets = argument("targets", Parser::Players, to().into());
-    word(name, vec![location, destination, targets])
+            destination(),
+            targets,
+        ],
+    )
 }
 
 /// Every command, in the order `help` lists them.
 fn all() -> Vec<Node> {
-    use Parser::{GameMode, Item, Location, Message, OnePlayer, Players, Profile, Time};
+    use Parser::{GameMode, Item, Location, Message, OnePlayer, Players, Profile, Time, Word};
     let time_of_day = ["day", "noon", "night", "midnight"].map(|name| word(name, vec![]));
     let questions = ["daytime", "gametime", "day"].map(|name| word(name, vec![]));
     let mut set: Vec<Node> = time_of_day.into();
@@ -212,7 +242,16 @@ fn all() -> Vec<Node> {
             ],
         ),
         word("pardon", vec![argument("targets", Profile, vec![])]),
-        word("banlist", vec![word("players", vec![])]).or_end(),
+        word(
+            "ban-ip",
+            vec![argument("target", Word, vec![argument("reason", Message, vec![])]).or_end()],
+        ),
+        word("pardon-ip", vec![argument("target", Word, vec![])]),
+        word(
+            "banlist",
+            vec![word("ips", vec![]), word("players", vec![])],
+        )
+        .or_end(),
         word(
             "whitelist",
             vec![
@@ -304,6 +343,7 @@ mod tests {
     /// An example of each way through the tree, as a player would type it.
     fn lines(node: &Node, typed: &str, out: &mut Vec<String>) {
         let example = match node.parser {
+            Some(Parser::Word) => "10.0.0.7",
             None => node.name,
             Some(Parser::Integer { .. }) => "2",
             Some(Parser::Players | Parser::OnePlayer) => "@s",
@@ -313,6 +353,8 @@ mod tests {
             Some(Parser::Message) => "some words",
             Some(Parser::GameMode) => "creative",
             Some(Parser::Time) => "5d",
+            Some(Parser::Rotation) => "~ -30.5",
+            Some(Parser::Anchor) => "eyes",
         };
         let typed = format!("{typed} {example}");
         if node.runs {

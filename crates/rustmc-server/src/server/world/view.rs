@@ -18,7 +18,7 @@ use std::sync::Arc;
 use super::store::ChunkStore;
 use crate::java_packets::play::clientbound;
 use crate::java_wire::put_varint;
-use crate::net::framing::Packet;
+use crate::net::framing::{Packet, Reused};
 use crate::server::connection::Outgoing;
 use crate::server::join::chunk_cache_center;
 
@@ -49,12 +49,22 @@ pub const INITIAL_BATCH: usize = 9;
 /// burst a single player can put on the outbound queue.
 pub const MAX_BATCH: usize = 64;
 
+/// Between two looks at the whole view, a look only goes this many places past
+/// what was sent, so that waiting for chunks costs little.
+const LOOK_AHEAD: usize = MAX_BATCH;
+/// How many looks that are.
+const LOOKS_AHEAD: u8 = 9;
+
 /// One player's view of the world.
 #[derive(Debug)]
 pub struct View {
     center: (i32, i32),
     radius: i32,
     order: Vec<(i32, i32)>,
+    /// Every place in `order` before this one was sent.
+    next: usize,
+    /// Looks to go until the whole view is asked for again.
+    looks_ahead: u8,
     sent: HashSet<(i32, i32)>,
     batch_in_flight: bool,
     batch_size: usize,
@@ -85,6 +95,8 @@ impl View {
             center,
             radius,
             order: ordered_view(center, radius, (0, 0)),
+            next: 0,
+            looks_ahead: 0,
             sent: HashSet::new(),
             batch_in_flight: false,
             batch_size: INITIAL_BATCH,
@@ -108,7 +120,8 @@ impl View {
 
     /// Whether the client already has `position`.
     pub fn has_sent(&self, position: (i32, i32)) -> bool {
-        self.sent.contains(&position)
+        // Most of what is asked about is far away, which is quick to tell.
+        self.contains(position) && self.sent.contains(&position)
     }
 
     /// Moves the view; returns the centre update and the forgets for chunks
@@ -123,6 +136,8 @@ impl View {
         );
         self.center = center;
         self.order = ordered_view(center, self.radius, direction);
+        self.next = 0;
+        self.looks_ahead = 0;
         let mut out = vec![Outgoing::Packet(chunk_cache_center(center.0, center.1))];
         let gone: Vec<(i32, i32)> = self
             .sent
@@ -153,24 +168,31 @@ impl View {
     /// The next batch to send, if the client is ready for one. Missing
     /// columns ahead of the cursor are requested from `store`.
     pub fn next_batch(&mut self, store: &mut ChunkStore) -> Option<Vec<Outgoing>> {
-        if self.batch_in_flight {
+        if self.batch_in_flight || self.sent.len() == self.order.len() {
             return None;
         }
-        let mut chunks: Vec<Arc<Packet>> = Vec::new();
-        // Look at the next unsent positions in priority order: send the
-        // ready ones (up to the batch size) and request the rest.
-        let unsent: Vec<(i32, i32)> = self
-            .order
+        let sent_already = |place: &&(i32, i32)| self.sent.contains(*place);
+        self.next += self.order[self.next..]
             .iter()
-            .copied()
-            .filter(|p| !self.sent.contains(p))
-            .collect();
+            .take_while(sent_already)
+            .count();
+        let end = if self.looks_ahead == 0 {
+            self.looks_ahead = LOOKS_AHEAD;
+            self.order.len()
+        } else {
+            self.looks_ahead -= 1;
+            self.order.len().min(self.next + LOOK_AHEAD)
+        };
         // Send in strict priority order: once a position is not generated
         // yet, later ones wait, so nearer chunks never arrive after farther
         // ones. The whole view is requested at once, nearest first, so
         // generation never waits for the client to acknowledge a batch.
+        let mut chunks: Vec<Arc<Reused>> = Vec::new();
         let mut waiting = false;
-        for position in unsent {
+        for &position in &self.order[self.next..end] {
+            if self.sent.contains(&position) {
+                continue;
+            }
             match store.packet(position) {
                 Some(packet) if !waiting && chunks.len() < self.batch_size => {
                     chunks.push(packet);
@@ -193,7 +215,7 @@ impl View {
             id: clientbound::CHUNK_BATCH_START,
             body: Vec::new(),
         }));
-        out.extend(chunks.into_iter().map(Outgoing::Shared));
+        out.extend(chunks.into_iter().map(Outgoing::Reused));
         let mut size = Vec::new();
         put_varint(count as u32, &mut size);
         out.push(Outgoing::Packet(Packet {

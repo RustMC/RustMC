@@ -17,6 +17,7 @@
 //! from the official 26.3 packet report via `java_packets`.
 
 use std::fmt;
+use std::net::IpAddr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -50,7 +51,7 @@ const UUID_BYTES: usize = 16;
 /// Policy check run once the player's identity is known (bans, whitelist).
 /// Returns a JSON text component for `login_disconnect` when login is refused.
 pub trait AccessCheck: Send + Sync {
-    fn check_login(&self, profile: &GameProfile) -> Option<String>;
+    fn check_login(&self, profile: &GameProfile, address: IpAddr) -> Option<String>;
 }
 
 /// Settings and shared services every login on this server uses.
@@ -67,6 +68,38 @@ pub struct LoginContext {
     pub access: Arc<dyn AccessCheck>,
 }
 
+/// Which messages a player wants to see, from the client's chat settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ChatMode {
+    #[default]
+    Full,
+    /// Only what the server itself says, such as replies to commands.
+    CommandsOnly,
+    Hidden,
+}
+
+impl ChatMode {
+    /// The setting with this id. Others count on in a circle, as on the
+    /// official server: 3 is full again and -1 is hidden.
+    fn from_id(id: u32) -> Self {
+        match id.cast_signed().rem_euclid(3) {
+            0 => Self::Full,
+            1 => Self::CommandsOnly,
+            _ => Self::Hidden,
+        }
+    }
+
+    /// Whether messages of players and of commands such as `/say` are shown.
+    pub fn shows_players(self) -> bool {
+        self == Self::Full
+    }
+
+    /// Whether messages of the server are shown.
+    pub fn shows_system(self) -> bool {
+        self != Self::Hidden
+    }
+}
+
 /// What the client told the server about itself during configuration or play.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClientSettings {
@@ -77,6 +110,7 @@ pub struct ClientSettings {
     pub skin_parts: u8,
     /// Main arm: [`MAIN_HAND_LEFT`] or [`MAIN_HAND_RIGHT`].
     pub main_hand: u8,
+    pub chat_mode: ChatMode,
 }
 
 /// What a client that never sends `client_information` has: no skin layers
@@ -88,6 +122,7 @@ impl Default for ClientSettings {
             view_distance: 0,
             skin_parts: 0,
             main_hand: MAIN_HAND_RIGHT,
+            chat_mode: ChatMode::Full,
         }
     }
 }
@@ -206,13 +241,16 @@ impl State {
 /// The login state machine of one connection.
 pub struct Login {
     context: Arc<LoginContext>,
+    /// Where the client connects from, for address bans.
+    address: IpAddr,
     state: State,
 }
 
 impl Login {
-    pub fn new(context: Arc<LoginContext>) -> Self {
+    pub fn new(context: Arc<LoginContext>, address: IpAddr) -> Self {
         Self {
             context,
+            address,
             state: State::Handshake,
         }
     }
@@ -414,7 +452,7 @@ impl Login {
         profile: GameProfile,
         mut actions: Vec<Action>,
     ) -> Result<(State, Vec<Action>), LoginError> {
-        if let Some(reason_json) = self.context.access.check_login(&profile) {
+        if let Some(reason_json) = self.context.access.check_login(&profile, self.address) {
             actions.extend(disconnect_json(&reason_json));
             return Ok((State::Finished, actions));
         }
@@ -462,7 +500,7 @@ pub fn parse_client_settings(body: &[u8]) -> Result<ClientSettings, LoginError> 
     }
     let (locale, rest) = read_string(body, super::identity::MAX_NAME_CHARS)?;
     let (view_distance, rest) = byte(rest)?;
-    let (_chat_mode, rest) = varint(rest)?;
+    let (chat_mode, rest) = varint(rest)?;
     let (_chat_colors, rest) = byte(rest)?;
     let (skin_parts, rest) = byte(rest)?;
     let (main_hand, rest) = varint(rest)?;
@@ -481,6 +519,7 @@ pub fn parse_client_settings(body: &[u8]) -> Result<ClientSettings, LoginError> 
         } else {
             MAIN_HAND_LEFT
         },
+        chat_mode: ChatMode::from_id(chat_mode),
     })
 }
 

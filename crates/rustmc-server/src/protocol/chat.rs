@@ -1,5 +1,5 @@
-//! Serverbound chat packets, clientbound system chat messages, and JSON/NBT text components
-//! for Minecraft Java Edition.
+//! Serverbound chat packets, clientbound player and system chat messages, and
+//! JSON/NBT text components for Minecraft Java Edition.
 //!
 //! Why: chat is typed by players, so its length and characters are checked
 //! before anyone else sees it.
@@ -153,6 +153,10 @@ mod packets;
 pub use packets::*;
 mod component;
 pub use component::*;
+mod player;
+mod signing;
+pub use player::{ChatName, PlayerChat, Signed, chat_refused, disguised_chat, player_notice};
+pub use signing::{SessionUpdate, Signature, SignatureMemory, SignedBody};
 
 #[cfg(test)]
 mod tests;

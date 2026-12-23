@@ -24,7 +24,7 @@ use super::flat::{self, Flat};
 use super::store::ReadyChunk;
 use crate::chunk_adapter::{RegistryTables, encode_chunk_body};
 use crate::java_packets::play::clientbound::LEVEL_CHUNK_WITH_LIGHT;
-use crate::net::framing::Packet;
+use crate::net::framing::{Packet, Reused};
 use crate::protocol::ids::ProtocolIds;
 use crate::server::connection::Event;
 use crate::server::log;
@@ -124,13 +124,15 @@ impl ChunkWorkers {
         }
     }
 
-    /// Starts the vanilla engine on the official data below `data`.
+    /// Starts the vanilla engine on the official data below `data`. Chunks are
+    /// made ready for connections that compress from `compression` bytes on.
     pub fn spawn_vanilla(
         count: usize,
         data: &Path,
         seed: i64,
         source: Arc<ColumnSource>,
         ids: &ProtocolIds,
+        compression: Option<usize>,
         results: SyncSender<Event>,
     ) -> Result<Self, String> {
         let tables = Arc::clone(&source.tables);
@@ -166,12 +168,13 @@ impl ChunkWorkers {
             column.set_ticks(finished.block_ticks.clone(), finished.fluid_ticks.clone());
             column.set_signs(finished.signs.clone());
             column.set_shown(finished.shown.clone());
+            let packet = Packet {
+                id: LEVEL_CHUNK_WITH_LIGHT,
+                body: made.packet,
+            };
             let ready = ReadyChunk {
                 column,
-                packet: Some(Arc::new(Packet {
-                    id: LEVEL_CHUNK_WITH_LIGHT,
-                    body: made.packet,
-                })),
+                packet: Some(Arc::new(Reused::compressed(packet, compression))),
                 damaged: finished.damaged,
                 saved: finished.saved,
                 block_entities: Arc::clone(&finished.block_entities),
@@ -192,13 +195,21 @@ impl ChunkWorkers {
         }
     }
 
-    /// A column near the origin to spawn in, where the terrain has to be
-    /// looked at to know.
+    /// The chunk players spawned in with RustMC 0.3 and earlier.
     pub fn spawn_chunk(&self) -> Option<(i32, i32)> {
         match self {
             #[cfg(test)]
             Self::Flat(_) => None,
             Self::Vanilla(engine) => Some(engine.spawn_chunk()),
+        }
+    }
+
+    /// Where the spawn of a new world should be, as a block column.
+    pub fn search_spawn(&self) -> Option<(i32, i32)> {
+        match self {
+            #[cfg(test)]
+            Self::Flat(_) => None,
+            Self::Vanilla(engine) => Some(engine.search_spawn()),
         }
     }
 
@@ -220,6 +231,15 @@ impl ChunkWorkers {
             Self::Vanilla(engine) => {
                 engine.saved((column.x, column.z), || saved(column, block_entities()))
             }
+        }
+    }
+
+    /// Says how many players there are, who may all explore.
+    pub fn set_players(&self, players: usize) {
+        match self {
+            #[cfg(test)]
+            Self::Flat(_) => {}
+            Self::Vanilla(engine) => engine.set_players(players),
         }
     }
 
@@ -293,11 +313,11 @@ fn work(queue: &Mutex<Receiver<(i32, i32)>>, source: &ColumnSource, results: &Sy
 }
 
 /// Encodes a column as a Level Chunk With Light packet.
-pub fn encode(column: &Column, tables: &RegistryTables) -> Option<Arc<Packet>> {
+pub fn encode(column: &Column, tables: &RegistryTables) -> Option<Arc<Reused>> {
     let adapter = column.to_adapter().ok()?;
     let body = encode_chunk_body(&adapter, tables).ok()?;
-    Some(Arc::new(Packet {
+    Some(Arc::new(Reused::plain(Packet {
         id: LEVEL_CHUNK_WITH_LIGHT,
         body,
-    }))
+    })))
 }

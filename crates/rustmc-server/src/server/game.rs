@@ -45,9 +45,11 @@ mod reach;
 mod recipe_book;
 mod signs;
 mod stats;
+mod stride;
 mod ticks;
 mod use_block;
 mod windows;
+mod world_spawn;
 mod xp;
 
 pub use chat::Sender;
@@ -77,10 +79,12 @@ use crate::discovery_java::keepalive::KeepAliveTracker;
 use crate::java_packets::play::{clientbound, serverbound};
 use crate::java_wire::{put_nbt_text, put_nbt_translate, read_f32_be};
 use crate::loot::LootTables;
+use crate::net::chat_keys::ServiceKeys;
 use crate::net::crypto::random_bytes;
 use crate::net::framing::Packet;
 use crate::net::identity::{GameProfile, uuid_text};
-use crate::net::login::JoinRequest;
+use crate::net::login::{ChatMode, JoinRequest};
+use crate::protocol::chat::SignatureMemory;
 use crate::protocol::ids::{DynamicRegistryIds, ProtocolIds};
 use crate::protocol::movement::AcceptTeleportation;
 use crate::recipes::Recipes;
@@ -126,6 +130,12 @@ struct Player {
     awaiting_teleport: Option<u32>,
     /// The id of the last teleport sent.
     next_teleport_id: u32,
+    /// Player Chat Messages sent to them so far.
+    chat_index: u32,
+    /// Their key and chain of messages, once their client sent one.
+    chat_session: Option<chat::ChatSession>,
+    seen_messages: chat::SeenMessages,
+    signature_memory: SignatureMemory,
     position: [f64; 3],
     yaw: f32,
     pitch: f32,
@@ -138,10 +148,14 @@ struct Player {
     skin_parts: u8,
     /// Main arm (`0` left, `1` right), as the client last sent it.
     main_hand: u8,
+    /// Messages they want to see, as the client last sent it.
+    chat_mode: ChatMode,
     /// Pose others see; follows sneaking and flying one tick later.
     pose: u8,
     /// Entity data as last sent to this player and their viewers.
     synced: appearance::PlayerEntityData,
+    /// The walking speed the client was last told.
+    walking_speed: harm::WalkingSpeed,
     /// Last broadcast visible equipment `[main, off, feet, legs, chest, head]`.
     last_equipment: [Option<crate::item::ItemStack>; appearance::EQUIPMENT_SLOTS],
     /// Sprinting now, as reported via `Player Command` (cleared at food <= 6).
@@ -165,6 +179,8 @@ struct Player {
     view: View,
     entity_id: i32,
     on_ground: bool,
+    /// How much they moved lately.
+    pace: movement::pace::Pace,
     /// Moved since other players were last told.
     moved: bool,
     /// Entity ids of the other players spawned on this client.
@@ -174,6 +190,8 @@ struct Player {
     /// The damage of the hit that `hurt_ticks` protects from.
     last_hurt: f32,
     xp: xp::PlayerXp,
+    chat_spam: chat::SpamCount,
+    command_spam: chat::SpamCount,
     /// Creative-mode drop spam counter (decreases by 1 per tick).
     creative_drop_spam: u32,
     /// Active Survival block-breaking state.
@@ -199,8 +217,14 @@ pub struct Game {
     ops: Ops,
     access: SharedAccess,
     profiles: Profiles,
+    /// What players' chat keys are checked with, once the service answered.
+    chat_keys: Option<ServiceKeys>,
     items: ItemTable,
     block_tags: crate::vanilla::feature::BlockTags,
+    /// What blocks stop players with, as far as it was needed.
+    wall_shapes: movement::WallShapes,
+    /// The same for animals and monsters.
+    mob_walls: movement::WallShapes,
     /// Set by `/stop`; the loop then shuts the server down.
     stop_requested: bool,
     tick_stats: stats::TickStats,
@@ -229,6 +253,10 @@ pub struct Game {
     random: RandomSource,
     /// Set while neighbours are being reshaped.
     reshaping: bool,
+    /// The spawn block that is saved with the world, once it is known.
+    world_spawn: Option<[i32; 3]>,
+    /// Whether the world was made just now, so its spawn has to be chosen.
+    new_world: bool,
     /// Changed blocks whose neighbours may have lost what held them, while
     /// `drop_unsupported` works through them; `None` at other times.
     support_checks: Option<VecDeque<(i32, i32, i32)>>,
@@ -249,6 +277,8 @@ pub struct World {
     pub store: ChunkStore,
     pub journal: Journal,
     pub level: LevelData,
+    /// Whether the world was made just now.
+    pub new_world: bool,
 }
 
 /// Who may do what, and the item, block-tag, loot and recipe facts play needs.
@@ -283,6 +313,7 @@ impl Game {
             store,
             journal,
             level,
+            new_world,
         } = world;
         let spawn = first_spawn(store.sea_level());
         let dynamic_ids = DynamicRegistryIds::from_manifest(&manifest);
@@ -295,8 +326,11 @@ impl Game {
             ops: rules.ops,
             access: rules.access,
             profiles: rules.profiles,
+            chat_keys: None,
             items: rules.items,
             block_tags: rules.block_tags,
+            wall_shapes: movement::WallShapes::of_players(),
+            mob_walls: movement::WallShapes::of_mobs(),
             stop_requested: false,
             tick_stats: stats::TickStats::default(),
             recent_ticks: about::RecentTicks::default(),
@@ -324,6 +358,8 @@ impl Game {
             difficulty,
             random: RandomSource::from_world_seed(level.seed as u64),
             reshaping: false,
+            world_spawn: level.spawn,
+            new_world,
             support_checks: None,
             ids,
             dynamic_ids,
@@ -418,6 +454,7 @@ impl Game {
             Event::Packet { id, packet } => self.packet(id, packet),
             Event::Console(line) => self.run_command(chat::Sender::Console, &line),
             Event::ProfileLookedUp(answer) => self.profile_looked_up(*answer),
+            Event::ChatKeys(keys) => self.chat_keys = Some(*keys),
             Event::Left { id, reason } => {
                 if let Some(player) = self.take_leaving_player(id) {
                     log::event(
@@ -433,7 +470,10 @@ impl Game {
         let profile = join.profile;
         // Checked again here: a ban or whitelist change can land while the
         // player is still configuring, after the check at login.
-        if let Some(refusal) = self.access.read(|access| access.check(&profile)) {
+        if let Some(refusal) = self
+            .access
+            .read(|access| access.check(&profile, handle.peer.ip()))
+        {
             log::event("player_refused", &[("name", &profile.name)]);
             disconnect_refused(&handle, &refusal);
             return;
@@ -460,7 +500,10 @@ impl Game {
         self.next_entity_id = self.next_entity_id.wrapping_add(1).max(1);
         let teleport_id = 1;
         let saved = self.load_player(&profile);
-        let data = saved.unwrap_or_else(|| PlayerData::new(self.spawn, self.config.game_mode));
+        let data = saved.unwrap_or_else(|| {
+            let mode = self.config.game_mode;
+            PlayerData::new(self.arrival(mode), mode)
+        });
         let position = data.position;
         // Vanilla uses the smaller of the server's and the client's distance.
         let view_distance = match join.settings.view_distance {
@@ -479,8 +522,10 @@ impl Game {
             max_players: self.config.max_players as u32,
             sea_level: self.store.sea_level(),
             online_mode: self.config.online_mode,
+            secure_chat: self.needs_chat_key(),
             day_time: self.day_time,
             world_age: self.tick,
+            compass: self.compass_target(),
         };
         let packets = match join_packets(&spawn, &self.manifest) {
             Ok(packets) => packets,
@@ -516,6 +561,10 @@ impl Game {
                 last_keepalive_tick: self.tick,
                 awaiting_teleport: Some(teleport_id),
                 next_teleport_id: teleport_id,
+                chat_index: 0,
+                chat_session: None,
+                seen_messages: chat::SeenMessages::default(),
+                signature_memory: SignatureMemory::default(),
                 position,
                 yaw: data.yaw,
                 pitch: data.pitch,
@@ -523,9 +572,11 @@ impl Game {
                 flying: data.flying,
                 sneaking: false,
                 skin_parts: join.settings.skin_parts,
+                chat_mode: join.settings.chat_mode,
                 main_hand: join.settings.main_hand,
                 pose: appearance::POSE_STANDING,
                 synced: appearance::PlayerEntityData::DEFAULTS,
+                walking_speed: harm::WalkingSpeed::default(),
                 last_equipment: appearance::visible_equipment(&data.inventory),
                 sprinting: false,
                 health: health::Health::restored(&data, position[1]),
@@ -544,8 +595,11 @@ impl Game {
                 view: View::new(chunk_of(position[0], position[2]), view_distance),
                 entity_id,
                 on_ground: false,
+                pace: movement::pace::Pace::default(),
                 moved: false,
                 seen: HashSet::new(),
+                chat_spam: chat::SpamCount::default(),
+                command_spam: chat::SpamCount::default(),
                 creative_drop_spam: 0,
                 digging: None,
                 consuming: None,
@@ -592,6 +646,8 @@ impl Game {
             serverbound::INTERACT => Some(self.interact_entity(id, body)),
             serverbound::ATTACK => Some(self.attack_entity(id, body)),
             serverbound::CHAT => Some(self.chat(id, body)),
+            serverbound::CHAT_ACK => Some(self.chat_seen(id, body)),
+            serverbound::CHAT_SESSION_UPDATE => Some(self.chat_session(id, body)),
             serverbound::CLIENT_COMMAND => Some(self.client_command(id, body)),
             serverbound::CHAT_COMMAND | serverbound::CHAT_COMMAND_SIGNED => {
                 Some(self.chat_command(id, packet.id, body))
@@ -622,11 +678,16 @@ impl Game {
                 Ok(confirmed) => {
                     if player.awaiting_teleport == u32::try_from(confirmed.teleport_id).ok() {
                         player.awaiting_teleport = None;
+                        player.pace.restart(player.position);
                     }
                     Ok(())
                 }
                 Err(_) => Err(reason::BAD_PACKET),
             },
+            serverbound::CLIENT_TICK_END => {
+                player.pace.client_tick();
+                Ok(())
+            }
             serverbound::PLAYER_ABILITIES => match body {
                 [flags] => {
                     let allowed = player.game_mode.ability_flags() & ability::ALLOW_FLYING != 0;
@@ -658,6 +719,8 @@ impl Game {
         let tick = self.tick;
         let mut dropped = Vec::new();
         for (id, player) in &mut self.players {
+            player.chat_spam.tick();
+            player.command_spam.tick();
             if player.keepalive.is_timed_out(tick) {
                 dropped.push((*id, reason::TIMED_OUT));
                 continue;
@@ -689,6 +752,7 @@ impl Game {
         for (id, text) in dropped {
             self.remove_player(id, text);
         }
+        self.tick_pace();
         // Changes go to those who already see a player before new viewers
         // get the player whole.
         self.sync_entity_data();
@@ -723,11 +787,14 @@ impl Game {
                 .values()
                 .map(falling::FallingBlock::chunk)
                 .collect();
+            let spawn_chunks = self.spawn_chunks();
             let unloaded = self.store.unload_unviewed(|position| {
-                falling_chunks.contains(&position)
+                spawn_chunks.contains(&position)
+                    || falling_chunks.contains(&position)
                     || self.entity_work.is_unsaved(position)
                     || players.values().any(|p| p.view.contains(position))
             });
+            self.store.set_players(self.players.len());
             self.unload_chunk_ticks(&unloaded);
             let unloaded: HashSet<(i32, i32)> = unloaded.into_iter().collect();
             self.forget_entities(|chunk| unloaded.contains(&chunk));
@@ -739,6 +806,7 @@ impl Game {
     /// Disconnects a player with `text`, saving their state first.
     fn remove_player(&mut self, id: ConnectionId, text: &str) {
         if let Some(player) = self.take_leaving_player(id) {
+            log_removed(&player, text);
             disconnect(&player.handle, text);
         }
     }
@@ -746,6 +814,7 @@ impl Game {
     /// Disconnects a player with a translated message, saving their state first.
     fn remove_player_translated(&mut self, id: ConnectionId, key: &str) {
         if let Some(player) = self.take_leaving_player(id) {
+            log_removed(&player, key);
             disconnect_translated(&player.handle, key);
         }
     }
@@ -763,7 +832,7 @@ impl Game {
         let player = self.players.remove(&id)?;
         self.save_player(&player);
         self.online.store(self.players.len(), Ordering::Relaxed);
-        self.depart(player.profile.uuid, player.entity_id);
+        self.depart(&player.profile, player.entity_id);
         Some(player)
     }
 
@@ -798,6 +867,14 @@ fn disconnect_refused(handle: &ConnectionHandle, refusal: &super::access::Refusa
         }
         Err(_) => disconnect_translated(handle, "multiplayer.disconnect.banned"),
     }
+}
+
+/// Logs a player whom the server disconnected.
+fn log_removed(player: &Player, reason: &str) {
+    crate::server::log::event(
+        "player_left",
+        &[("name", &player.profile.name), ("reason", &reason)],
+    );
 }
 
 /// Like [`disconnect`], with a translation key the client shows in its own

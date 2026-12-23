@@ -1,6 +1,6 @@
 # Development
 
-RustMC is developed on Linux; CI also builds and tests it on Windows and macOS. Install Git and rustup from trusted sources; `rust-toolchain.toml` pins Rust 1.98.1 with rustfmt and clippy. Direct libraries include `toml` for configuration parsing, `signal-hook` for Unix shutdown signals, and `rustc-hash` for bounded generator coordinate caches; see [provenance](PROVENANCE.md) for locked licenses and review scope. Do not update dependencies or toolchain merely to hide a failing check.
+RustMC is developed on Linux; CI also builds and tests it on Windows and macOS. Install Git and rustup from trusted sources, on Linux also a C compiler and `make`; `rust-toolchain.toml` pins Rust 1.98.1 with rustfmt and clippy. Direct libraries include `toml` for configuration parsing, `signal-hook` for Unix shutdown signals, and `rustc-hash` for bounded generator coordinate caches; see [provenance](PROVENANCE.md) for locked licenses and review scope. Do not update dependencies or toolchain merely to hide a failing check.
 
 From the repository root:
 

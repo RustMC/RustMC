@@ -31,8 +31,10 @@ impl SessionVerifier for FakeVerifier {
 /// Lets everyone in, so these tests see the login flow itself.
 struct AllowAll;
 
+const HOME: IpAddr = IpAddr::V4(std::net::Ipv4Addr::LOCALHOST);
+
 impl AccessCheck for AllowAll {
-    fn check_login(&self, _profile: &GameProfile) -> Option<String> {
+    fn check_login(&self, _profile: &GameProfile, _address: IpAddr) -> Option<String> {
         None
     }
 }
@@ -100,7 +102,7 @@ fn login_to_start(login: &mut Login) {
 
 #[test]
 fn status_reports_motd_players_and_version_then_pongs() {
-    let mut login = Login::new(context(false, verifier(None), 1));
+    let mut login = Login::new(context(false, verifier(None), 1), HOME);
     login
         .handle(handshake_packet(PROTOCOL as u32, intent::STATUS))
         .expect("handshake");
@@ -136,7 +138,7 @@ fn status_reports_motd_players_and_version_then_pongs() {
 
 #[test]
 fn offline_login_compresses_then_configures_and_joins() {
-    let mut login = Login::new(context(false, verifier(None), 0));
+    let mut login = Login::new(context(false, verifier(None), 0), HOME);
     login_to_start(&mut login);
     let actions = login.handle(hello_packet("Steve")).expect("hello");
     assert_eq!(actions[1], Action::EnableCompression(256));
@@ -236,7 +238,7 @@ fn online_login_encrypts_and_verifies_with_the_session_server() {
     };
     let fake = verifier(Some(account.clone()));
     let context = context(true, Arc::clone(&fake), 0);
-    let mut login = Login::new(Arc::clone(&context));
+    let mut login = Login::new(Arc::clone(&context), HOME);
     login_to_start(&mut login);
     let actions = login.handle(hello_packet("Notch")).expect("hello");
     let [Action::Send(request)] = actions.as_slice() else {
@@ -274,7 +276,7 @@ fn online_login_encrypts_and_verifies_with_the_session_server() {
 #[test]
 fn online_login_refuses_unverified_players_and_wrong_tokens() {
     let context = context(true, verifier(None), 0);
-    let mut login = Login::new(Arc::clone(&context));
+    let mut login = Login::new(Arc::clone(&context), HOME);
     login_to_start(&mut login);
     let actions = login.handle(hello_packet("Cracked")).expect("hello");
     let Action::Send(request) = &actions[0] else {
@@ -285,7 +287,7 @@ fn online_login_refuses_unverified_players_and_wrong_tokens() {
     assert_eq!(sent_ids(&actions), [login::clientbound::LOGIN_DISCONNECT]);
     assert_eq!(actions.last(), Some(&Action::Close));
 
-    let mut login = Login::new(Arc::clone(&context));
+    let mut login = Login::new(Arc::clone(&context), HOME);
     login_to_start(&mut login);
     let actions = login.handle(hello_packet("Forger")).expect("hello");
     let Action::Send(request) = &actions[0] else {
@@ -297,19 +299,19 @@ fn online_login_refuses_unverified_players_and_wrong_tokens() {
 
 #[test]
 fn outdated_clients_full_servers_and_bad_names_are_disconnected() {
-    let mut login = Login::new(context(false, verifier(None), 0));
+    let mut login = Login::new(context(false, verifier(None), 0), HOME);
     login
         .handle(handshake_packet(PROTOCOL as u32 - 1, intent::LOGIN))
         .expect("handshake");
     let actions = login.handle(hello_packet("Steve")).expect("hello");
     assert_eq!(sent_ids(&actions), [login::clientbound::LOGIN_DISCONNECT]);
 
-    let mut login = Login::new(context(false, verifier(None), 2));
+    let mut login = Login::new(context(false, verifier(None), 2), HOME);
     login_to_start(&mut login);
     let actions = login.handle(hello_packet("Steve")).expect("hello");
     assert_eq!(sent_ids(&actions), [login::clientbound::LOGIN_DISCONNECT]);
 
-    let mut login = Login::new(context(false, verifier(None), 0));
+    let mut login = Login::new(context(false, verifier(None), 0), HOME);
     login_to_start(&mut login);
     let actions = login.handle(hello_packet("bad name")).expect("hello");
     assert_eq!(actions.last(), Some(&Action::Close));
@@ -319,17 +321,17 @@ fn outdated_clients_full_servers_and_bad_names_are_disconnected() {
 fn packets_out_of_order_or_malformed_are_errors() {
     // Login Acknowledged before any handshake (Hello shares id 0 with the
     // handshake, so it would parse as a malformed handshake instead).
-    let mut login = Login::new(context(false, verifier(None), 0));
+    let mut login = Login::new(context(false, verifier(None), 0), HOME);
     assert!(matches!(
         login.handle(packet(login::serverbound::LOGIN_ACKNOWLEDGED, Vec::new())),
         Err(LoginError::Unexpected { .. })
     ));
-    let mut login = Login::new(context(false, verifier(None), 0));
+    let mut login = Login::new(context(false, verifier(None), 0), HOME);
     assert_eq!(
         login.handle(packet(handshake::serverbound::INTENTION, vec![0x80])),
         Err(LoginError::Malformed)
     );
-    let mut login = Login::new(context(false, verifier(None), 0));
+    let mut login = Login::new(context(false, verifier(None), 0), HOME);
     login_to_start(&mut login);
     let mut short = Vec::new();
     put_string("Steve", &mut short);
@@ -362,6 +364,23 @@ fn client_information_decodes_like_the_official_server() {
     for hand in [2, u32::MAX] {
         let odd = parse_client_settings(&client_information(0x7f, hand)).expect("hand");
         assert_eq!(odd.main_hand, MAIN_HAND_LEFT);
+    }
+    // Chat settings outside 0 to 2 start again from the other end.
+    for (id, mode) in [
+        (0, ChatMode::Full),
+        (1, ChatMode::CommandsOnly),
+        (2, ChatMode::Hidden),
+        (3, ChatMode::Full),
+        (4, ChatMode::CommandsOnly),
+        (u32::MAX, ChatMode::Hidden),
+    ] {
+        let mut body = Vec::new();
+        put_string("en_us", &mut body);
+        body.push(6);
+        put_varint(id, &mut body);
+        body.extend_from_slice(&[1, 0x7f, 1, 0, 1, 0]);
+        let settings = parse_client_settings(&body).expect("chat setting");
+        assert_eq!(settings.chat_mode, mode, "{id}");
     }
     // It disconnects for a short body and for one byte too many.
     let full = client_information(0x7f, 1);

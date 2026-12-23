@@ -91,6 +91,8 @@ pub const REVIEWED: &[(&str, &str)] = &[
     ("spki", "Apache-2.0 OR MIT"),
     ("subtle", "BSD-3-Clause"),
     ("syn", "MIT OR Apache-2.0"),
+    ("tikv-jemalloc-sys", "MIT/Apache-2.0"),
+    ("tikv-jemallocator", "MIT/Apache-2.0"),
     ("toml", "MIT OR Apache-2.0"),
     ("toml_datetime", "MIT OR Apache-2.0"),
     ("toml_parser", "MIT OR Apache-2.0"),

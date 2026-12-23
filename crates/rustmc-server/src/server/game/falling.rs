@@ -56,6 +56,7 @@ use std::sync::Arc;
 use super::Game;
 use super::drops::{DRAG, GRAVITY};
 use super::fluids::{FluidKind, fluid_state_of_name};
+use super::health::is_in_void;
 use super::ticks::NORMAL_PRIORITY;
 use crate::chunk_adapter::OVERWORLD_MIN_Y;
 use crate::item::ItemStack;
@@ -377,7 +378,7 @@ impl Game {
         entity.age = entity.age.saturating_add(1);
 
         // Fell out of the bottom of the world: remove cleanly.
-        if new_y < f64::from(OVERWORLD_MIN_Y - 64) {
+        if is_in_void(new_y) {
             self.remove_falling_entity(entity_id);
             return;
         }

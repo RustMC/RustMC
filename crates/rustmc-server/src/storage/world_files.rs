@@ -3,8 +3,8 @@
 //!
 //! Why: one place decides where every file lives and how it is written, so
 //! the game loop only says "load", "save" and "remember".
-//! Done: column load and save grouped by region; the seed and clocks in
-//! `level.dat`. Player files are in `players`.
+//! Done: column load and save grouped by region; the seed, clocks and
+//! spawn in `level.dat`. Player files are in `players`.
 //! TODO: other dimensions.
 //!
 //! Layout (observed in a 26.3 save, see docs/PROVENANCE.md):
@@ -42,6 +42,11 @@ const MAX_SMALL_FILE: u64 = 1024 * 1024;
 /// The level name written to `level.dat`.
 pub const LEVEL_NAME: &str = "RustMC world";
 
+/// The dimension a spawn has to be in; RustMC has no other yet.
+const OVERWORLD: &str = "minecraft:overworld";
+/// Blocks from the origin to the edge of the world.
+const WORLD_EDGE: u32 = 30_000_000;
+
 /// Why world storage failed.
 #[derive(Debug)]
 pub enum StorageError {
@@ -69,6 +74,8 @@ pub struct LevelData {
     pub seed: i64,
     pub world_age: u64,
     pub day_time: u64,
+    /// The block the world's spawn is at, if that was saved.
+    pub spawn: Option<[i32; 3]>,
 }
 
 /// A chunk read from the world's files.
@@ -180,11 +187,9 @@ impl WorldFiles {
             _ => return Err(StorageError::Malformed(settings_path, "data.seed")),
         };
         let level_path = self.root.join("level.dat");
-        let world_age = match read_gzip_nbt(&level_path)?
-            .as_ref()
-            .and_then(|level| level.get("Data"))
-            .and_then(|data| data.get("Time"))
-        {
+        let level = read_gzip_nbt(&level_path)?;
+        let data = level.as_ref().and_then(|level| level.get("Data"));
+        let world_age = match data.and_then(|data| data.get("Time")) {
             Some(Tag::Long(time)) => (*time).max(0) as u64,
             _ => 0,
         };
@@ -192,6 +197,7 @@ impl WorldFiles {
             seed,
             world_age,
             day_time: 0,
+            spawn: data.and_then(read_spawn),
         }))
     }
 
@@ -410,20 +416,48 @@ impl WorldFiles {
             seed: long("RustMCSeed")?,
             world_age: long("Time")?.max(0) as u64,
             day_time: long("DayTime")?.max(0) as u64,
+            spawn: read_spawn(data),
         }))
     }
 
-    /// Saves the seed and clocks.
+    /// Saves the seed, clocks and spawn.
     pub fn save_level(&self, level: &LevelData) -> Result<(), StorageError> {
-        let data = compound(&[
+        let mut data = vec![
             ("DataVersion", Tag::Int(DATA_VERSION)),
             ("LevelName", Tag::String(LEVEL_NAME.to_owned())),
             ("Time", Tag::Long(level.world_age as i64)),
             ("DayTime", Tag::Long(level.day_time as i64)),
             ("RustMCSeed", Tag::Long(level.seed)),
-        ]);
-        write_gzip_nbt(&self.level_path(), &compound(&[("Data", data)]))
+        ];
+        if let Some(at) = level.spawn {
+            data.push(("spawn", spawn_tag(at)));
+        }
+        let level = compound(&[("Data", compound(&data))]);
+        write_gzip_nbt(&self.level_path(), &level)
     }
+}
+
+/// `spawn` of the level data, as the official server writes it.
+fn spawn_tag(at: [i32; 3]) -> Tag {
+    compound(&[
+        ("pos", Tag::IntArray(at.to_vec())),
+        ("dimension", Tag::String(OVERWORLD.to_owned())),
+        ("yaw", Tag::Float(0.0)),
+        ("pitch", Tag::Float(0.0)),
+    ])
+}
+
+/// The spawn block in level data, if it is one in the Overworld that a
+/// player can stand at.
+fn read_spawn(data: &Tag) -> Option<[i32; 3]> {
+    let spawn = data.get("spawn")?;
+    let Some(Tag::IntArray(at)) = spawn.get("pos") else {
+        return None;
+    };
+    let at: [i32; 3] = at.as_slice().try_into().ok()?;
+    let inside = |value: i32| value.unsigned_abs() < WORLD_EDGE;
+    let overworld = matches!(spawn.get("dimension"), Some(Tag::String(name)) if name == OVERWORLD);
+    (overworld && inside(at[0]) && inside(at[2]) && (-64..=320).contains(&at[1])).then_some(at)
 }
 
 #[cfg(test)]

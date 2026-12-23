@@ -13,7 +13,8 @@
 
 use super::super::net::framing::Packet;
 use crate::java_packets::play::clientbound;
-use crate::java_wire::put_varint;
+use crate::java_wire::{pack_block_position, put_varint};
+use crate::protocol::movement::normalize_yaw;
 use crate::registry_manifest::RegistryManifest;
 
 /// The only dimension the playable server runs.
@@ -83,9 +84,13 @@ pub struct Spawn {
     pub sea_level: i32,
     /// Whether the server verified this player with the session server.
     pub online_mode: bool,
+    /// Whether they can only chat with a key.
+    pub secure_chat: bool,
     /// Ticks into the day for Set Time.
     pub day_time: u64,
     pub world_age: u64,
+    /// The block compasses point at.
+    pub compass: [i32; 3],
 }
 
 /// Why the join packets could not be built.
@@ -141,7 +146,7 @@ pub fn login(spawn: &Spawn, manifest: &RegistryManifest) -> Result<Packet, JoinE
     body.push(0); // do limited crafting
     spawn_info(spawn.game_mode, spawn.sea_level, manifest, &mut body)?;
     body.push(u8::from(spawn.online_mode));
-    body.push(0); // enforces secure chat: chat is not signed yet
+    body.push(u8::from(spawn.secure_chat));
     Ok(Packet {
         id: clientbound::LOGIN,
         body,
@@ -257,8 +262,41 @@ pub fn wait_for_chunks() -> Packet {
     }
 }
 
+/// How one angle of a teleported player changes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Turn {
+    To(f32),
+    /// From where the client looks when the packet arrives.
+    By(f32),
+}
+
+impl Turn {
+    /// The same turn within half a circle.
+    pub fn wrapped(self) -> Self {
+        match self {
+            Self::To(degrees) => Self::To(normalize_yaw(degrees)),
+            Self::By(degrees) => Self::By(normalize_yaw(degrees)),
+        }
+    }
+
+    /// The angle afterwards of a player who has `now`.
+    pub fn apply(self, now: f32) -> f32 {
+        match self {
+            Self::To(degrees) => degrees,
+            Self::By(degrees) => now + degrees,
+        }
+    }
+}
+
 /// Synchronize Player Position with absolute coordinates.
 pub fn teleport(teleport_id: u32, position: [f64; 3], yaw: f32, pitch: f32) -> Packet {
+    teleport_turning(teleport_id, position, [Turn::To(yaw), Turn::To(pitch)])
+}
+
+/// Like [`teleport`], with yaw and pitch that may count from the client's own.
+pub fn teleport_turning(teleport_id: u32, position: [f64; 3], turns: [Turn; 2]) -> Packet {
+    /// The flags that make yaw and pitch relative.
+    const RELATIVE: [u32; 2] = [0x08, 0x10];
     let mut body = Vec::new();
     put_varint(teleport_id, &mut body);
     for value in position {
@@ -267,11 +305,33 @@ pub fn teleport(teleport_id: u32, position: [f64; 3], yaw: f32, pitch: f32) -> P
     for velocity in [0f64; 3] {
         body.extend(velocity.to_be_bytes());
     }
-    body.extend(yaw.to_be_bytes());
-    body.extend(pitch.to_be_bytes());
-    body.extend(0u32.to_be_bytes()); // every field absolute
+    let mut flags = 0;
+    for (turn, relative) in turns.into_iter().zip(RELATIVE) {
+        let degrees = match turn {
+            Turn::To(degrees) => degrees,
+            Turn::By(degrees) => {
+                flags |= relative;
+                degrees
+            }
+        };
+        body.extend(degrees.to_be_bytes());
+    }
+    body.extend(flags.to_be_bytes());
     Packet {
         id: clientbound::PLAYER_POSITION,
+        body,
+    }
+}
+
+/// The world's spawn, which compasses point at.
+pub fn default_spawn(at: [i32; 3]) -> Packet {
+    let mut body = Vec::new();
+    put_identifier(OVERWORLD, &mut body);
+    body.extend(pack_block_position(at[0], at[1], at[2]).to_be_bytes());
+    body.extend(0f32.to_be_bytes()); // yaw
+    body.extend(0f32.to_be_bytes()); // pitch
+    Packet {
+        id: clientbound::SET_DEFAULT_SPAWN_POSITION,
         body,
     }
 }
@@ -284,6 +344,7 @@ pub fn join_packets(spawn: &Spawn, manifest: &RegistryManifest) -> Result<Vec<Pa
         login(spawn, manifest)?,
         abilities(spawn.game_mode, spawn.flying),
         time(spawn, manifest)?,
+        default_spawn(spawn.compass),
         chunk_cache_center(chunk_x, chunk_z),
         wait_for_chunks(),
         teleport(spawn.teleport_id, spawn.position, spawn.yaw, spawn.pitch),

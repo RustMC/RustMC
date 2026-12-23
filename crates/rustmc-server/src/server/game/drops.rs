@@ -27,6 +27,7 @@ use std::sync::Arc;
 
 use super::Game;
 use super::entity_files::{ChunkPos, Kept};
+use super::health::is_in_void;
 use crate::chunk_adapter::StateKind;
 use crate::item::ItemStack;
 use crate::java_packets::play::clientbound;
@@ -427,15 +428,20 @@ impl Game {
                 gone.push((item.entity_id, None));
                 continue;
             }
-            // Air and fluids let an item through; an unloaded column holds
-            // it where it is.
+            if is_in_void(item.item.position[1]) {
+                gone.push((item.entity_id, None));
+                continue;
+            }
+            // Air and fluids let an item through, and so does the space above
+            // and below the world; an unloaded column holds it where it is.
             let solid = |x: f64, y: f64, z: f64| {
-                let state = self
-                    .store
-                    .block(x.floor() as i32, y.floor() as i32, z.floor() as i32);
-                !state.is_some_and(|state| {
-                    matches!(tables.kind(state), Some(StateKind::Air | StateKind::Fluid))
-                })
+                let [x, y, z] = [x, y, z].map(|at| at.floor() as i32);
+                match self.store.block(x, y, z) {
+                    Some(state) => {
+                        !matches!(tables.kind(state), Some(StateKind::Air | StateKind::Fluid))
+                    }
+                    None => !self.store.is_loaded((x.div_euclid(16), z.div_euclid(16))),
+                }
             };
             let was_resting = item.resting;
             item.advance(solid);
@@ -718,6 +724,7 @@ mod tests {
              \"minecraft:dimension_type\" = [\"minecraft:overworld\"]\n\
              \"minecraft:worldgen/biome\" = [\"minecraft:plains\"]\n\
              \"minecraft:damage_type\" = [\"minecraft:generic\"]\n\
+             \"minecraft:chat_type\" = [\"minecraft:chat\", \"minecraft:say_command\"]\n\
              \"minecraft:world_clock\" = [\"minecraft:overworld\"]\n\
              \"minecraft:enchantment\" = [{}]\n",
             names.join(", ")

@@ -106,6 +106,7 @@ fn empty_game(
 "minecraft:dimension_type" = ["minecraft:overworld"]
 "minecraft:worldgen/biome" = ["minecraft:plains"]
 "minecraft:damage_type" = ["minecraft:generic"]
+"minecraft:chat_type" = ["minecraft:chat", "minecraft:say_command"]
 "minecraft:world_clock" = ["minecraft:overworld"]
 "#,
     )
@@ -177,7 +178,9 @@ fn empty_game(
                 seed: 0,
                 world_age: 0,
                 day_time: 0,
+                spawn: None,
             },
+            new_world: true,
         },
         Rules {
             ops: Ops::load(&dir.join("ops.json")).expect("ops"),
@@ -190,10 +193,12 @@ fn empty_game(
                 crate::server::access::AccessControl::load(
                     &dir.join("whitelist.json"),
                     &dir.join("banned-players.json"),
+                    &dir.join("banned-ips.json"),
                     false,
                     false,
                     [],
-                ),
+                )
+                .expect("lists"),
             ),
         },
         ids,

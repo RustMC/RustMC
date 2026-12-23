@@ -21,13 +21,14 @@ use cells::{CELL_BLOCKS, CELLS_HIGH, CELLS_WIDE, Cell, Cells, Quad};
 use nearby::{Between, Nearby};
 
 use super::aquifer::{self, Aquifer, FluidIds, Fluids, Neighbourhood};
-use super::biomes::{BiomeTable, Blur, Hints};
+use super::biomes::{BiomeTable, Blur, Hints, quantize};
 use super::blocks::{AIR, BlockTable, State, StateSet};
 use super::carve::{self, Carved, Walks};
 use super::chunk::{COLUMNS, HEIGHT, MAX_Y, MIN_Y, TerrainChunk, cell, column};
 use super::climate::{CORNER_ROWS, Climate, ClimateIds};
 use super::noise::Rows;
 use super::program::{CELL_HEIGHT, CELL_WIDTH, Column, Compiler, Id, Program};
+use super::spawn::SpawnAreas;
 use super::surface::{BiomeSet, Deep, Surface};
 use crate::vanilla::aquifer::Fluid;
 use crate::vanilla::biome::BiomePlacement;
@@ -57,6 +58,8 @@ struct Vein {
 
 /// Everything fixed about one world's terrain, shared by all workers.
 pub struct Terrain {
+    /// The climates the spawn of a new world should have.
+    spawn_areas: SpawnAreas,
     pub blocks: Arc<BlockTable>,
     pub biomes: BiomeTable,
     pub blur: Blur,
@@ -77,6 +80,8 @@ pub struct Terrain {
 }
 
 /// Chunks whose climate and cave walks stay shared between workers.
+/// Measured on 23 December 2026 with eight players exploring in different
+/// directions: 1,024 made each chunk cost 60% more work.
 const SHARED_CHUNKS: usize = 4_096;
 
 impl Terrain {
@@ -179,6 +184,9 @@ impl Terrain {
             uncarvable: blocks.tag("minecraft:uncarvable"),
             world_seed,
             stone,
+            spawn_areas: SpawnAreas::read(
+                data.noise_settings(SETTINGS).ok_or("no noise settings")?,
+            )?,
             climates: ShardedBoundedCache::new(SHARED_CHUNKS),
             walks: ShardedBoundedCache::new(SHARED_CHUNKS),
             biomes,
@@ -287,6 +295,8 @@ pub struct TerrainWorker<'a> {
     hints: Hints,
     climates: Recent<Climate>,
     walks: Recent<Walks>,
+    /// Room for the blocks of the next chunk.
+    spare: Vec<State>,
 }
 
 impl<'a> TerrainWorker<'a> {
@@ -300,7 +310,35 @@ impl<'a> TerrainWorker<'a> {
             hints: Hints::default(),
             climates: Recent::new(),
             walks: Recent::new(),
+            spare: Vec::new(),
         }
+    }
+
+    /// Takes the room of a chunk's blocks back, to make the next one in.
+    pub fn take_back(&mut self, blocks: Vec<State>) {
+        self.spare = blocks;
+    }
+
+    /// Where the spawn of a new world goes, as a block column.
+    pub fn spawn(&mut self) -> (i32, i32) {
+        let (terrain, point) = (self.terrain, &mut self.point);
+        let ids = &terrain.climate;
+        terrain.spawn_areas.search(|x, z| {
+            // Climate is known for every fourth block.
+            let rows = Rows {
+                start: 0.0,
+                step: 1.0,
+            };
+            point.move_to(x & !3, z & !3, rows);
+            [
+                ids.temperature,
+                ids.vegetation,
+                ids.continents,
+                ids.erosion,
+                ids.ridges,
+            ]
+            .map(|id| quantize(point.flat(id)))
+        })
     }
 
     fn climate(&mut self, x: i32, z: i32) -> Arc<Climate> {
@@ -333,7 +371,7 @@ impl<'a> TerrainWorker<'a> {
         let quad: Quad<'_> = [near(0, 0), near(1, 0), near(0, 1), near(1, 1)];
         self.aquifer.enter(&around);
 
-        let mut chunk = TerrainChunk::filled(x, z, AIR);
+        let mut chunk = TerrainChunk::empty_in(std::mem::take(&mut self.spare), x, z);
         self.fill(&mut chunk, &around, &quad);
         self.lay_veins(&mut chunk, &quad);
         let mut near_biomes: BiomeSet = 0;

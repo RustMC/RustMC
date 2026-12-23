@@ -16,6 +16,7 @@ use super::ARROW_ENTITY_TYPE;
 use crate::server::ProtocolIds;
 use crate::server::game::combat::Difficulty;
 use crate::server::game::entity_files::ChunkPos;
+use crate::server::game::harm::{Exposure, Frailty, MobBody, Protection, Shape};
 use crate::storage::nbt::Tag;
 
 /// Supported Overworld hostile monster species.
@@ -131,8 +132,14 @@ impl MonsterKind {
         }
     }
 
-    pub(super) fn burns_in_sunlight(self) -> bool {
-        matches!(self, Self::Zombie | Self::Skeleton)
+    fn frailty(self) -> Frailty {
+        let undead = matches!(self, Self::Zombie | Self::Skeleton);
+        Frailty {
+            falls: true,
+            drowns: !undead,
+            freezes: self != Self::Skeleton,
+            burns_in_sunlight: undead,
+        }
     }
 
     pub(super) fn ambient_sound(self) -> Option<&'static str> {
@@ -213,14 +220,17 @@ pub(in crate::server::game) struct Monster {
     pub pitch: f32,
     pub on_ground: bool,
     pub health: f32,
-    pub hurt_ticks: u32,
+    pub protection: Protection,
     pub attack_cooldown: u32,
     pub dying_ticks: Option<u32>,
-    pub on_fire: bool,
-    pub fire_changed: bool,
-    pub fire_damage_ticks: u32,
+    pub exposure: Exposure,
+    /// What those who see it were last told of that.
+    pub shown: Exposure,
     pub swelling: bool,
     pub swell_changed: bool,
+    /// How long the bow has been drawn, if it is up.
+    pub bow_ticks: Option<u32>,
+    pub bow_changed: bool,
     pub fuse_ticks: u32,
     pub provoked_ticks: u32,
     /// Ticks since a player was near or hurt it.
@@ -239,6 +249,22 @@ pub(in crate::server::game) struct Monster {
 impl Monster {
     pub fn is_alive(&self) -> bool {
         self.dying_ticks.is_none() && self.health > 0.0
+    }
+
+    /// The monster as the world finds it.
+    pub(in crate::server::game) fn body(&self) -> MobBody {
+        let (half_width, height) = self.kind.bounds();
+        MobBody {
+            position: self.position,
+            shape: Shape {
+                half_width,
+                height,
+                eye_height: self.kind.eye_height(),
+            },
+            on_ground: self.on_ground,
+            frailty: self.kind.frailty(),
+            exposure: self.exposure,
+        }
     }
 
     pub(super) fn distance_sq_to_eye(&self, eye: [f64; 3]) -> f64 {
@@ -261,14 +287,15 @@ impl Monster {
             pitch: 0.0,
             on_ground: true,
             health: kind.max_health(),
-            hurt_ticks: 0,
+            protection: Protection::default(),
             attack_cooldown: 0,
             dying_ticks: None,
-            on_fire: false,
-            fire_changed: false,
-            fire_damage_ticks: 0,
+            exposure: Exposure::of_mob(&BTreeMap::new(), position[1]),
+            shown: Exposure::of_mob(&BTreeMap::new(), position[1]),
             swelling: false,
             swell_changed: false,
+            bow_ticks: None,
+            bow_changed: false,
             fuse_ticks: 0,
             provoked_ticks: 0,
             left_alone_ticks: 0,

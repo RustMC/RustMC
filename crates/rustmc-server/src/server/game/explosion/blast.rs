@@ -167,7 +167,7 @@ pub(super) fn line_blocked(
 }
 
 /// Damage to players follows the difficulty.
-fn damage_to_player(damage: f32, difficulty: Difficulty) -> f32 {
+pub(in crate::server::game) fn damage_to_player(damage: f32, difficulty: Difficulty) -> f32 {
     match difficulty {
         Difficulty::Peaceful => 0.0,
         Difficulty::Easy => (damage / 2.0 + 1.0).min(damage),
@@ -245,25 +245,29 @@ impl Game {
             .collect()
     }
 
-    /// Hurts and pushes everything the explosion reaches, as the blocks stand
-    /// now. Returns how players are pushed, which their clients are told.
-    pub(super) fn blast_bodies(&mut self, blast: &Blast) -> HashMap<ConnectionId, [f64; 3]> {
-        let bodies = self.bodies();
+    /// Whether no block is in the line between two points, with the shape that
+    /// each block has.
+    pub(in crate::server::game) fn is_line_free(&mut self, start: [f64; 3], end: [f64; 3]) -> bool {
         let (store, tables, tags) = (&self.store, &self.source.tables, &self.block_tags);
         let shapes: &mut Shapes = &mut self.block_shapes;
-        let mut meets = |(x, y, z): BlockPos, start, end| {
+        !line_blocked(start, end, |(x, y, z): BlockPos, start, end| {
             store.block(x, y, z).is_some_and(|state| {
                 tables.state_name(state).is_some_and(|key| {
                     let boxes = shapes.of(state, key, tags);
                     boxes.iter().any(|cuboid| cuboid.meets(start, end))
                 })
             })
-        };
+        })
+    }
+
+    /// Hurts and pushes everything the explosion reaches, as the blocks stand
+    /// now. Returns how players are pushed, which their clients are told.
+    pub(super) fn blast_bodies(&mut self, blast: &Blast) -> HashMap<ConnectionId, [f64; 3]> {
+        let bodies = self.bodies();
         let hits: Vec<(Target, Hit)> = bodies
             .into_iter()
             .filter_map(|(target, body)| {
-                let hit =
-                    blast.hit(&body, |point| line_blocked(point, blast.center, &mut meets))?;
+                let hit = blast.hit(&body, |point| !self.is_line_free(point, blast.center))?;
                 Some((target, hit))
             })
             .collect();

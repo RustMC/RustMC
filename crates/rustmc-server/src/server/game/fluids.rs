@@ -460,7 +460,7 @@ impl Game {
         }
     }
 
-    fn state_name_at(&self, (x, y, z): (i32, i32, i32)) -> Option<&str> {
+    pub(super) fn state_name_at(&self, (x, y, z): (i32, i32, i32)) -> Option<&str> {
         let state = self.store.block(x, y, z)?;
         self.source.tables.state_name(state)
     }
@@ -832,4 +832,4 @@ impl Game {
 }
 
 #[cfg(test)]
-mod tests;
+pub(in crate::server::game) mod tests;

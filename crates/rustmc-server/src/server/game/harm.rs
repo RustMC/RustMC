@@ -1,5 +1,6 @@
-//! What the world itself does to a player: lava, fire, water, walls and hot or
-//! sharp blocks.
+//! What the world itself does to a body: lava, fire, water, walls, hot or
+//! sharp blocks, the cold of powder snow (`freeze`) and the end of a fall
+//! (`landing`), for players here and for animals and monsters in `mobs`.
 //!
 //! Why: survival has to be dangerous, and the server owns health, air and the
 //! burning timer, so a client cannot ignore any of them.
@@ -20,46 +21,44 @@
 //! - Within 10 ticks of a hit only a larger one counts, and only by the
 //!   difference.
 //!
-//! Done: everything above, and campfires, magma blocks and cactus, for players.
-//! TODO: showing the forced crouch and crawl to other players; the same dangers for animals, monsters and dropped items; sweet berry
-//! bushes, powder snow and wither roses; rain putting out fire; Fire
-//! Resistance, Water Breathing, Respiration and fire protection; the game
-//! rules that switch kinds of damage off; wear on armor that takes a hit.
+//! Done: everything above, and campfires, magma blocks and cactus.
+//! TODO: showing the forced crouch and crawl to other players; the same dangers
+//! for dropped items; sweet berry bushes and wither roses; rain putting out
+//! fire; Fire Resistance, Water Breathing, Respiration and fire protection; the
+//! game rules that switch kinds of damage off; wear on armor that takes a hit.
 //!
 //! Sources: measurements on the official Java 26.3 server; the damage type and
 //! tag files of its data report; minecraft.wiki `Damage` (sneaking on magma).
 
 use std::sync::Arc;
 
+mod exposure;
+mod freeze;
+mod landing;
+mod mobs;
+
+pub use exposure::{Exposure, Harmed};
+pub use freeze::WalkingSpeed;
+pub(super) use mobs::{EASY_DROP, drop_dared};
+pub use mobs::{Frailty, MobBody, Protection, Source};
+
 use super::Game;
 use super::combat::{damage_after_armor, worn_armor_stats};
 use super::explosion::shapes::cuboids;
 use super::falling::split_state;
 use super::fluids::{FluidKind, fluid_state_of_name};
-use super::health::{Cause, Health, takes_damage};
+use super::health::{Cause, takes_damage};
 use crate::java_packets::play::clientbound;
 use crate::java_wire::put_varint;
 use crate::net::framing::Packet;
 use crate::server::connection::{ConnectionId, Outgoing};
+use crate::server::join::GameMode;
 use crate::server::placement::is_full_block;
-use crate::storage::players::{FULL_AIR, MIN_AIR, NOT_BURNING};
 use crate::vanilla::feature::BlockTags;
 
-/// Air regained per tick out of water.
-const AIR_GAIN: i32 = 4;
-/// Burning time lava gives, in ticks.
-const LAVA_BURN_TICKS: i32 = 300;
-/// Burning time fire gives once its timer reaches 0.
-const FIRE_BURN_TICKS: i32 = 160;
-/// Ticks between two hits of a burning player.
-const BURN_INTERVAL: i32 = 20;
-const BURN_DAMAGE: f32 = 1.0;
-const DROWN_DAMAGE: f32 = 2.0;
-const LAVA_DAMAGE: f32 = 4.0;
 const FIRE_DAMAGE: f32 = 1.0;
 const SOUL_FIRE_DAMAGE: f32 = 2.0;
-/// Campfires, magma blocks, cactus and walls.
-const BLOCK_DAMAGE: f32 = 1.0;
+const CAMPFIRE_DAMAGE: f32 = 1.0;
 const SOUL_CAMPFIRE_DAMAGE: f32 = 2.0;
 
 const HALF_WIDTH: f64 = 0.3;
@@ -68,8 +67,9 @@ const CROUCHING_HEIGHT: f64 = 1.5;
 /// Height of a crawling or swimming player, and of their eyes.
 const CRAWLING_HEIGHT: f64 = 0.6;
 const CRAWLING_EYE: f64 = 0.4;
-/// Half the width of the box at eye height that walls are checked with.
-const EYE_HALF_WIDTH: f64 = 0.24;
+/// How wide the box at eye height is that walls are checked with, as a share of
+/// the body.
+const EYE_WIDTH: f64 = 0.8;
 /// How far the feet may be from a block's top and still stand on it.
 const ON_TOP: f64 = 0.003;
 /// Keeps a box that only touches a cell's side out of that cell.
@@ -86,6 +86,10 @@ const LOW_SUFFOCATING: [(&str, f64); 4] = [
 ];
 /// Full blocks, besides leaves, glass and copper grates, that do not suffocate.
 const OPEN_FULL_BLOCKS: [&str; 2] = ["chorus_flower", "mangrove_roots"];
+/// How far below the feet the block lies that a player walks on.
+const GROUND_DEPTH: f64 = 0.2;
+/// World Event: a block breaks, with its particles and sound.
+const EVENT_BLOCK_BREAKS: i32 = 2001;
 /// Water plants, which always hold water.
 const WATER_PLANTS: [&str; 4] = ["kelp", "kelp_plant", "seagrass", "tall_seagrass"];
 
@@ -93,6 +97,8 @@ const WATER_PLANTS: [&str; 4] = ["kelp", "kelp_plant", "seagrass", "tall_seagras
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Hazard {
     Fall,
+    /// A fall onto the tip of a dripstone.
+    Stalagmite,
     Void,
     Starve,
     Drown,
@@ -103,6 +109,7 @@ pub enum Hazard {
     HotFloor,
     Campfire,
     Cactus,
+    Freeze,
 }
 
 impl Hazard {
@@ -110,6 +117,7 @@ impl Hazard {
     pub fn damage_type(self) -> &'static str {
         match self {
             Self::Fall => "minecraft:fall",
+            Self::Stalagmite => "minecraft:stalagmite",
             Self::Void => "minecraft:out_of_world",
             Self::Starve => "minecraft:starve",
             Self::Drown => "minecraft:drown",
@@ -120,6 +128,7 @@ impl Hazard {
             Self::HotFloor => "minecraft:hot_floor",
             Self::Campfire => "minecraft:campfire",
             Self::Cactus => "minecraft:cactus",
+            Self::Freeze => "minecraft:freeze",
         }
     }
 
@@ -143,6 +152,7 @@ impl Hazard {
     pub fn message(self, name: &str) -> String {
         match self {
             Self::Fall => format!("{name} fell from a high place"),
+            Self::Stalagmite => format!("{name} was impaled on a stalagmite"),
             Self::Void => format!("{name} fell out of the world"),
             Self::Starve => format!("{name} starved to death"),
             Self::Drown => format!("{name} drowned"),
@@ -152,6 +162,7 @@ impl Hazard {
             Self::Wall => format!("{name} suffocated in a wall"),
             Self::HotFloor => format!("{name} discovered the floor was lava"),
             Self::Cactus => format!("{name} was pricked to death"),
+            Self::Freeze => format!("{name} froze to death"),
         }
     }
 }
@@ -166,7 +177,7 @@ pub enum Body {
 }
 
 impl Body {
-    fn height(self) -> f64 {
+    pub(super) fn height(self) -> f64 {
         match self {
             Self::Standing => STANDING_HEIGHT,
             Self::Crouching => CROUCHING_HEIGHT,
@@ -181,7 +192,30 @@ impl Body {
             Self::Crawling => [feet[0], feet[1] + CRAWLING_EYE, feet[2]],
         }
     }
+
+    fn shape(self) -> Shape {
+        Shape {
+            half_width: HALF_WIDTH,
+            height: self.height(),
+            eye_height: self.eye([0.0; 3])[1],
+        }
+    }
 }
+
+/// The size of a body, of a player or a mob.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Shape {
+    pub half_width: f64,
+    pub height: f64,
+    pub eye_height: f64,
+}
+
+/// A player who stands upright.
+const STANDING: Shape = Shape {
+    half_width: HALF_WIDTH,
+    height: STANDING_HEIGHT,
+    eye_height: super::reach::EYE_HEIGHT,
+};
 
 /// What a player's body is touching.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -195,74 +229,10 @@ pub struct Surroundings {
     pub cactus: bool,
     pub magma: bool,
     pub in_wall: bool,
-}
-
-/// The hits of one tick, and whether water put a fire out.
-#[derive(Debug, Default, PartialEq)]
-pub struct Harmed {
-    pub hits: Vec<(f32, Hazard)>,
-    pub extinguished: bool,
-}
-
-impl Health {
-    /// Moves air and the burning timer on by one tick. `flicker` is the random
-    /// 1 or 2 ticks that a fire adds to a player who already burns.
-    pub fn tick_harm(&mut self, at: &Surroundings, flicker: i32) -> Harmed {
-        let mut harmed = Harmed::default();
-        if at.in_water {
-            harmed.extinguished = self.fire > 0;
-            self.fire = NOT_BURNING;
-        }
-        if self.fire > 0 {
-            if self.fire % BURN_INTERVAL == 0 && !at.in_lava {
-                harmed.hits.push((BURN_DAMAGE, Hazard::Burning));
-            }
-            self.fire -= 1;
-        }
-        if at.in_wall {
-            harmed.hits.push((BLOCK_DAMAGE, Hazard::Wall));
-        }
-        if at.eyes_in_water {
-            self.air -= 1;
-            if self.air <= MIN_AIR {
-                self.air = 0;
-                harmed.hits.push((DROWN_DAMAGE, Hazard::Drown));
-            }
-        } else {
-            self.air = (self.air + AIR_GAIN).min(FULL_AIR);
-        }
-        if at.cactus {
-            harmed.hits.push((BLOCK_DAMAGE, Hazard::Cactus));
-        }
-        if let Some(damage) = at.campfire {
-            harmed.hits.push((damage, Hazard::Campfire));
-        }
-        if at.magma {
-            harmed.hits.push((BLOCK_DAMAGE, Hazard::HotFloor));
-        }
-        if let Some(damage) = at.fire {
-            self.fire += if self.fire < 0 { 1 } else { flicker };
-            if self.fire >= 0 {
-                self.fire = self.fire.max(FIRE_BURN_TICKS);
-            }
-            harmed.hits.push((damage, Hazard::Fire));
-        }
-        if at.in_lava {
-            self.fire = self.fire.max(LAVA_BURN_TICKS);
-            harmed.hits.push((LAVA_DAMAGE, Hazard::Lava));
-        }
-        if at.fire.is_none() && !at.in_lava && self.fire <= 0 {
-            self.fire = NOT_BURNING;
-        }
-        harmed
-    }
-
-    /// Puts air and the burning timer back to rest, as for a player who takes
-    /// no damage.
-    pub fn rest(&mut self) {
-        self.air = FULL_AIR;
-        self.fire = NOT_BURNING;
-    }
+    /// The column of the nearest powder snow touched.
+    pub powder_snow: Option<(i32, i32)>,
+    /// Whether there is a block, of any kind, right below the feet.
+    pub over_block: bool,
 }
 
 /// The part of a hit of `amount` that counts while `protected` ticks remain
@@ -297,7 +267,7 @@ fn suffocating_height(state: &str, tags: &BlockTags) -> Option<f64> {
 }
 
 /// The kind of fluid in a cell and how far up the cell it stands.
-fn fluid_in(state: &str) -> Option<(FluidKind, f64)> {
+pub(super) fn fluid_in(state: &str) -> Option<(FluidKind, f64)> {
     if WATER_PLANTS.contains(&short(state)) {
         return Some((FluidKind::Water, 8.0 / FLUID_PARTS));
     }
@@ -306,25 +276,41 @@ fn fluid_in(state: &str) -> Option<(FluidKind, f64)> {
     Some((fluid.kind, f64::from(fluid.amount) / FLUID_PARTS))
 }
 
+fn is_air(state: &str) -> bool {
+    matches!(short(state), "air" | "cave_air" | "void_air")
+}
+
+/// The square of the distance from a place to the middle of a column.
+fn away_squared((x, z): (f64, f64), (cx, cz): (i32, i32)) -> f64 {
+    (f64::from(cx) + 0.5 - x).powi(2) + (f64::from(cz) + 0.5 - z).powi(2)
+}
+
 /// The cells that the range `from..to` overlaps.
 fn cells(from: f64, to: f64) -> std::ops::RangeInclusive<i32> {
     ((from + TOUCH).floor() as i32)..=((to - TOUCH).floor() as i32)
 }
 
-/// What a player standing at `position` touches; `state_at` names the block of
+/// What a body with its feet at `position` touches; `state_at` names the block of
 /// a cell, `None` where no chunk is loaded.
 pub(super) fn surroundings<'a>(
     position: [f64; 3],
-    body: Body,
+    shape: Shape,
     sneaking: bool,
     tags: &BlockTags,
     state_at: impl Fn(i32, i32, i32) -> Option<&'a str>,
 ) -> Surroundings {
     let [x, y, z] = position;
     let mut at = Surroundings::default();
-    let height = body.height();
-    for cx in cells(x - HALF_WIDTH, x + HALF_WIDTH) {
-        for cz in cells(z - HALF_WIDTH, z + HALF_WIDTH) {
+    let Shape {
+        half_width,
+        height,
+        eye_height,
+    } = shape;
+    let mut snow_away = f64::INFINITY;
+    let ground = (y - GROUND_DEPTH).floor() as i32;
+    for cx in cells(x - half_width, x + half_width) {
+        for cz in cells(z - half_width, z + half_width) {
+            at.over_block |= state_at(cx, ground, cz).is_some_and(|state| !is_air(state));
             for cy in cells(y, y + height) {
                 let Some(state) = state_at(cx, cy, cz) else {
                     continue;
@@ -335,9 +321,16 @@ pub(super) fn surroundings<'a>(
                     "fire" => at.fire = at.fire.or(Some(FIRE_DAMAGE)),
                     "soul_fire" => at.fire = Some(SOUL_FIRE_DAMAGE),
                     "cactus" => at.cactus = true,
+                    "powder_snow" => {
+                        let away = away_squared((x, z), (cx, cz));
+                        if away < snow_away {
+                            snow_away = away;
+                            at.powder_snow = Some((cx, cz));
+                        }
+                    }
                     "soul_campfire" if lit => at.campfire = Some(SOUL_CAMPFIRE_DAMAGE),
                     _ if lit && tags.contains("minecraft:campfires", base) => {
-                        at.campfire = at.campfire.or(Some(BLOCK_DAMAGE));
+                        at.campfire = at.campfire.or(Some(CAMPFIRE_DAMAGE));
                     }
                     _ => {}
                 }
@@ -360,7 +353,8 @@ pub(super) fn surroundings<'a>(
         }
     }
 
-    let eye = body.eye(position);
+    let eye = [x, y + eye_height, z];
+    let eye_half_width = half_width * EYE_WIDTH;
     let eye_cell = |v: f64| v.floor() as i32;
     if let Some(state) = state_at(eye_cell(x), eye_cell(eye[1]), eye_cell(z))
         && let Some((FluidKind::Water, level)) = fluid_in(state)
@@ -373,8 +367,8 @@ pub(super) fn surroundings<'a>(
         };
         at.eyes_in_water = eye[1] < f64::from(eye_cell(eye[1])) + level;
     }
-    for cx in cells(x - EYE_HALF_WIDTH, x + EYE_HALF_WIDTH) {
-        for cz in cells(z - EYE_HALF_WIDTH, z + EYE_HALF_WIDTH) {
+    for cx in cells(x - eye_half_width, x + eye_half_width) {
+        for cz in cells(z - eye_half_width, z + eye_half_width) {
             let cy = eye_cell(eye[1]);
             at.in_wall |= state_at(cx, cy, cz)
                 .and_then(|state| suffocating_height(state, tags))
@@ -383,18 +377,18 @@ pub(super) fn surroundings<'a>(
     }
 
     // Magma burns the one who stands on it: of the blocks under the feet, the
-    // nearest to the middle of the player.
+    // nearest to the middle of the body.
     if !sneaking && (y - y.round()).abs() < ON_TOP {
         let cy = y.round() as i32 - 1;
         let mut nearest: Option<(f64, &str)> = None;
-        for cx in cells(x - HALF_WIDTH, x + HALF_WIDTH) {
-            for cz in cells(z - HALF_WIDTH, z + HALF_WIDTH) {
+        for cx in cells(x - half_width, x + half_width) {
+            for cz in cells(z - half_width, z + half_width) {
                 let Some(state) = state_at(cx, cy, cz)
                     .filter(|state| !super::animals::physics::is_passable_block(state))
                 else {
                     continue;
                 };
-                let away = (f64::from(cx) + 0.5 - x).powi(2) + (f64::from(cz) + 0.5 - z).powi(2);
+                let away = away_squared((x, z), (cx, cz));
                 if nearest.is_none_or(|(best, _)| away < best) {
                     nearest = Some((away, state));
                 }
@@ -452,8 +446,8 @@ pub(super) fn body_that_fits<'a>(
 }
 
 impl Game {
-    /// Moves every player's air and burning timer on and hurts them for what
-    /// they touch.
+    /// Moves every player's air, burning timer and frost on and hurts them for
+    /// what they touch.
     pub(super) fn tick_harm(&mut self) {
         let ids: Vec<ConnectionId> = self.players.keys().copied().collect();
         for id in ids {
@@ -463,40 +457,85 @@ impl Game {
             if player.health.dead {
                 continue;
             }
-            if !takes_damage(player.game_mode) {
-                if let Some(player) = self.players.get_mut(&id) {
-                    player.health.rest();
-                }
-                continue;
-            }
             let (position, body, sneaking) = (player.position, player.health.body, player.sneaking);
             let state_at = |x, y, z| {
                 let state = self.store.block(x, y, z)?;
                 self.source.tables.state_name(state)
             };
-            let at = surroundings(position, body, sneaking, &self.block_tags, state_at);
+            let at = surroundings(position, body.shape(), sneaking, &self.block_tags, state_at);
             // Like the official server, the body gives way one tick later.
-            let next_body = body_that_fits(position, sneaking, &self.block_tags, state_at);
+            let vulnerable = takes_damage(player.game_mode);
+            let next_body = vulnerable
+                .then(|| body_that_fits(position, sneaking, &self.block_tags, state_at))
+                .flatten();
+            let tick = self.tick;
             let flicker = 1 + self.random.next_int_bounded(2) as i32;
             let Some(player) = self.players.get_mut(&id) else {
                 continue;
             };
-            player.health.body = next_body.unwrap_or(body);
-            let harmed = player.health.tick_harm(&at, flicker);
+            if at.in_lava {
+                player.health.exposure.slow_fall(position[1]);
+            }
+            let mut harmed = Harmed::default();
+            if vulnerable {
+                player.health.body = next_body.unwrap_or(body);
+                harmed = player.health.exposure.tick_harm(&at, flicker);
+            } else {
+                player.health.exposure.rest();
+            }
+            if player.game_mode != GameMode::Spectator {
+                let warm = freeze::is_dressed_warm(&player.inventory);
+                let cold = player.health.exposure.tick_freezing(&at, warm, tick);
+                harmed.hits.extend(cold.filter(|_| vulnerable));
+            }
+            let speed = WalkingSpeed::of(player, at.over_block);
+            if speed != player.walking_speed {
+                player.walking_speed = speed;
+                if let Some(packet) = speed.packet(player.entity_id, &self.ids) {
+                    player.handle.send(Outgoing::Packet(packet));
+                }
+            }
+            if harmed.melted
+                && let Some(column) = at.powder_snow
+            {
+                self.melt_snow(position, body.height(), column);
+            }
             if harmed.extinguished {
-                let pitch = 1.6 + (self.random.next_float() - self.random.next_float()) * 0.4;
-                self.play_combat_sound(
-                    position,
-                    "minecraft:entity.generic.extinguish_fire",
-                    0.7,
-                    pitch,
-                );
+                self.play_extinguished(position);
             }
             for (amount, hazard) in harmed.hits {
                 if self.hurt_by_world(id, amount, hazard) && hazard == Hazard::Lava {
-                    let pitch = 2.0 + self.random.next_float() * 0.4;
-                    self.play_combat_sound(position, "minecraft:entity.generic.burn", 0.4, pitch);
+                    self.play_scorched(position);
                 }
+            }
+        }
+    }
+
+    /// Water or snow puts out someone who burned.
+    fn play_extinguished(&mut self, position: [f64; 3]) {
+        let pitch = 1.6 + (self.random.next_float() - self.random.next_float()) * 0.4;
+        let sound = "minecraft:entity.generic.extinguish_fire";
+        self.play_combat_sound(position, sound, 0.7, pitch);
+    }
+
+    /// Lava hurts someone.
+    fn play_scorched(&mut self, position: [f64; 3]) {
+        let pitch = 2.0 + self.random.next_float() * 0.4;
+        self.play_combat_sound(position, "minecraft:entity.generic.burn", 0.4, pitch);
+    }
+
+    /// Breaks the powder snow in `column` that a burning body touches.
+    fn melt_snow(&mut self, position: [f64; 3], height: f64, (x, z): (i32, i32)) {
+        for y in cells(position[1], position[1] + height) {
+            let Some(state) = self.store.block(x, y, z) else {
+                continue;
+            };
+            let name = self.source.tables.state_name(state);
+            if name.map(short) == Some("powder_snow")
+                && self.set_block((x, y, z), self.source.tables.air_state())
+            {
+                self.broadcast_level_event(EVENT_BLOCK_BREAKS, (x, y, z), state as i32, false);
+                self.after_break((x, y, z), state, None, None);
             }
         }
     }
@@ -524,14 +563,20 @@ impl Game {
         let entity_id = player.entity_id;
         if fresh {
             player.hurt_ticks = super::combat::PLAYER_HURT_IMMUNITY_TICKS;
-            self.broadcast_world_damage(id, entity_id, hazard);
+            self.broadcast_world_damage(Some(id), entity_id, hazard);
         }
         self.damage(id, dealt, Cause::World(hazard));
         true
     }
 
-    /// `Damage Event` without an attacker, to the player and those who see it.
-    fn broadcast_world_damage(&self, id: ConnectionId, entity_id: i32, hazard: Hazard) {
+    /// `Damage Event` without an attacker, to those who see it and, if it is a
+    /// player, to `own`.
+    pub(super) fn broadcast_world_damage(
+        &self,
+        own: Option<ConnectionId>,
+        entity_id: i32,
+        hazard: Hazard,
+    ) {
         let mut body = Vec::new();
         put_varint(entity_id as u32, &mut body);
         let kind = self.dynamic_ids.damage_type_id(hazard.damage_type());
@@ -543,7 +588,7 @@ impl Game {
             body,
         });
         for (&viewer_id, viewer) in &self.players {
-            if viewer_id == id || viewer.seen.contains(&entity_id) {
+            if Some(viewer_id) == own || viewer.seen.contains(&entity_id) {
                 viewer.handle.send(Outgoing::Shared(Arc::clone(&packet)));
             }
         }

@@ -1,5 +1,5 @@
-//! Mojang's account services: verifying a join in online mode, and finding the
-//! account behind a player name.
+//! Mojang's account services: verifying a join in online mode, finding the
+//! account behind a player name, and the keys that signed chat rests on.
 //!
 //! Why: in online mode the server must confirm that the connecting client
 //! owns the account it names before it trusts the name and UUID.
@@ -22,6 +22,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
+use super::chat_keys::ServiceKeys;
 use super::identity::{
     GameProfile, MAX_PROPERTIES, MAX_PROPERTY_NAME, MAX_PROPERTY_SIGNATURE, MAX_PROPERTY_VALUE,
     ProfileProperty, is_valid_name, parse_uuid,
@@ -50,8 +51,8 @@ pub enum VerifyError {
 impl fmt::Display for VerifyError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Unavailable(reason) => write!(f, "session server unavailable: {reason}"),
-            Self::BadResponse => f.write_str("session server sent an invalid profile"),
+            Self::Unavailable(reason) => write!(f, "account service unavailable: {reason}"),
+            Self::BadResponse => f.write_str("account service sent an invalid answer"),
         }
     }
 }
@@ -67,6 +68,11 @@ pub trait SessionVerifier: Send + Sync {
 
     /// The account called `name`, or `None` when there is none.
     fn account_named(&self, name: &str) -> Result<Option<GameProfile>, VerifyError>;
+
+    /// The keys that players' chat keys are signed with.
+    fn chat_keys(&self) -> Result<ServiceKeys, VerifyError> {
+        Err(VerifyError::Unavailable("no key service".to_owned()))
+    }
 }
 
 /// The HTTPS session server client.
@@ -128,6 +134,19 @@ impl SessionVerifier for HttpSessionServer {
         match response.status().as_u16() {
             200 => parse_profile(&read_body(&mut response)?, name).map(Some),
             204 | 404 => Ok(None),
+            status => Err(VerifyError::Unavailable(format!("HTTP status {status}"))),
+        }
+    }
+
+    fn chat_keys(&self) -> Result<ServiceKeys, VerifyError> {
+        let url = format!("{}/publickeys", self.profile_url);
+        let mut response = self
+            .agent
+            .get(&url)
+            .call()
+            .map_err(|error| VerifyError::Unavailable(error.to_string()))?;
+        match response.status().as_u16() {
+            200 => ServiceKeys::parse(&read_body(&mut response)?).ok_or(VerifyError::BadResponse),
             status => Err(VerifyError::Unavailable(format!("HTTP status {status}"))),
         }
     }

@@ -33,7 +33,7 @@ fn temp_dir() -> PathBuf {
     dir
 }
 
-fn minimal_tables() -> Arc<RegistryTables> {
+pub(in crate::server::game) fn minimal_tables() -> Arc<RegistryTables> {
     let mut states = crate::server::world::flat::state_ids();
     let mut next = states.len() as u32;
     let mut add = |name: &str, alias: Option<&str>| {
@@ -74,7 +74,7 @@ fn minimal_tables() -> Arc<RegistryTables> {
     Arc::new(RegistryTables::from_provisioned(&json).expect("tables"))
 }
 
-fn make_game(
+pub(in crate::server::game) fn make_game(
     tables: Arc<RegistryTables>,
     block_tags: BlockTags,
     chunks: &[(i32, i32)],
@@ -88,6 +88,7 @@ fn make_game(
 "minecraft:dimension_type" = ["minecraft:overworld"]
 "minecraft:worldgen/biome" = ["minecraft:plains"]
 "minecraft:damage_type" = ["minecraft:generic"]
+"minecraft:chat_type" = ["minecraft:chat", "minecraft:say_command"]
 "minecraft:world_clock" = ["minecraft:overworld"]
 "#,
     )
@@ -146,7 +147,9 @@ fn make_game(
                 seed: 0,
                 world_age: 0,
                 day_time: 0,
+                spawn: None,
             },
+            new_world: true,
         },
         Rules {
             ops: Ops::load(&dir.join("ops.json")).expect("ops"),
@@ -159,10 +162,12 @@ fn make_game(
                 crate::server::access::AccessControl::load(
                     &dir.join("whitelist.json"),
                     &dir.join("banned-players.json"),
+                    &dir.join("banned-ips.json"),
                     false,
                     false,
                     [],
-                ),
+                )
+                .expect("lists"),
             ),
         },
         ids,
@@ -170,7 +175,7 @@ fn make_game(
     (game, dir)
 }
 
-fn fill_floor(
+pub(in crate::server::game) fn fill_floor(
     game: &mut Game,
     y: i32,
     x_range: std::ops::Range<i32>,
@@ -189,7 +194,7 @@ fn fill_floor(
     }
 }
 
-fn set_named(game: &mut Game, pos: (i32, i32, i32), name: &str) {
+pub(in crate::server::game) fn set_named(game: &mut Game, pos: (i32, i32, i32), name: &str) {
     let id = game
         .source
         .tables
