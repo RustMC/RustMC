@@ -249,10 +249,9 @@ fn what_the_cursor_holds_drops_at_death() {
     }
     confirmation.extend([0u8; 8]);
     client.send(play::serverbound::ACCEPT_TELEPORTATION, &confirmation);
-    for step in 0..4 {
-        let y = 130.0 - 9.0 * f64::from(step);
-        move_to(&mut client, [0.5, y, 0.5], step == 3);
-    }
+    let landing = [0.5, 102.0, 0.5];
+    glide(&mut client, [0.5, 130.0, 0.5], landing);
+    move_to(&mut client, landing, true);
     receive_until(&mut client, play::clientbound::PLAYER_COMBAT_KILL);
     receive_until(&mut client, play::clientbound::ADD_ENTITY);
     client.send(play::serverbound::CLIENT_COMMAND, &[0]);
