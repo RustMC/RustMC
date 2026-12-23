@@ -7,7 +7,7 @@
 //! Player Info Remove on leaving, with a line in the chat; a player's entity is spawned for a viewer
 //! while the viewer has the chunk it stands in and removed otherwise;
 //! position, rotation and head rotation sent once per tick for players that
-//! moved.
+//! moved. All of it goes by chunk, so a crowd costs little.
 //! TODO: the old name of a player who changed it, in the line about joining;
 //! the latency shown in the tab list; sprinting, swimming and gliding
 //! poses. Sneaking, swings, equipment and skin layers are in `appearance`.
@@ -183,79 +183,79 @@ impl Game {
         let Some(entity_type) = self.player_entity_type else {
             return;
         };
-        let snapshot: Vec<(ConnectionId, Snapshot)> = self
-            .players
-            .iter()
+        // Who has a chunk sees everybody in it, so players are looked at by
+        // chunk and not one by one.
+        let mut crowds: HashMap<(i32, i32), Crowd> = HashMap::new();
+        for (id, player) in &self.players {
             // A dead player's entity is gone until they respawn.
-            .filter(|(_, p)| !p.health.dead)
-            .map(|(id, p)| {
-                let mut snapshot = Snapshot {
-                    entity_id: p.entity_id,
-                    uuid: p.profile.uuid,
-                    position: p.position,
-                    yaw: p.yaw,
-                    pitch: p.pitch,
-                    on_ground: p.on_ground,
-                    movement: None,
-                };
-                // Built once per moved player and shared by every viewer.
-                if p.moved {
-                    snapshot.movement = Some(movement_packets(&snapshot).map(Arc::new));
-                }
-                (*id, snapshot)
-            })
+            if player.health.dead {
+                continue;
+            }
+            let snapshot = Snapshot::of(player);
+            let chunk = chunk_of(player.position[0], player.position[2]);
+            let crowd = crowds.entry(chunk).or_default();
+            if player.moved {
+                let packets = movement_packets(&snapshot);
+                crowd
+                    .moves
+                    .extend(packets.map(|packet| (snapshot.entity_id, packet)));
+            }
+            crowd.members.push((*id, snapshot));
+        }
+        let crowds: Vec<_> = crowds
+            .into_iter()
+            .map(|(chunk, crowd)| (chunk, crowd.members, Arc::new(crowd.moves)))
             .collect();
-        let sees = |viewer: &Player, other: &Snapshot| {
-            viewer
-                .view
-                .has_sent(chunk_of(other.position[0], other.position[2]))
-        };
-        // Players someone starts seeing this tick: what they look like is
-        // built once for all their new viewers, and only for them.
-        let mut appearing: HashMap<ConnectionId, Vec<Arc<Packet>>> = HashMap::new();
+
+        // Who starts or stops seeing whom; most ticks change nothing.
+        let mut changes: Vec<(ConnectionId, ConnectionId, &Snapshot, bool)> = Vec::new();
         for (viewer_id, viewer) in &self.players {
-            for (other_id, other) in &snapshot {
-                if other_id != viewer_id
-                    && sees(viewer, other)
-                    && !viewer.seen.contains(&other.entity_id)
-                {
-                    appearing.entry(*other_id).or_default();
+            for (chunk, members, _) in &crowds {
+                let visible = viewer.view.has_sent(*chunk);
+                changes.extend(
+                    members
+                        .iter()
+                        .filter(|(id, member)| {
+                            id != viewer_id && viewer.seen.contains(&member.entity_id) != visible
+                        })
+                        .map(|(id, member)| (*viewer_id, *id, member, visible)),
+                );
+            }
+        }
+        // What a player looks like is built once for all who start seeing them.
+        let mut looks: HashMap<ConnectionId, Vec<Arc<Packet>>> = HashMap::new();
+        for (_, id, _, _) in changes.iter().filter(|(.., visible)| *visible) {
+            if let Some(player) = self.players.get(id) {
+                looks.entry(*id).or_insert_with(|| {
+                    let look = self.appearance_packets(player);
+                    look.into_iter().map(Arc::new).collect()
+                });
+            }
+        }
+        for (viewer_id, id, member, visible) in changes {
+            let Some(viewer) = self.players.get_mut(&viewer_id) else {
+                continue;
+            };
+            if !visible {
+                viewer.seen.remove(&member.entity_id);
+                let gone = remove_entity(member.entity_id);
+                viewer.handle.send(Outgoing::Packet(gone));
+            } else if let Some(packet) = spawn_packet(member, entity_type) {
+                viewer.handle.send(Outgoing::Packet(packet));
+                viewer.seen.insert(member.entity_id);
+                for packet in looks.get(&id).into_iter().flatten() {
+                    viewer.handle.send(Outgoing::Shared(Arc::clone(packet)));
                 }
             }
         }
-        for (other_id, packets) in &mut appearing {
-            if let Some(other) = self.players.get(other_id) {
-                *packets = self
-                    .appearance_packets(other)
-                    .into_iter()
-                    .map(Arc::new)
-                    .collect();
-            }
-        }
-        for (viewer_id, viewer) in &mut self.players {
-            for (other_id, other) in &snapshot {
-                if other_id == viewer_id {
-                    continue;
-                }
-                let visible = sees(viewer, other);
-                let known = viewer.seen.contains(&other.entity_id);
-                if visible && !known {
-                    if let Some(packet) = spawn_packet(other, entity_type) {
-                        viewer.handle.send(Outgoing::Packet(packet));
-                        viewer.seen.insert(other.entity_id);
-                        for packet in appearing.get(other_id).into_iter().flatten() {
-                            viewer.handle.send(Outgoing::Shared(Arc::clone(packet)));
-                        }
-                    }
-                } else if !visible && known {
-                    viewer.seen.remove(&other.entity_id);
-                    viewer
-                        .handle
-                        .send(Outgoing::Packet(remove_entity(other.entity_id)));
-                } else if visible && let Some(movement) = &other.movement {
-                    for packet in movement {
-                        viewer.handle.send(Outgoing::Shared(Arc::clone(packet)));
-                    }
+        // Moves come behind the packets that make a player appear.
+        for viewer in self.players.values() {
+            for (chunk, _, moves) in &crowds {
+                if !moves.is_empty() && viewer.view.has_sent(*chunk) {
+                    viewer.handle.send(Outgoing::About {
+                        packets: Arc::clone(moves),
+                        except: viewer.entity_id,
+                    });
                 }
             }
         }
@@ -263,6 +263,14 @@ impl Game {
             player.moved = false;
         }
     }
+}
+
+/// The players in one chunk.
+#[derive(Default)]
+struct Crowd {
+    members: Vec<(ConnectionId, Snapshot)>,
+    /// This tick's movement packets of those who moved, by entity.
+    moves: Vec<(i32, Packet)>,
 }
 
 /// What other players need to know about one player this tick.
@@ -273,8 +281,19 @@ struct Snapshot {
     yaw: f32,
     pitch: f32,
     on_ground: bool,
-    /// This tick's movement packets, when the player moved.
-    movement: Option<[Arc<Packet>; 2]>,
+}
+
+impl Snapshot {
+    fn of(player: &Player) -> Self {
+        Self {
+            entity_id: player.entity_id,
+            uuid: player.profile.uuid,
+            position: player.position,
+            yaw: player.yaw,
+            pitch: player.pitch,
+            on_ground: player.on_ground,
+        }
+    }
 }
 
 fn info_packet(packet: PlayerInfoUpdatePacket) -> Option<Packet> {
