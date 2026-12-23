@@ -14,6 +14,7 @@
 
 use std::sync::Arc;
 
+use super::super::health::is_in_void;
 use super::packets::remove_entity;
 use crate::java_packets::play::clientbound;
 use crate::java_wire::put_varint;
@@ -162,7 +163,7 @@ impl Game {
                 continue;
             };
             arrow.age = arrow.age.saturating_add(1);
-            if arrow.age >= ARROW_MAX_AGE_TICKS {
+            if arrow.age >= ARROW_MAX_AGE_TICKS || is_in_void(arrow.position[1]) {
                 to_remove.push(eid);
                 continue;
             }

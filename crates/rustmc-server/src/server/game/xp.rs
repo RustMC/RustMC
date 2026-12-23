@@ -20,6 +20,7 @@
 use std::sync::Arc;
 
 use super::Game;
+use super::health::is_in_void;
 use crate::chunk_adapter::StateKind;
 use crate::java_packets::play::clientbound;
 use crate::java_wire::put_varint;
@@ -272,7 +273,6 @@ impl Game {
         }
     }
 
-    /// Ticks XP orb gravity, player attraction, pickup, despawn, and viewer sync.
     /// Hurts and pushes an orb in an explosion, which may destroy it.
     pub(super) fn blast_orb(&mut self, entity_id: i32, damage: f32, push: [f64; 3]) {
         let Some(orb) = self.xp_orbs.get_mut(&entity_id) else {
@@ -289,6 +289,7 @@ impl Game {
         }
     }
 
+    /// Ticks XP orb gravity, player attraction, pickup, despawn, and viewer sync.
     pub(super) fn tick_xp_orbs(&mut self) {
         let Some(entity_type) = self.xp_orb_entity_type.and_then(|t| i32::try_from(t).ok()) else {
             return;
@@ -313,7 +314,7 @@ impl Game {
                 continue;
             };
             orb.age = orb.age.saturating_add(1);
-            if orb.age >= ORB_MAX_AGE_TICKS {
+            if orb.age >= ORB_MAX_AGE_TICKS || is_in_void(orb.position[1]) {
                 to_remove.push(eid);
                 continue;
             }

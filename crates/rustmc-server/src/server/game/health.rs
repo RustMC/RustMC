@@ -35,13 +35,19 @@ use crate::storage::players::{FULL_FOOD, FULL_HEALTH, PlayerData, START_SATURATI
 
 /// Food from which health regenerates.
 pub const REGENERATION_FOOD: u32 = 18;
-/// How far below the lowest block the void starts hurting.
-pub const VOID_DEPTH: f64 = 64.0;
+/// Below this height is the void: it hurts whoever lives, and whatever else gets
+/// there is gone.
+const VOID: f64 = (MIN_Y - 64) as f64;
 /// Void damage and how often it repeats.
 pub const VOID_DAMAGE: f32 = 4.0;
 pub const VOID_INTERVAL_TICKS: u64 = 10;
 /// Client Status action: respawn after death.
 pub const ACTION_RESPAWN: u32 = 0;
+
+/// Whether something at height `y` has fallen out of the world.
+pub(super) fn is_in_void(y: f64) -> bool {
+    y < VOID
+}
 
 /// What killed a player, for the death message.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -330,7 +336,6 @@ impl Game {
 
     /// Per-tick health and hunger: exhaustion, regeneration, starvation and the void.
     pub(super) fn tick_health(&mut self) {
-        let void = f64::from(MIN_Y) - VOID_DEPTH;
         let difficulty = self.difficulty;
         let mut void_hurt = Vec::new();
         let mut starve_hurt = Vec::new();
@@ -341,7 +346,7 @@ impl Game {
             }
             let can_damage = takes_damage(player.game_mode);
             if can_damage
-                && player.position[1] < void
+                && is_in_void(player.position[1])
                 && self.tick.is_multiple_of(VOID_INTERVAL_TICKS)
             {
                 void_hurt.push(*id);

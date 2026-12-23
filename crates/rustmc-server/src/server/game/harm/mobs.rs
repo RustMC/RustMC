@@ -9,6 +9,7 @@
 //!   once in a fire, where a player has 20 ticks.
 //! - Chickens take no fall damage, zombies and skeletons do not drown, and
 //!   skeletons do not freeze.
+//! - Whoever falls out of the world loses 4 health at once and every 10 ticks.
 //! - In the sun zombies and skeletons catch fire with a chance of about 1 in 25
 //!   per tick, for 160 ticks, which go on in the shade.
 //!
@@ -26,6 +27,7 @@
 use super::super::Game;
 use super::super::animals::physics::is_passable_block;
 use super::super::falling::split_state;
+use super::super::health::{VOID_DAMAGE, is_in_void};
 use super::exposure::FIRE_BURN_TICKS;
 use super::landing::mob_fall;
 use super::{Exposure, Hazard, Shape, Surroundings, cells, counted, fluid_in, short, surroundings};
@@ -300,6 +302,9 @@ impl Game {
             }
             let mut harmed = exposure.tick_harm(&at, 0);
             harmed.hits.extend(fall);
+            if is_in_void(position[1]) {
+                harmed.hits.push((VOID_DAMAGE, Hazard::Void));
+            }
             let warm = !body.frailty.freezes;
             harmed
                 .hits

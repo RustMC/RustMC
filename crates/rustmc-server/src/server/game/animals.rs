@@ -37,8 +37,7 @@ use packets::{
     animal_metadata_packet, animal_movement_packets, animal_spawn_packets, decode_attack,
     decode_interact, remove_entity,
 };
-use physics::step_animal;
-pub(super) use physics::{box_clear, is_passable_block};
+pub(super) use physics::is_passable_block;
 pub(super) use species::{Animal, AnimalTypeIds};
 pub use species::{AnimalKind, dye_color_of, weapon_damage, wool_item_of};
 
@@ -46,6 +45,7 @@ use super::Game;
 use super::entity_files::{ChunkPos, Kept};
 use super::explosion::blast::Blast;
 use super::harm::{EASY_DROP, Exposure, Protection, Source};
+use super::stride::{Legs, Stance};
 use crate::chunk_adapter::StateKind;
 use crate::item::ItemStack;
 use crate::java_packets::play::clientbound;
@@ -102,6 +102,8 @@ const SOUND_SOURCE_NEUTRAL: u32 = 6;
 const SOUND_BASE_RANGE: f64 = 16.0;
 const SOUND_COORD_SCALE: i32 = 8;
 const ANIMAL_SOUND_VOLUME: f32 = 0.4;
+/// How fast a chicken falls, flapping its wings, as measured.
+const CHICKEN_FALL: f64 = -0.114;
 
 /// Maximum naturally spawned passive animals kept per loaded world.
 const NATURAL_ANIMAL_CAP: usize = 20;
@@ -707,20 +709,31 @@ impl Game {
             .is_some_and(|n| n.starts_with("minecraft:grass_block"))
     }
 
-    fn step_animal_physics(&self, animal: &mut Animal, desired_vel: [f64; 2]) {
-        step_animal(
-            animal,
-            desired_vel,
-            |x, y, z| self.is_solid_support(x, y, z),
-            |x, y, z| self.block_kind_at(x, y, z),
-        );
-    }
-
-    fn block_kind_at(&self, x: i32, y: i32, z: i32) -> StateKind {
-        self.store
-            .block(x, y, z)
-            .and_then(|s| self.source.tables.kind(s))
-            .unwrap_or(StateKind::Air)
+    fn step_animal_physics(&mut self, animal: &mut Animal, way: [f64; 2]) {
+        let (half_width, height) = animal.bounds();
+        let legs = Legs {
+            half_width,
+            height,
+            slowest_fall: (animal.kind == AnimalKind::Chicken).then_some(CHICKEN_FALL),
+            climbs: false,
+        };
+        let before = animal.position;
+        let mut stance = Stance {
+            position: animal.position,
+            velocity: animal.velocity,
+            on_ground: animal.on_ground,
+        };
+        let knocked = animal.protection.is_knocked();
+        if self.stride_in_world(&mut stance, legs, way, knocked) {
+            animal.wander_target = None;
+            animal.panic_dir = animal.panic_dir.map(|part| -part);
+        }
+        Stance {
+            position: animal.position,
+            velocity: animal.velocity,
+            on_ground: animal.on_ground,
+        } = stance;
+        animal.moved |= animal.position != before;
     }
 
     fn is_solid_support(&self, x: i32, y: i32, z: i32) -> bool {
