@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 for Minecraft Java 26.3 (23 December 2026)
+
+Safe to open to friends: signed chat, IP bans, checks of how players move, a start on land, and room for many more players.
+
+Stop a server of version 0.3 with `stop` before updating it, and make a [backup](docs/HOSTING.md) first.
 
 - Clicking a block no longer disconnects a player whose client rounded the place of the click to just outside the block.
 - A new world starts players on land, at the place the official server chooses for the same seed, and no longer in the middle of an ocean. The place is saved with the world. Worlds from 0.3.0 and earlier keep theirs, and a world of the official server uses its own.

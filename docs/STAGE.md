@@ -3,7 +3,7 @@
 **Stage: early, but playable.** You can join, build, mine and talk with friends
 in a world that looks like vanilla. It is not a full survival game yet.
 
-Version 0.3.0 for Minecraft Java 26.3. Last updated 23 December 2026.
+Version 0.4.0 for Minecraft Java 26.3. Last updated 23 December 2026.
 
 | Step | | State |
 | ---: | --- | --- |
